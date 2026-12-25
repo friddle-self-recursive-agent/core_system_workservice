@@ -17,7 +17,11 @@ export function mountSchemeText(host, text, readOnly = false) {
   const validation = isMap(doc.getIn(['spec','docValidate']));
   const prose = doc.getIn(path) ?? '';
   if (validation) doc.deleteIn(path);
-  host.innerHTML = (validation ? '<label>' + esc(tr('规则正文')) +
+  const work = ['AgentWorkScheme','WorkScheme'].includes(doc.get('kind'));
+  host.innerHTML = (work ? '<label><input type="checkbox" data-sync-context> ' +
+    esc(tr('执行前同步只读文档目录')) + '</label><p class="small faint">' +
+    esc(tr('按计划版本同步会话文档、设计文档和规则。需执行器支持，可用 grep 搜索。')) + '</p>' : '') +
+    (validation ? '<label>' + esc(tr('规则正文')) +
     '<textarea data-prose class="inp" rows="7" spellcheck="false"></textarea></label>' +
     '<p class="small faint">' + esc(tr('直接写项目要求。AI 复核会读取这些文字。类型、标签、关联和自动检查在方案原文中维护。')) +
     '</p><details><summary>' + esc(tr('方案原文')) + ' · YAML</summary>' : '') +
@@ -27,6 +31,28 @@ export function mountSchemeText(host, text, readOnly = false) {
   const area = host.querySelector('[data-declaration]');
   if (body) body.value = prose;
   area.value = validation ? doc.toString({lineWidth:0}) : text;
+  if (work) {
+    const toggle = host.querySelector('[data-sync-context]');
+    const key = ['spec','contextTemplate','sync'];
+    const refresh = () => {
+      try {
+        const current = parseScheme(area.value);
+        const template = current.getIn(key.slice(0,2));
+        toggle.checked = current.getIn(key) === true;
+        toggle.disabled = readOnly || (template !== undefined && !isMap(template));
+      } catch {
+        toggle.disabled = true;
+      }
+    };
+    area.addEventListener('input', refresh);
+    toggle.addEventListener('change', () => {
+      const current = parseScheme(area.value);
+      current.setIn(key, toggle.checked);
+      area.value = current.toString({lineWidth:0});
+      area.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    refresh();
+  }
   for (const input of host.querySelectorAll('textarea')) input.readOnly = readOnly;
   return () => {
     if (!body) return area.value;

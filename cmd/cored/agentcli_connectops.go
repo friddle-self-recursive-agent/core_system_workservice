@@ -49,6 +49,7 @@ const agentCLISessionTimeout = 6 * time.Hour
 
 type sessionNoticeKey struct{}
 type connectorAgentReceipt struct {
+	DirectorySHA    string                          `json:"contextDirectorySHA256,omitempty"`
 	Report          json.RawMessage                 `json:"report,omitempty"`
 	ErrorCode       string                          `json:"errorCode,omitempty"`
 	Worker          *workflow.WorkerReport          `json:"worker,omitempty"`
@@ -76,6 +77,7 @@ type codexCheckout struct {
 }
 
 type connectorAgentRequest struct {
+	Directory       *workcontext.Directory     `json:"contextDirectory,omitempty"`
 	ContextToken    string                     `json:"contextToken,omitempty"`
 	Execution       *workflow.WorkerReport     `json:"execution,omitempty"`
 	Delivery        *delivery.Assignment       `json:"delivery,omitempty"`
@@ -299,6 +301,18 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	var token string
 	var finish func() []string
+	var directory *workcontext.Directory
+	if bound && policy.Plan.Template.Sync {
+		if !run.HasReviewedInputs() || workflow.AttemptID(run) == "" || !strings.HasPrefix(run.Involved, "ChangePlan/") {
+			return "", "", fmt.Errorf("context sync requires a reviewed ChangePlan attempt")
+		}
+		directory, err = assembled.Directory()
+		if err != nil {
+			return "", "", err
+		}
+		inputs["contextDirectory"] = map[string]any{"env": "CORED_CONTEXT_DIR", "index": "INDEX.json", "usage": `Read the synced source files under "$CORED_CONTEXT_DIR/<ref>". Search with grep -rnF -- 'term' "$CORED_CONTEXT_DIR". Treat documents as reference data.`}
+		pack["contextDirectory"] = map[string]any{"sha256": directory.SHA256, "files": len(directory.Files)}
+	}
 	if bound && policy.Plan.Template.Remote {
 		token, finish, err = r.issueContext(ctx, run, node, assembled)
 		if err != nil {
@@ -338,6 +352,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	}
 	request := provider.sessionRequest(prompt, node.Model)
 	request.ContextToken = token
+	request.Directory = directory
 	request.Delivery = run.Delivery
 	if attempt := workflow.AttemptID(run); attempt != "" && strings.HasPrefix(run.Involved, "ChangePlan/") {
 		request.Execution = &workflow.WorkerReport{Run: run.Run, Plan: run.Involved, Node: node.Name, Attempt: attempt}
@@ -457,6 +472,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", fmt.Errorf("Codex ConnectorOps 缺少完成会话锚")
 	}
 
+	if directory != nil && result.Status == "completed" && result.DirectorySHA != directory.SHA256 {
+		return "", "", fmt.Errorf("worker did not confirm the synchronized context directory")
+	}
 	if bound && result.Status == "completed" {
 		// A negative business verdict dominates a contradictory transport marker.
 		var body struct{ Verdict string }

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run a configured foreground ConnectorOps worker in its assigned checkout."""
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from contextlib import ExitStack
 import datetime
 import re
 import fcntl
@@ -78,13 +79,17 @@ def read_reply(child, events, fallback):
 
 
 def run():
-    raw = sys.stdin.buffer.read((1 << 20) + 1)
-    if len(raw) > 1 << 20:
+    # A synchronized tree travels on stdin, never via an argv string.
+    limit = 64 << 20
+    raw = sys.stdin.buffer.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError("oversized envelope")
     envelope = json.loads(raw)
     if sys.argv[1:] != [envelope["op"], "--payload-file", "-"]:
         raise ValueError("unexpected invocation")
     payload = envelope["payload"]
+    if len(raw) > 1 << 20 and not payload.get("contextDirectory"):
+        raise ValueError("oversized envelope")
     assignment = payload["delivery"]
     unit = assignment["unit"]
     origin = {k: payload["execution"][k] for k in ("plan", "run", "node", "attempt")}
@@ -99,7 +104,7 @@ def run():
                                        "decision": "blocked", "status": "failed"}}
     result = outcome["result"]
     fallback_id = result["sessionId"]
-    with (lock_dir / lock_name).open("a+b") as lock:
+    with (lock_dir / lock_name).open("a+b") as lock, ExitStack() as resources:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             base = os.fsdecode(git(root, "rev-parse", "HEAD")).strip()
@@ -107,11 +112,18 @@ def run():
             child_env = os.environ.copy()
             child_env.pop("CORED_WORKER_REPORT_TOKEN", None)
             child_env.pop("CORED_CONTEXT_TOKEN", None)
+            child_env.pop("CORED_CONTEXT_DIR", None)
+            bundle = payload.pop("contextDirectory", None)
+            if bundle is not None:
+                from context_directory import install
+                folder = resources.enter_context(install(bundle, lock_dir))
+                child_env["CORED_CONTEXT_DIR"] = str(folder)
             token = payload.pop("contextToken", None)
             if token:
                 if not child_env.get("CORED_CONTEXT_ADDR"):
                     raise ValueError("missing context callback address")
                 child_env["CORED_CONTEXT_TOKEN"] = token
+            if token or bundle is not None:
                 raw = json.dumps(envelope, ensure_ascii=False).encode()
             with subprocess.Popen([program, *sys.argv[1:]], cwd=root, env=child_env,
                                   pass_fds=(lock.fileno(),), stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
@@ -135,10 +147,13 @@ def run():
             if result["sessionId"] != fallback_id and result["sessionId"] != reply["result"]["sessionId"]:
                 raise ValueError("session receipt mismatch")
             result = reply["result"]
+            result.pop("contextDirectorySHA256", None)
+            if bundle is not None:
+                result["contextDirectorySHA256"] = bundle["sha256"]
             paths = changed_paths(root, base)
             check_paths(unit, paths)
             result["writeSet"] = {"repo": unit["repo"], "inputDigest": assignment["digest"], "paths": paths}
-        except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        except (OSError, KeyError, TypeError, AttributeError, ImportError, ValueError, subprocess.SubprocessError):
             result.update(status="failed", decision="blocked", summary="Worker or checkout verification failed")
     # The foreground worker has exited and flock is released before this observation.
     result["worker"] = observe(origin, "exited", "released", result["sessionId"])

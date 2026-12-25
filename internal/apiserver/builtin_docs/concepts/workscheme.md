@@ -64,3 +64,22 @@ spec:
 工作声明可用 `providerRefs` 列出本作用域或全局 Provider。运行开始和分发前会核对是否登记、启用和版本一致。执行器收到的 `work.providers` 只含引用与版本号，调用授权和凭据仍由连接器单独处理。需要探测可用性的节点可另设 `requiredProviders`。
 
 `work.refDocs` 与 `work.refRules` 保留引用顺序，正文在 `work.references`。默认文档总量为 500,000 个 Unicode 码点，另受模板字节预算和执行器传输限制。建议首轮只注入任务摘要和验收要求，完整资料按需读取。引用缺失或超额时会阻止派发。工作流与工作方案若都指定记忆策略，应引用同一份 MemoryScheme。
+
+### 执行前同步文档目录
+
+在工作设计中勾选「执行前同步只读文档目录」，或在 WorkScheme、AgentWorkScheme 中配置以下字段。默认关闭。SessionScheme 只提供共用引用，由工作方案决定是否同步。
+
+```yaml
+spec:
+  contextTemplate:
+    sync: true
+```
+
+已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立使用，离线查找不需要 HTTP 回调。
+
+```sh
+cat "$CORED_CONTEXT_DIR/INDEX.json"
+grep -rnF -- '验收条件' "$CORED_CONTEXT_DIR"
+```
+
+执行器通过标准输入接收独立的 payload.contextDirectory，检查路径与摘要，在仓库外按执行尝试建立私有临时目录。使用 delivery-worker.py 时将 context_directory.py 一并安装。文件权限为 0400，目录为 0500，使用沙箱时以只读方式挂载。子进程只获得目录位置与原有工作输入。退出后清除目录，重新派发按新计划重建。受信任的执行器返回 contextDirectorySHA256 确认同步，缺少或不匹配时不能通过。同步回执只证明文件交付。是否阅读、如何落实要求，需核对工具记录与验收证据。

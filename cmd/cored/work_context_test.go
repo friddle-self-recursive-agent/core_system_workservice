@@ -109,10 +109,10 @@ func TestWorkerContextReconciliation(t *testing.T) {
 
 func TestWorkerContextTemplateBinding(t *testing.T) {
 	fixture := workFixture{
-		"WorkScheme/sample/dev": `{type: agentwork, prompt: build, refDocs: [DesignDoc/demo/systems/a/docs/ui.md], contextTemplate: {budgetBytes: 1024, remote: true, parts: [{name: page, stage: development, slots: [{ref: DesignDoc/demo/systems/a/docs/ui.md, view: index, selector: W02}]}]}, stages: {s1: {action: assemble, label: a, outputs: [pack]}, s2: {action: execute, label: b, outputs: [result]}, s3: {action: record, label: c, outputs: [memo]}}}`,
+		"WorkScheme/sample/dev": `{type: agentwork, prompt: build, refDocs: [DesignDoc/demo/systems/a/docs/ui.md], contextTemplate: {budgetBytes: 1024, remote: true, sync: true, parts: [{name: page, stage: development, slots: [{ref: DesignDoc/demo/systems/a/docs/ui.md, view: index, selector: W02}]}]}, stages: {s1: {action: assemble, label: a, outputs: [pack]}, s2: {action: execute, label: b, outputs: [result]}, s3: {action: record, label: c, outputs: [memo]}}}`,
 	}
 	e, err := sessionpolicy.Resolve(context.Background(), fixture, "sample", "WorkScheme/sample/dev", nil)
-	if err != nil || !e.Plan.Template.Remote || e.Plan.Template.Budget != 1024 || len(e.Plan.Template.Parts) != 1 || e.Plan.Template.Parts[0].Slots[0].Selector != "W02" {
+	if err != nil || !e.Plan.Template.Remote || !e.Plan.Template.Sync || e.Plan.Template.Budget != 1024 || len(e.Plan.Template.Parts) != 1 || e.Plan.Template.Parts[0].Slots[0].Selector != "W02" {
 		t.Fatal("template lost in policy resolution", err)
 	}
 	fixture["WorkScheme/sample/dev"] = strings.Replace(fixture["WorkScheme/sample/dev"], "ref: DesignDoc/demo/", "ref: DesignDoc/other/", 1)

@@ -46,6 +46,27 @@ contextTemplate:
 
 ## S2 · execute
 
+### 执行前同步文档目录
+
+在工作设计中勾选「执行前同步只读文档目录」，或在 WorkScheme、AgentWorkScheme 中配置以下字段。默认关闭。SessionScheme 只提供共用引用，由工作方案决定是否同步。
+
+```yaml
+spec:
+  contextTemplate:
+    sync: true
+```
+
+已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立使用，离线查找不需要 HTTP 回调。
+
+```sh
+cat "$CORED_CONTEXT_DIR/INDEX.json"
+grep -rnF -- '验收条件' "$CORED_CONTEXT_DIR"
+```
+
+执行器通过标准输入接收独立的 payload.contextDirectory，检查路径与摘要，在仓库外按执行尝试建立私有临时目录。使用 delivery-worker.py 时将 context_directory.py 一并安装。文件权限为 0400，目录为 0500，使用沙箱时以只读方式挂载。子进程只获得目录位置与原有工作输入。退出后清除目录，重新派发按新计划重建。受信任的执行器返回 contextDirectorySHA256 确认同步，缺少或不匹配时不能通过。同步回执只证明文件交付。是否阅读、如何落实要求，需核对工具记录与验收证据。
+
+### HTTP 回读
+
 设置 `remote: true` 需要已确认输入的活动 ChangePlan 和支持回调的执行器。执行机需安装新版 corectl、配置指向签发实例的 `CORED_CONTEXT_ADDR`，使用 HTTPS，明文仅限回环 IP 测试。多实例部署需按签发实例路由。当前 delivery-worker.py 从派发信封取出短期令牌，去掉子进程输入中的令牌字段，再用 `CORED_CONTEXT_TOKEN` 交给本次子进程。自定义执行器须实现同一约定。避免把环境变量转存到日志。
 
 ```sh

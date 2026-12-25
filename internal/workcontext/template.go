@@ -17,6 +17,7 @@ const MaxCharacters = 500_000
 const MaxBytes = MaxCharacters * utf8.UTFMax
 
 type Template struct {
+	Sync   bool   `json:"sync,omitempty" yaml:"sync"`
 	Budget int    `json:"budgetBytes,omitempty" yaml:"budgetBytes"`
 	Remote bool   `json:"remote,omitempty" yaml:"remote"`
 	Parts  []Part `json:"parts,omitempty" yaml:"parts"`

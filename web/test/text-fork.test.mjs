@@ -125,3 +125,29 @@ test('returning to edit a scheme uses the same text surface, with draft reset an
   assert.equal(current(),rule.content);
   assert.equal(app.querySelector('[data-modified]'),null);
 });
+
+test('work-only directory sync updates the declaration without losing slots or comments',t=>{
+  const {app}=consoleDom(t);
+  for (const kind of ['WorkScheme','AgentWorkScheme']) {
+    const doc='kind: '+kind+'\nspec:\n  type: agentwork # keep\n  contextTemplate: {parts: [], remote: true}\n';
+    const read=mountSchemeText(app,doc);
+    const toggle=app.querySelector('[data-sync-context]');
+    const area=app.querySelector('[data-declaration]');
+    assert.equal(toggle.checked,false);
+    toggle.click();
+    assert.deepEqual(yaml.load(read()).spec.contextTemplate,{parts:[], remote:true,sync:true});
+    assert.match(read(),/# keep/);
+    area.value='kind: '+kind+'\nspec: {type: agentwork}';
+    area.dispatchEvent(new Event('input'));
+    assert.equal(toggle.checked,false);
+    toggle.click();
+    assert.equal(yaml.load(read()).spec.contextTemplate.sync,true);
+    area.value='[';
+    area.dispatchEvent(new Event('input'));
+    assert.equal(toggle.disabled,true);
+    mountSchemeText(app,doc,true);
+    assert.equal(app.querySelector('[data-sync-context]').disabled,true);
+  }
+  mountSchemeText(app,'kind: SessionScheme\nspec: {}');
+  assert.equal(app.querySelector('[data-sync-context]'),null);
+});

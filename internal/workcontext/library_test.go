@@ -168,3 +168,35 @@ func TestReferenceCharacterBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestSyncUsesBoundSourceAndHonorsSelector(t *testing.T) {
+	a, b, c := "DesignDoc/docs/a/ui.md", "DesignDoc/docs/b/ui.md", "Rule/global/test"
+	template := Template{Sync: true, Parts: []Part{{Name: "work", Slots: []Slot{{Ref: a, View: "index"}, {Ref: b, View: "concept", When: "check", Selector: "## Allowed"}}}}}
+	docs := map[string]Source{a: source("# A\nfull text"), b: source("## Allowed\nselected\n## Other\nnot selected"), c: source("rule")}
+	p, err := (*Library)(nil).Assemble(template, "", "", []string{a, b}, []string{c}, docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := p.Directory()
+	if err != nil || len(d.Files) != 3 || d.Files[0].Content != docs[a].Body || d.Files[1].Content != "## Allowed\nselected\n" || d.Files[2].Content != "rule" || d.Files[0].Ref == d.Files[1].Ref {
+		t.Fatal(err, d)
+	}
+	raw, _ := json.Marshal(p)
+	if strings.Contains(string(raw), "full text") || strings.Contains(p.References[a], "full text") {
+		t.Fatal("full source leaked into the prompt")
+	}
+	if second, _ := p.Directory(); second.SHA256 != d.SHA256 {
+		t.Fatal("unstable digest")
+	}
+	docs[a] = source("new version")
+	if _, err := p.Directory(); err == nil {
+		t.Fatal("stale revision")
+	}
+	for _, name := range []string{"DesignDoc/demo/../file", "Doc/demo/a\\b", "Rule/global/\nname", "/etc/hosts", "Secret/global/secret"} {
+		src := source("source")
+		bad := &Pack{Sources: map[string]Source{name: src}, Manifest: []Entry{{Ref: name, Hash: src.RawHash}}, Selected: map[string]string{name: src.RawHash}}
+		if _, err := bad.Directory(); err == nil {
+			t.Fatal("accepted", name)
+		}
+	}
+}

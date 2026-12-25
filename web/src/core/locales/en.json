@@ -1965,6 +1965,8 @@
   "Agent 设计": "Agent design",
   "Agent 配置": "Agent configuration",
   "工作设计": "Work design",
+  "执行前同步只读文档目录": "Sync a read-only document directory before execution",
+  "按计划版本同步会话文档、设计文档和规则。需执行器支持，可用 grep 搜索。": "Sync session documents, designs and rules pinned by the plan. Requires a compatible worker. Search with grep.",
   "规则设计": "Rule design",
   "快速编辑": "Quick edit",
   "编辑或另存方案": "Edit or save as a new scheme",

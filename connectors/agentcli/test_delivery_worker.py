@@ -1,4 +1,5 @@
 """Exercise the installed worker protocol with a real temporary Git checkout."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,39 @@ WORKER = Path(__file__).with_name("delivery-worker.py")
 
 
 class DeliveryWorkerTest(unittest.TestCase):
+    def test_synced_files_are_private_and_removed_even_after_failure(self):
+        import runpy
+        install = runpy.run_path(str(WORKER.with_name('context_directory.py')))['install']
+        def bundle(*names):
+            files = []
+            digest = hashlib.sha256()
+            for ref in names:
+                data = '正文 · '+ref
+                sha = hashlib.sha256(data.encode()).hexdigest()
+                files.append({'ref':ref, 'sha256':sha, 'content':data})
+                digest.update((ref+'\0'+sha+'\n').encode())
+            return dict(files=files, sha256=digest.hexdigest(), version=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            valid = bundle('Doc/global/common', 'DesignDoc/example/a/ui.md', 'DesignDoc/example/b/ui.md')
+            with self.assertRaises(RuntimeError):
+                with install(valid, tmp) as folder:
+                    index=json.loads((folder/'INDEX.json').read_text())
+                    self.assertEqual(len(index), 3)
+                    self.assertNotIn('content',index[0])
+                    for entry in valid['files']:
+                        path=folder/entry['ref']
+                        self.assertEqual(path.stat().st_mode & 0o777,0o400)
+                        self.assertEqual(path.read_text(), entry['content'])
+                    raise RuntimeError('worker stopped')
+            bad=bundle('Rule/global/check')
+            bad['files'][0]['content']+='changed'
+            for packet in [bad,dict(valid,sha256=''),bundle('Doc/../outside'),bundle('/tmp/example'),
+                           bundle('Doc/demo/a','Doc/demo/a'),bundle('Secret/global/x')]:
+                with self.assertRaises((ValueError,OSError)):
+                    with install(packet, tmp):
+                        self.fail('untrusted snapshot installed')
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
     def test_machine_write_set_and_failed_boundary(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

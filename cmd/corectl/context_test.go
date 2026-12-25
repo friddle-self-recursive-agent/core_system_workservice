@@ -109,7 +109,13 @@ func TestContextThroughDeliveryWorker(t *testing.T) {
 	}
 	op := write("child", []byte(`#!/usr/bin/env python3
 import sys,os,json,subprocess
-assert 'contextToken' not in json.load(sys.stdin)['payload']
+payload=json.load(sys.stdin)['payload']
+assert 'contextToken' not in payload
+assert 'contextDirectory' not in payload
+folder=os.environ['CORED_CONTEXT_DIR']
+assert json.load(open(folder+'/INDEX.json'))[0]['ref']=='DesignDoc/demo/systems/site/docs/public.md'
+assert subprocess.check_output(['grep','-rlF','pinned',folder]).decode().strip()==folder+'/DesignDoc/demo/systems/site/docs/public.md'
+
 data=json.loads(subprocess.check_output([os.environ['TEST_CORECTL'],'context','expand','DesignDoc/demo/systems/site/docs/public.md']))
 assert data['text']=='pinned'
 print(json.dumps({'ok':True,'result':{'sessionId':'s','decision':'advance','status':'completed'}}))
@@ -120,9 +126,15 @@ print(json.dumps({'ok':True,'result':{'sessionId':'s','decision':'advance','stat
 	t.Setenv("CORED_WORKER_REPORT_TOKEN", "")
 	t.Setenv("TEST_CORECTL", ctl)
 	cmd := exec.Command("python3", "../../connectors/agentcli/delivery-worker.py", "read", "--payload-file", "-")
-	cmd.Stdin = strings.NewReader(`{"op":"read","payload":{"execution":{"plan":"ChangePlan/demo/test","node":"dev","run":1,"attempt":"test"},"delivery":{"unit":{"repo":"test","writePaths":["."]},"digest":"demo"},"contextToken":"` + token + `"}}`)
+	p.Selected = map[string]string{ref: src.RawHash}
+	directory, err := p.Directory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(directory)
+	cmd.Stdin = strings.NewReader(`{"op":"read","payload":{"contextDirectory":` + string(encoded) + `,"execution":{"plan":"ChangePlan/demo/test","node":"dev","run":1,"attempt":"test"},"delivery":{"unit":{"repo":"test","writePaths":["."]},"digest":"demo"},"contextToken":"` + token + `"}}`)
 	out, err := cmd.CombinedOutput()
-	if err != nil || !bytes.Contains(out, []byte("completed")) || bytes.Contains(out, []byte(token)) || !slices.Equal(finish(), []string{ref}) {
+	if err != nil || !bytes.Contains(out, []byte("completed")) || !bytes.Contains(out, []byte(directory.SHA256)) || bytes.Contains(out, []byte(token)) || !slices.Equal(finish(), []string{ref}) {
 		t.Fatalf("worker did not return valid receipt: %v", err)
 	}
 	t.Log("delivery-worker.py → child → compiled corectl → loopback relay → pinned document → worker receipt; lease removed")
