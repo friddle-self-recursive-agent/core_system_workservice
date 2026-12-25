@@ -23,7 +23,7 @@ function card(label, name, action) {
 export function receiptHtml(n) {
   if (n.documentPreview) {
     const label = n.documentPreview.path ? tr('设计文档') : previewTarget(n.documentPreview, CHAT.state).label + ' · ' + tr('草稿');
-    return card(label, n.documentPreview.title, btn(n.documentPreview.path ? '查看文档' : '预览草稿', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' }));
+    return card(label, n.documentPreview.title, btn(n.documentPreview.path ? '查看文档' : editablePreview(CHAT) ? '编辑草稿' : '预览草稿', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' }));
   }
   if (n.proposedWorkflow) {
     return card('待确认的工作流', n.proposedWorkflow, btn('填入运行命令', { attrs: 'data-cc-prepare-run="' + Number(n.seq) + '"' }));
@@ -36,6 +36,11 @@ export function receiptHtml(n) {
 
 export function previewDocument(doc, api) {
   if (!doc?.content?.trim() && !(doc?.repo && doc?.path)) return;
+  const seq = CHAT.lastNodes.find(n => n.documentPreview === doc)?.seq;
+  if (!doc.path && seq > 0 && editablePreview(CHAT) && CHAT.ctx?.go) {
+    CHAT.ctx.go(previewRoute(CHAT.sessionId, seq, doc));
+    return;
+  }
   const node = document.createElement('article');
   node.className = 'chat-md chat-document-preview';
   const render = body => {
@@ -60,14 +65,6 @@ export function previewDocument(doc, api) {
     return modal.finally(() => controller.abort());
   }
   render(doc.content);
-  const previewSeq = CHAT.lastNodes.find(n => n.documentPreview === doc)?.seq;
-  if (previewSeq > 0 && editablePreview(CHAT)) {
-    const target = previewTarget(doc, CHAT.state);
-    return htmlModal({ title: doc.title, wide: true, node,
-      footer: '<div class="chat-preview-actions"><span>' + esc(target.label) + '</span>' +
-        btn('编辑与 Apply', { variant: 'primary', attrs: 'data-preview-prepare', route: previewRoute(CHAT.sessionId, previewSeq) }) + '</div>',
-    });
-  }
   return htmlModal({ title: doc.title, wide: true, node });
 }
 

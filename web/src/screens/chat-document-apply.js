@@ -1,11 +1,10 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { renderMarkdown, splitFrontmatter } from '../render/md.js';
-import { mapTranscript } from './chat-nodes.js';
 import { LAST } from './chat-state.js';
 import { diffLines, diffStats, renderDiff } from '../render/diff.js';
 import { btn, input, select, textarea, screenHead } from '../ui/kit.js';
-import { applyPreview, checkPreview, docHeader, editablePreview, previewTarget } from './chat-document-change.js';
+import { applyPreview, checkPreview, docHeader, previewFiles, previewRoute, previewTarget, readPreview } from './chat-document-change.js';
 
 const primary = (label, attrs) => btn(label, { variant: 'primary', attrs });
 const label = (text, control) => '<label>' + esc(tr(text)) + control + '</label>';
@@ -99,27 +98,19 @@ export async function render(el, ctx) {
   };
   root.textContent = tr('正在读取文档…');
   try {
-    const endpoint = 'v1/chat/sessions/' + id;
-    const [transcript, state] = await Promise.all([
-      api.request(endpoint, { signal }), api.request(endpoint + '/state', { signal }),
-    ]);
+    const { node, state } = await readPreview(ctx, sessionId, seq);
     if (!current()) return;
-    if (!state.ok || !transcript.ok) return showError(state.error || transcript.error || tr('无法读取会话。'));
-    const session = { sessionId, state: state.data };
-    const nodes = mapTranscript(transcript.data.events || []);
-    const node = nodes.findLast(n => n.kind === 'assistant' && (seq === 'latest' || n.seq === Number(seq)) &&
-      n.documentPreview?.content && !n.documentPreview.path && !n.documentPreview.repo);
-    if (!node || state.data.sessionId !== sessionId || transcript.data.sessionId !== sessionId) {
-      return showError(tr('找不到可编辑的会话草稿'));
+    if (previewFiles(node.documentPreview).length) {
+      ctx.go(previewRoute(sessionId, node.seq, node.documentPreview));
+      return;
     }
-    if (!editablePreview(session)) return showError(tr('当前会话只读'));
     const [tree, scheme] = await Promise.all([api.designDocs(), api.request('v1/scheme/docTypes', { signal })]);
     if (!current()) return;
     const repos = (tree.data?.repos || []).filter(r => r.name && r.name !== 'cored-builtin');
     const types = (scheme.data?.docTypes || []).filter(t =>
       t.name && !['runtime', 'audit'].includes(t.category) && t.exportDefault !== false);
     const doc = node.documentPreview;
-    const target = previewTarget(doc, state.data);
+    const target = previewTarget(doc, state);
     root.innerHTML = screenHead(doc.title, target.label + ' · ' + tr('文档编辑'), backLink) +
       '<section class="card"><div class="chat-preview-actions"></div><div class="card-b"></div></section>';
     mountEditor(root, ctx, destination(doc, target, repos, types), node.seq,

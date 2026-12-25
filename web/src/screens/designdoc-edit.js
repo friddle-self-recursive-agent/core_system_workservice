@@ -8,6 +8,8 @@ import { btnGo } from '../ui/kit.js';
  * （baseSha 乐观锁 → diff → 人审 Apply），Apply 后左右两栏 HEAD 现读刷新。
  * 只读数据失败=诚实空态，不伪造相关性。 */
 import { esc, trunc } from '../core/format.js';
+import { previewFiles, readPreview } from './chat-document-change.js';
+import { LAST } from './chat-state.js';
 import { bindDocumentSet, documentSetHtml, showSavedDiff } from './document-set.js';
 import { showDesignDocumentHistory } from '../render/document-history.js';
 import { emptyBox, screenHead, objRoute } from '../render/chips.js';
@@ -122,7 +124,7 @@ function expandTitle(side, on) {
 }
 
 /** 整屏骨架（纯函数）。 */
-export function shellHtml(repo, path, focus) {
+export function shellHtml(repo, path, focus, draftSession) {
   const back = withDesignOrigin('designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path));
   const btn = (side) => {
     const on = focus === side;
@@ -132,7 +134,8 @@ export function shellHtml(repo, path, focus) {
   };
   return '<div class="view-inner workspace-page ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
-      btnGo(tr('← 返回设计文档'), back, { variant: 'ghost' })) +
+      (draftSession ? btnGo(tr('返回会话'), 'session/' + encodeURIComponent(draftSession), { variant: 'ghost' }) : '') +
+      btnGo(tr('← 返回设计文档'), back, { variant: 'ghost', attrs: 'data-dde-back' })) +
     '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
         '<div class="ddedit-actions">' +
@@ -217,8 +220,15 @@ export function render(el, ctx) {
       emptyBox(tr('未指定文档'), tr('请从设计文档工作台选中文件后点「修改文档」。')) + '</div>';
     return;
   }
-  view.focus = readFocus() || view.focus;
-  el.innerHTML = shellHtml(repo, path, view.focus);
+  const query = new URLSearchParams(globalThis.location?.hash.split('?')[1]);
+  const draftSession = query.get('draftSession');
+  const handoff = draftSession ? async () => {
+    const { node } = await readPreview(ctx, draftSession, query.get('draftSeq'));
+    return previewFiles(node.documentPreview);
+  } : null;
+  if (handoff) LAST.paramKey = '';
+  view.focus = handoff ? '' : readFocus() || view.focus;
+  el.innerHTML = shellHtml(repo, path, view.focus, draftSession);
 
   // 展开按钮：只切 class，不重绘中栏（chat 会话与轮询保真）；⤢ 图标 + tooltip，展开侧记在 localStorage。
   el.querySelectorAll('[data-dde-expand]').forEach((b) => {
@@ -240,8 +250,9 @@ export function render(el, ctx) {
   });
 
   const stamp = typeof location !== 'undefined' ? location.hash : '';
-  ctx.api.designDoc(repo, path).then((r) => {
-    if (!el.isConnected || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
+  const screen = el.querySelector('.ddedit-screen');
+  ctx.api.designDoc(repo, path, ctx.signal).then((r) => {
+    if (!screen.isConnected || ctx.signal?.aborted || (typeof location !== 'undefined' ? location.hash : '') !== stamp) return;
     if (!r || !r.ok) {
       const left = el.querySelector('[data-dde-left]');
       if (left) left.innerHTML = '<div class="small faint">' + esc(tr('原文暂不可读：')) +
@@ -280,10 +291,15 @@ export function render(el, ctx) {
     edit.addEventListener('click', () => toggleEditor(manual.hidden));
     const mid = el.querySelector('[data-dde-mid]');
     if (!mid) return;
-    const group = bindDocumentSet(el, ctx, repo, path, data, file => {
+    const group = bindDocumentSet(screen, ctx, repo, path, data, file => {
+      if (!screen.isConnected || ctx.signal?.aborted) return;
+      el.querySelector('.dh-sub').textContent = repo + '/' + file.path;
+      const back = el.querySelector('[data-dde-back]');
+      back.hidden = !file.sha;
+      back.dataset.go = withDesignOrigin('designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(file.path));
       paintSides(el, ctx, repo, file.path, file);
       void hydrateRelevance(el, ctx, file.path);
-    });
+    }, handoff);
     const chat = openDocChat({
       group,
       mount: mid,
@@ -315,14 +331,15 @@ export function render(el, ctx) {
     });
     group.attach(chat);
     if (group.ready) void group.ready.then(restored => {
-      if (restored && el.isConnected && !ctx.signal?.aborted && manual.hidden) toggleEditor(true);
+      if (restored && screen.isConnected && !ctx.signal?.aborted && manual.hidden) toggleEditor(true);
     });
-    const revisions = new URLSearchParams(stamp.split('?')[1]).get('revisions');
+    const revisions = query.get('revisions');
     if (revisions) void showSavedDiff(ctx, repo, path, revisions);
     edit.disabled = !chat.previewManual;
     manual.querySelector('[data-dc-compare-source]').addEventListener('click', () => chat.previewManual(source.value, manual));
   }).catch(() => {
-    const left = el.querySelector('[data-dde-left]');
+    if (ctx.signal?.aborted || !screen.isConnected) return;
+    const left = screen.querySelector('[data-dde-left]');
     if (left && left.isConnected) left.innerHTML = '<div class="small faint">' + esc(tr('原文读取异常（稍后重试即可恢复）')) + '</div>';
   });
 }

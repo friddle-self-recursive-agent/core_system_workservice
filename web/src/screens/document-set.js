@@ -1,3 +1,4 @@
+import { docHeader } from './chat-document-change.js';
 import { designDraft } from './design-draft.js';
 import { t as tr } from '../core/i18n.js';
 import { esc } from '../core/format.js';
@@ -53,19 +54,20 @@ export { applyDocumentSet };
 
 export function documentSetHtml() {
   return '<div class="ddedit-set" data-set>' +
-    '<div class="ddedit-actions"><select class="inp" aria-label="' + esc(tr('当前文档')) + '" data-set-current></select>' +
+    '<div class="ddedit-actions ddedit-tabs"><div class="ddedit-files" role="tablist" aria-label="' + esc(tr('当前文档')) + '" data-set-files></div>' +
     '<button class="btn btn-ghost sm" data-set-remove hidden>' + esc(tr('移出')) + '</button>' +
-    '<button class="btn btn-secondary sm" data-set-toggle aria-expanded="false">＋ ' + esc(tr('关联文档')) + '</button></div>' +
+    '<button class="btn btn-secondary sm" data-set-toggle aria-expanded="false">＋ ' + esc(tr('关联文档')) + '</button>' +
+    '<button class="btn btn-primary sm" data-set-review hidden>' + esc(tr('查看全部修改')) + ' <span data-set-count></span></button></div>' +
     '<form class="ddedit-actions" data-set-form hidden><input class="inp" list="dde-options" data-set-path aria-label="' +
     esc(tr('同仓文档路径')) + '" placeholder="' + esc(tr('搜索或输入新文档路径 .md')) + '">' +
     '<datalist id="dde-options"></datalist><button class="btn btn-secondary sm" data-set-add>' + esc(tr('添加')) + '</button></form>' +
-    '<div class="ddedit-actions" data-set-bar hidden><span class="small faint" data-set-count></span>' +
-    '<button class="btn btn-primary sm" data-set-review>' + esc(tr('查看全部修改')) + '</button></div>' +
-    '<div class="ddedit-files" data-set-files hidden></div><a data-set-saved hidden>' + esc(tr('查看已保存的差异')) + '</a>' +
+    '<a data-set-saved hidden>' + esc(tr('查看已保存的差异')) + '</a>' +
     '<div class="ddedit-actions" data-set-draft hidden>' +
     '<span role="status" class="small" data-set-progress></span>' +
     '<button type="button" class="btn btn-secondary sm" data-set-save>' + esc(tr('保存草稿')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-set-discard>' + esc(tr('丢弃草稿')) + '</button></div>' +
+    '<div class="ddedit-actions" data-set-conflict hidden><span class="small" data-set-reason></span>' +
+    '<button type="button" class="btn btn-secondary sm" data-set-import>' + esc(tr('对比会话草稿')) + '</button></div>' +
     '<div class="small" data-set-msg role="status"></div></div>';
 }
 
@@ -110,20 +112,20 @@ export async function showSavedDiff(ctx, repo, primary, raw) {
   return closed;
 }
 
-export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
+export function bindDocumentSet(el, ctx, repo, path, data, onSwitch, handoff) {
   const get = key => el.querySelector('[data-set-' + key + ']');
   const main = { ...data, path, next: data.content };
   const files = new Map([[path, main]]);
   const source = el.querySelector('[data-dc-source]');
   const compare = el.querySelector('[data-dc-compare-source]');
-  const select = get('current'), input = get('path'), form = get('form'), msg = get('msg');
+  const tabs = get('files'), input = get('path'), form = get('form'), msg = get('msg');
   const reviewButton = get('review');
   let active = main, saving = false, loading = false, chat, sessionId = '';
   // Only path membership is tab-local. Reopening a set requires fresh
   // read access and a surviving server-side draft for each related file.
   const setKey = 'design-draft-set:' + JSON.stringify([repo, path]);
   function rememberSet() {
-    if (!ctx.api?.designDraft || loading) return;
+    if (!ctx.api?.designDraft || loading || handoff) return;
     try {
       const related = [...files.values()].filter(f => f !== main && f.next !== f.content).map(f => f.path);
       if (related.length) globalThis.sessionStorage?.setItem(setKey, JSON.stringify(related));
@@ -135,6 +137,9 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     if (!d) return;
     get('draft').hidden = false;
     get('progress').textContent = d.status();
+    get('conflict').hidden = !active.incoming;
+    get('reason').textContent = active.incoming?.reason || '';
+    get('import').disabled = saving || loading || d.pending();
     get('save').disabled = saving || loading || !d.pending();
     get('discard').disabled = saving || loading || (!d.pending() && !d.revision());
   }
@@ -154,28 +159,41 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
   function controls() {
     draftControls();
     rememberSet();
-    select.innerHTML = [...files.values()].map(f => '<option value="' + esc(f.path) + '">' +
-      (f.next !== f.content ? '● ' : '') + esc(f.path) + '</option>').join('');
-    select.value = active.path;
-    select.title = active.path;
+    // 输入时只更新状态，不重建标签，保留焦点和横向滚动位置。
+    for (const button of [...tabs.children]) {
+      if (!files.has(button.dataset.file)) button.remove();
+    }
+    let index = 0;
+    for (const file of files.values()) {
+      let tab = tabs.children[index++];
+      if (!tab) {
+        tab = document.createElement('button');
+        tab.type = 'button';
+        tab.setAttribute('role', 'tab');
+        tab.title = tab.dataset.file = file.path;
+        tab.setAttribute('aria-label', file.path);
+        tab.textContent = file.path.split('/').at(-1);
+        tabs.append(tab);
+      }
+      tab.disabled = saving || loading;
+      tab.tabIndex = file === active ? 0 : -1;
+      tab.setAttribute('aria-selected', String(file === active));
+      tab.classList.toggle('is-changed', file.next !== file.content);
+      tab.classList.toggle('has-conflict', !!file.incoming);
+    }
     get('remove').hidden = active === main;
-    get('bar').hidden = !many();
-    const links = get('files');
-    links.hidden = !many();
-    select.hidden = many();
-    links.innerHTML = many() ? [...files.values()].map(f =>
-      '<button type="button" data-file="' + esc(f.path) + '" aria-pressed="' + (f === active) + '"' +
-      (saving || loading ? ' disabled' : '') + '>' + (f.next !== f.content ? '● ' : '') + esc(f.path) + '</button>'
-    ).join('') : '';
-    get('count').textContent = tr('对话关联 ') + files.size + tr(' 份，已改 ') + changes().length + tr(' 份');
-    reviewButton.disabled = !changes().length || saving || loading;
+    const changed = changes().length;
+    reviewButton.hidden = !many();
+    reviewButton.title = tr('对话关联 ') + files.size + tr(' 份，已改 ') + changed + tr(' 份');
+    get('count').textContent = changed;
+    reviewButton.disabled = !changed || saving || loading;
     compare.hidden = many();
     chat?.updatePreview?.();
     el.querySelector('[data-dde-history]').disabled = !active.sha;
     const prompt = el.querySelector('[data-dc-text]');
     if (prompt) prompt.placeholder = many() ? tr('说明需要一起修改的内容，可指定文件名…') : tr('说明要改什么…');
     source.readOnly = saving || loading;
-    for (const key of ['add','remove','toggle','current']) get(key).disabled = saving || loading;
+    for (const key of ['add','remove','toggle']) get(key).disabled = saving || loading;
   }
   function show(file) {
     active = file;
@@ -184,6 +202,7 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     el.querySelector('[data-dde-manual] [data-dc-msg]').textContent = '';
     onSwitch(file);
     controls();
+    tabs.querySelector('[aria-selected="true"]')?.scrollIntoView?.({block:'nearest', inline:'nearest'});
   }
   function scopeChanged() {
     el.querySelector('[data-dde-mid] [data-dc-diff]')?.replaceChildren();
@@ -195,14 +214,23 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     msg.textContent = '';
     controls();
   });
-  select.addEventListener('change', () => show(files.get(select.value)));
-  get('files').addEventListener('click', event => {
+  tabs.addEventListener('click', event => {
     const file = files.get(event.target.dataset.file);
-    if (file && !loading && !saving) show(file);
+    if (file && file !== active && !loading && !saving) show(file);
+  });
+  tabs.addEventListener('keydown', event => {
+    if (saving || loading) return;
+    const items = [...files.values()], i = items.indexOf(active), n = items.length;
+    const next = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 };
+    if (!Object.hasOwn(next, event.key)) return;
+    event.preventDefault();
+    show(items[next[event.key]]);
+    tabs.children[next[event.key]].focus();
   });
   const prepare = async intent => {
-    if (many()) return true;
     if (loading || saving) return false;
+    if (many()) return true;
+    if (main.draft?.staged() && !await main.draft.save()) return false;
     const candidates = relatedDocuments(el.querySelectorAll('[data-dde-left] [data-md-render] a[href]'), repo, path, intent);
     if (!candidates.length) return true;
     loading = true;
@@ -273,7 +301,7 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     const file = active;
     if (file === main || saving) return;
     if (file.draft && !await file.draft.flush()) return;
-    if (!file.draft && file.next !== file.content && !await confirmModal({title:tr('放弃本页对该文件的修改？'), body:esc(file.path), danger:true})) return;
+    if ((!file.draft || file.draft.staged()) && file.next !== file.content && !await confirmModal({title:tr('放弃本页对该文件的修改？'), body:esc(file.path), danger:true})) return;
     files.delete(file.path);
     show(main);
     scopeChanged();
@@ -326,7 +354,7 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     }
   };
   reviewButton.addEventListener('click', review);
-  get('save')?.addEventListener('click', () => active.draft?.flush());
+  get('save')?.addEventListener('click', () => active.draft?.save());
   get('discard')?.addEventListener('click', async () => {
     if (!active.draft || saving || loading) return;
     saving = true;
@@ -367,10 +395,69 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     }
     return restored;
   }
-  const ready = ctx.api?.designDraft ? restoreSet() : null;
+  let reviewSessionDraft = false;
+  async function restoreSession() {
+    const restored = await restore(main);
+    try {
+      const incoming = await handoff();
+      if (incoming[0]?.repo !== repo || incoming[0]?.path !== path || data.repo !== repo || data.path !== path) {
+        throw new Error(tr('会话草稿和目标文档不匹配'));
+      }
+      const batch = await Promise.all(incoming.map(async item => {
+        let file = main;
+        if (item.path !== path) {
+          const r = await ctx.api.designDoc(repo, item.path, ctx.signal);
+          if (!r.ok || r.data?.repo !== repo || r.data.path !== item.path) {
+            throw new Error(tr('无法关联文档') + ' · ' + item.path);
+          }
+          file = { ...r.data, next: r.data.content };
+          await restore(file);
+        }
+        if (file.readOnly || !file.sha || typeof file.content !== 'string' || file.draft.revision() === undefined) {
+          throw new Error(tr('无法载入会话草稿') + ' · ' + item.path);
+        }
+        const header = docHeader(file.content);
+        const text = header && !docHeader(item.content) ? header.trimEnd() + '\n\n' + item.content : item.content;
+        const stale = item.baseSha && !file.sha.toLowerCase().startsWith(item.baseSha.toLowerCase());
+        return { file, text, stale };
+      }));
+      if (ctx.signal?.aborted) return false;
+      reviewSessionDraft = true;
+      for (const { file, text, stale } of batch) {
+        files.set(file.path, file);
+        if (file.next === text) continue;
+        if (file.draft.revision() || stale) {
+          file.incoming = { text, reason: tr(stale ? '原文版本已变化，已保留当前内容' : '已有草稿，已保留当前内容') };
+        } else file.draft.stage(text);
+      }
+      return true;
+    } catch (error) {
+      msg.textContent = error.message;
+      return restored;
+    }
+  }
+  get('import').addEventListener('click', async () => {
+    const file = active;
+    if (!file.incoming || saving || loading || file.draft.pending()) return;
+    saving = true;
+    controls();
+    try {
+      const next = file.incoming.text;
+      const ok = await confirmModal({
+        title: tr('对比会话草稿'), confirmText: tr('载入会话草稿'),
+        body: reviewHtml([{ path: file.path, old: file.next, next }]),
+      });
+      if (!ok || ctx.signal?.aborted) return;
+      file.draft.stage(next);
+      delete file.incoming;
+      show(file);
+    } finally { saving = false; controls(); }
+  });
+  const ready = ctx.api?.designDraft ? (handoff ? restoreSession() : restoreSet()) : null;
   if (ready) {
     loading = true;
     void ready.then(() => {
+      if (ctx.signal?.aborted || !el.isConnected) return;
       loading = false;
       source.value = main.next;
       controls();
@@ -383,13 +470,17 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch) {
     staged(text, stamp) {
       if (!main.draft || main.draft.pending()) return;
       main.draft.accept(text,stamp);
+      reviewSessionDraft = false;
       main.next = text;
       if (active === main) show(main);
     },
+    // 会话草稿应优先于中栏自动恢复的旧回复，直到本页收到新的文档改稿。
+    reviewBuffer: () => reviewSessionDraft && !many() && main.next !== main.content ? main.next : undefined,
     primary: () => main,
     active: () => active,
     many, review, prepare, changed: () => changes().length > 0, saving: () => saving || loading,
     saved(text, sha) {
+      reviewSessionDraft = false;
       if (main.next === main.content || main.next === text) main.next = text;
       Object.assign(main, {content:text, sha});
       main.draft?.reset();

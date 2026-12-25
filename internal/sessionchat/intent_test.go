@@ -231,3 +231,32 @@ func TestConversationMentionsAreNotCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestPresentDocumentSet(t *testing.T) {
+	i := newTurnIntent(ModeRoute{Modes: defaultModes()}, &ModeDecision{Mode: ModeDocEdit})
+	i.observeDocuments(`{"hits":[{"kind":"Doc","scope":"design/example","name":"docs/a.md"},{"kind":"Doc","scope":"design/example","name":"docs/b.md"},{"kind":"Doc","scope":"design/other","name":"docs/b.md"}]}`)
+	call := chatToolCallRequest{Name: "present_document", Arguments: `{"title":"草稿","content":"正文","ref":"DesignDoc/example/docs/a.md","baseSha":"abc1234","related":[{"ref":"DesignDoc/example/docs/b.md","content":"另一份"}]}`}
+	for _, pair := range [][2]string{
+		{"example/docs/a.md", "example/docs/missing.md"},
+		{"example/docs/b.md", "other/docs/b.md"},
+		{"docs/b.md", "docs/a.md"},
+		{"abc1234", "bad-sha"},
+		{"另一份", " "},
+		{"DesignDoc/example/docs/a.md", ""},
+	} {
+		bad := call
+		bad.Arguments = strings.Replace(call.Arguments, pair[0], pair[1], 1)
+		if _, err := i.present(bad); err == nil || i.document != nil {
+			t.Errorf("accepted invalid batch %s", bad.Arguments)
+		}
+	}
+	if _, err := i.present(call); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{}
+	i.attach(out)
+	d := out["documentPreview"].(map[string]any)
+	if d["ref"] != "DesignDoc/example/docs/a.md" || d["baseSha"] != "abc1234" || d["content"] != "正文" || d["related"].([]relatedDraft)[0].Content != "另一份" || d["repo"] != nil || d["path"] != nil {
+		t.Fatalf("wrong preview: %v", d)
+	}
+}

@@ -317,6 +317,11 @@ export function openDocChat(opts) {
     const preview = node.querySelector('[data-dc-preview]');
     if (!preview) return;
     if (running || sending || reviewing || restoring || pending) { preview.disabled = true; return; }
+    if (o.group?.reviewBuffer?.() !== undefined) {
+      preview.disabled = false;
+      preview.title = tr('查看修改预览并挑选是否 Apply');
+      return;
+    }
     const lastAssistant = editReply();
     if (o.group?.many() || lastAssistant?.documentSet) {
       preview.disabled = !o.group?.many() || !o.group.changed();
@@ -602,6 +607,7 @@ export function openDocChat(opts) {
   const showDiff = (manual, panel = node, command = false) => {
     if (sending || running || reviewing || stopped || pending) return;
     if (o.group?.many()) return o.group.review();
+    manual ??= o.group?.reviewBuffer?.();
     const lastAssistant = editReply();
     if (manual === undefined && lastAssistant?.documentSet) return;
     let modified = '';

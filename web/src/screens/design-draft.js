@@ -7,7 +7,7 @@ const outstanding = new Map();
 export function designDraft(ctx, repo, file, notify, changeSet) {
   if (!ctx.api?.designDraft) return null;
   const key = JSON.stringify([repo, file.path]);
-  let revision, stored, timer, writing, fault = '', base = file.sha, dirty = false;
+  let revision, stored, timer, writing, fault = '', base = file.sha, dirty = false, staged = false;
   const update = () => notify(file);
   function accept(content, at) {
     if (!at) throw new Error(tr('未收到草稿版本，请重新打开核对'));
@@ -37,7 +37,7 @@ export function designDraft(ctx, repo, file, notify, changeSet) {
   }
   function reset() {
     clearTimeout(timer);
-    dirty = false;
+    dirty = staged = false;
     revision = '';
     stored = undefined;
     base = file.sha;
@@ -95,14 +95,29 @@ export function designDraft(ctx, repo, file, notify, changeSet) {
     update();
     return writing;
   }
+  // 会话带来的正文先留在编辑缓冲区。切页、关闭或刷新都不能自动写入。
+  function stage(content) {
+    if (dirty || writing || revision === undefined) throw new Error(tr('请先核对当前草稿'));
+    file.next = content;
+    staged = content !== (stored ?? file.content);
+    update();
+  }
+  function save() {
+    if (staged) {
+      staged = false;
+      dirty = true;
+    }
+    return flush();
+  }
   function edited() {
+    staged = false;
     dirty = true;
     clearTimeout(timer);
     timer = setTimeout(flush, 350);
     update();
   }
   async function review(text) {
-    if (file.next !== text || !await flush() || file.next !== text) throw new Error(fault || tr('草稿已变化，请重新对比'));
+    if (file.next !== text || !await save() || file.next !== text) throw new Error(fault || tr('草稿已变化，请重新对比'));
     if (base !== file.sha) {
       // Only reached after the user reviewed the diff with the latest HEAD.
       base = file.sha;
@@ -112,16 +127,21 @@ export function designDraft(ctx, repo, file, notify, changeSet) {
     if (!revision || stored !== text) throw new Error(tr('当前内容尚未保存为草稿'));
     return revision;
   }
-  return {restore, edited, flush, review, reset, fence, accept,
-    revision: () => revision, pending: () => !!writing || dirty,
+  return {restore, edited, stage, save, flush, review, reset, fence, accept,
+    revision: () => revision, staged: () => staged, pending: () => staged || !!writing || dirty,
     status() {
       if (fault) return tr('草稿未同步') + ' · ' + fault;
+      if (staged) return tr('会话草稿，尚未保存');
       if (writing || dirty) return tr('正在保存草稿…');
       if (revision === undefined) return tr('正在读取草稿…');
       if (revision && base !== file.sha) return tr('原文已更新。请先对比草稿与最新原文，再决定是否 Apply');
       return revision ? tr('草稿已保存，尚未 Apply') : tr('编辑时自动保存草稿');
     },
     async discard() {
+      if (staged) {
+        stage(stored ?? file.content);
+        return;
+      }
       clearTimeout(timer);
       if (writing) await writing;
       await remove();

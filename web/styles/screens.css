@@ -1296,11 +1296,12 @@
 }
 
 /* Linked design files share one preview and keep independent buffers. */
-.cc-app .ddedit-set { display: grid; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.cc-app .ddedit-set { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
 .cc-app .ddedit-set [hidden] { display: none; }
 .cc-app .ddedit-set .ddedit-actions { min-width: 0; }
 .cc-app .ddedit-set .inp { flex: 1 1 90px; min-width: 0; font-size: 12px; }
-.cc-app .ddedit-set [data-set-bar] { justify-content: space-between; }
+.cc-app .ddedit-set [data-set-review] { margin-inline-start: auto; }
+.cc-app .ddedit-screen .mh-ident b { overflow-wrap: anywhere; }
 .cc-app .ddedit-set [data-set-msg]:empty { display: none; }
 
 .cc-app .ddedit-review summary { font-size: 14px; font-weight: 600; cursor: pointer; margin: 12px 0; overflow-wrap: anywhere; }
@@ -1329,14 +1330,32 @@
 .cc-app .doc-batch-stats ins { text-decoration: none; color: var(--ok); }
 .cc-app .doc-batch-stats del { text-decoration: none; color: var(--danger); }
 .cc-app .doc-batch-review p:last-child { margin: 12px 0 0; }
-.cc-app .ddedit-files { display: grid; gap: 3px; max-height: 22dvh; overflow-y: auto; min-width: 0; }
+.cc-app .ddedit-tabs > .btn { flex: none; }
+@media (max-width: 360px) {
+  .cc-app .ddedit-set .btn.sm { padding-inline: var(--sp-1); }
+  .cc-app .workspace-page.ddedit-screen .dh-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
+}
+.cc-app .ddedit-files:has([role="tab"] + [role="tab"]) { flex-basis: 100%; }
+.cc-app .ddedit-files {
+  display: flex; align-items: stretch; flex: 1 1 auto; min-width: 0; gap: var(--sp-1);
+  flex-wrap: wrap; max-height: 76px; overflow-y: auto; scrollbar-width: thin; overscroll-behavior-y: contain;
+}
 .cc-app .ddedit-files button {
-  border: 0; border-radius: 5px; padding: 5px 8px; font: 12px/1.45 var(--mono); overflow-wrap: anywhere;
-  color: var(--text-2); background: transparent; text-align: start; cursor: pointer;
+  flex: 0 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border: 0; border-radius: 5px 5px 0 0; padding: 6px;
+  font: inherit; font-size: var(--fs-small); line-height: 1.5; color: var(--text-2); background: transparent; cursor: pointer;
 }
-.cc-app .ddedit-files button:hover, .cc-app .ddedit-files button[aria-pressed="true"] {
-  color: var(--text); background: var(--panel-2); box-shadow: inset 2px 0 var(--accent);
+.cc-app .ddedit-files button:hover { color: var(--text); background: var(--panel-2); }
+.cc-app .ddedit-files button[aria-selected="true"] {
+  color: var(--accent); background: var(--accent-dim); box-shadow: inset 0 -2px var(--accent);
 }
+.cc-app .ddedit-files button:focus-visible { outline-offset: -2px; }
+.cc-app .ddedit-files .is-changed::before, .cc-app .ddedit-files .has-conflict::before {
+  content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); margin-inline-end: var(--sp-1); vertical-align: middle;
+}
+.cc-app .ddedit-files .has-conflict::before { background: var(--warn); }
+.cc-app .ddedit-set [data-set-conflict] { justify-content: space-between; color: var(--warn); }
 .cc-app .dc-candidate { display: flex; align-items: center; gap: 10px; padding-block: 8px; }
 .cc-app .dc-candidate small { display: block; color: var(--text-2); font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
 .cc-app .dc-proposal { line-height: 1.6; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
