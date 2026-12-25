@@ -4,11 +4,12 @@ import yaml from 'js-yaml';
 import { activityLabel } from './system-activity.js';
 import { openConceptDocument } from './concept-document.js';
 import { esc } from '../core/format.js';
+import { t } from '../core/i18n.js';
 import { listStateOf } from '../core/paged-list.js';
 
 const kinds = { registry: '注册概念', systems: '系统与方案', events: '事件路由', plans: '变更记录' };
 const actions = { state: '切换系统状态', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider' };
-const stages = { document: '文档', bootstrap: '初始化', development: '开发', deployment: '部署', verification: '验证', rebind: '迁移已验证的绑定' };
+const stages = { document: '文档', bootstrap: '初始化', development: '开发', operations: '维护', deployment: '部署', verification: '验证', rebind: '迁移已验证的绑定' };
 const option = (v, title = v) => `<option value="${esc(v)}">${esc(title)}</option>`;
 const objectLink = (id, label = id) => `<a href="#/obj/${id.split('/').map(encodeURIComponent).join('/')}">${esc(label)}</a>`;
 const line = (k, v) => `<div class="cg-kv"><span>${esc(k)}</span><strong>${esc(v)}</strong></div>`;
@@ -160,7 +161,7 @@ export function planHTML(p, logged = false) {
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
-    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_group/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(13) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
+    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_group/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(13) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${s.systemGroup ? esc(t('系统组') + ' ' + s.systemGroup) + ' · ' : ''}${s.systemGroup && s.workflow && !s.run ? objectLink(s.workflow) : esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
       `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
@@ -185,7 +186,7 @@ function controls(data) {
       <textarea class="inp mono" id="cg-design-loop" name="cycle" rows="3" spellcheck="false" placeholder="checks: [login, order]&#10;redeploy: false"></textarea>
       <small>填写设计中的验收编号。返工后如需重新部署，另起一行写 redeploy: true。留空按普通同步处理。</small>
     </div>
-    <label><input type="checkbox" name="task"> 创建 Task</label>
+    <label><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
     <button class="btn primary" type="submit">生成计划</button>
     <textarea class="inp" name="content" rows="6" aria-label="系统声明" placeholder="粘贴 YAML 声明，或使用已绑定的 Git 仓库" hidden></textarea>
     </form><p class="faint" data-guide></p><div data-preview aria-live="polite"></div></details>`;
@@ -304,7 +305,8 @@ export async function render(el, ctx) {
     $('[data-cycle]').hidden = !wantsCycle;
     if (!wantsCycle) f.cycle.value = '';
     f.scheme.hidden = op === 'state' ? f.state.value !== 'syncing' : !['replace', 'delete'].includes(op);
-    $('[data-guide]').textContent = op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
+    $('[data-guide]').textContent = wantsCycle ? t('按系统组匹配阶段工作流，使用当前系统的上下文和任务输入。跟踪任务只用于记录进度。') :
+      op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
       op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
   }
   async function run(body) {

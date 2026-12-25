@@ -15,13 +15,32 @@ spec:
       protocol: http
       version: v1
       operations: [query]
-  workflows:
-    development: Workflow/shop/develop
-    deployment: Workflow/shop/deploy
-    verification: Workflow/shop/verify
+  workflowInputs:
+    development:
+      agents:
+        build:
+          agentRef: Agent/global/developer
+          agentWorkRef: WorkScheme/shop/build
 ```
 
-工作流引用须对应已登记且启用的工作流。未绑定的执行阶段会等待配置。可在 `spec.evidence` 中登记目标版本 `desired`、代码提交 `commit` 和部署提交 `deployed`。同步根据这三项描述差异，缺失时保持待验证。提交相同仍需要运行验收。
+## 按系统组复用工作流
+
+SystemLoop 根据 ServiceDesc 登记的系统组和阶段类型匹配工作流。在组作用域内启用一个 Workflow，用 `spec.planStages` 声明各配置的 `stage`。同一工作流可以承接开发、部署、验证三个阶段，也可以为同一阶段提供多个配置。每个组的每种阶段只需登记一次。同组多个启用的工作流声明同一阶段时，自动匹配会停止，并列出冲突项。
+
+例如，组工作流的开发阶段有一个名为 `build` 的 Agent 节点，上面的系统只提供该节点的执行者和工作方案。工作方案携带本系统的提示词、上下文和任务要求。可以在组工作流 `spec.planStages.<配置名>.agents` 为留空的 Agent 节点提供公共输入。例如在开发配置中写入下列内容，组内各系统便可省略对应的 `workflowInputs`。
+
+```yaml
+agents:
+  build:
+    agentRef: Agent/global/developer
+    agentWorkRef: WorkScheme/global/build
+```
+
+公共输入只允许使用全局引用。系统特例需要同时提供执行者与工作方案，只能引用本系统或全局对象。节点本身固定了执行者和工作方案时，继续使用固定配置。
+
+默认采用与阶段同名的配置。没有同名配置时使用唯一匹配项，存在多个候选时通过 `workflowInputs.<阶段>.profile` 选择。文档阶段默认同步受管文档。完整同步自动继承组内启用的初始化阶段。已明确绑定开发、部署、复验且未配置初始化的存量系统保留原有顺序。已有的 `SystemScheme.workflows` 与 `ChangeScheme.workflows` 显式绑定继续生效，停用或无效的显式绑定会阻止执行。每次预览固定所选工作流和系统方案的版本，恢复运行时仍核对原绑定。
+
+可在 `spec.evidence` 中登记目标版本 `desired`、代码提交 `commit` 和部署提交 `deployed`。同步根据这三项描述差异，缺失时保持待验证。提交相同仍需要运行验收。
 
 ## 按交付单元派发
 

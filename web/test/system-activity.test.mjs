@@ -6,7 +6,7 @@ import { wfRunningCount } from '../src/screens/workflow-runs-ui.js';
 
 test('system activity separates running stages from recovery, evidence and review', () => {
   const active = { state:'syncing', planPhase:'Running', stageState:'Running' };
-  for (const [stageKind, label] of Object.entries({development:'开发中',deployment:'部署中',verification:'验证中'}))
+  for (const [stageKind, label] of Object.entries({bootstrap:'初始化中',development:'开发中',operations:'维护中',deployment:'部署中',verification:'验证中'}))
     assert.equal(activityLabel({ ...active, stageKind }), label);
   const panel = activityPanel({
     a: { ...active, planPhase:'AwaitingRecovery', stageState:'AwaitingRecovery', stageRun:51 },

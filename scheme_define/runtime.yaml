@@ -3,7 +3,7 @@ ChatEventType: [user/message, assistant/message, assistant/object, assistant/tas
 ChatBlockType: [text, image_url]
 RunStatus: [triggered, running, suspended, failed, converged, done, ok, success, canceled, cancelled, error]
 ChangePhase: [Planned, AwaitingApproval, Blocked, Executing, Failed, Completed, Superseded, DocumentsSynced, Published, NeedsReview, NeedsMigration]
-StageKind: [document, bootstrap, development, deployment, verification, rebind]
+StageKind: [document, bootstrap, development, operations, deployment, verification, rebind]
 StageState: [AwaitingBinding, AwaitingApproval, Dispatching, Succeeded, Failed, SyncRequired, Running, AwaitingRecovery, AwaitingEvidence]
 # Values on runtime records, not additional entries in the event registry.
 PortalType: [builtin, ldap, inner, other, sso]

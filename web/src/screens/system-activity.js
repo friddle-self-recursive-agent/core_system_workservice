@@ -1,7 +1,7 @@
 import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
 
-const working = { document:'同步文档中', bootstrap:'初始化中', development:'开发中', deployment:'部署中', verification:'验证中' };
+const working = { document:'同步文档中', bootstrap:'初始化中', development:'开发中', operations:'维护中', deployment:'部署中', verification:'验证中' };
 const waiting = {
   Planned:'待确认', AwaitingRecovery:'失败待恢复', AwaitingEvidence:'等待退出回执', NeedsReview:'等待审核',
   AwaitingApproval:'等待审核', AwaitingBinding:'等待绑定', Dispatching:'派发中', Blocked:'已阻塞',

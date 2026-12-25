@@ -53,9 +53,9 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 	base := p.Stages
 	previous := -1
 	for _, s := range base {
-		rank := slices.Index([]string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}, s.Kind)
+		rank := slices.Index([]string{schemelib.StageKindDocument, schemelib.StageKindBootstrap, schemelib.StageKindDevelopment, schemelib.StageKindOperations, schemelib.StageKindDeployment, schemelib.StageKindVerification}, s.Kind)
 		if present && rank <= previous {
-			p.Blockers = append(p.Blockers, "交付阶段应按文档、开发、部署、复验顺序各执行一次")
+			p.Blockers = append(p.Blockers, "交付阶段应按文档、初始化、开发、维护、部署、复验顺序各执行一次")
 			return
 		}
 		previous = rank
@@ -94,7 +94,7 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 		if shared {
 			system = s.System
 			var err error
-			flow, err = ExpandStageWorkflow(flow, g.objects[schemeRef], system, s.Kind)
+			flow, err = expandStageWorkflow(flow, g.objects[schemeRef], system, s.Kind, s.SystemGroup != "" && s.SystemGroup == flow.Scope)
 			if err != nil {
 				p.Blockers = append(p.Blockers, key+" · "+err.Error())
 				continue

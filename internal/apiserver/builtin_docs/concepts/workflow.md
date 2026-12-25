@@ -8,7 +8,7 @@ Workflow 是定义，Run 是一次执行。排查 Run 时，先看触发事件�
 
 ## 工作流归属和存量整理
 
-Workflow 默认支持系统级、系统组和全局定义。专属流程可以使用 `Workflow/<system>/<name>`，共享流程可以使用 `Workflow/<system_group>/<name>` 或 `Workflow/global/<name>`。是否只允许共享工作流由实例的[运行规则](rulescheme.md#工作流复用)决定。系统在 SystemScheme 中引用获准的定义，在 Run 中携带目标、工单、文档引用、环境和验收条件。同组成员不能借用其他系统的权限或执行材料。
+Workflow 默认支持系统级、系统组和全局定义。专属流程可以使用 `Workflow/<system>/<name>`，共享流程可以使用 `Workflow/<system_group>/<name>` 或 `Workflow/global/<name>`。是否只允许共享工作流由实例的[运行规则](rulescheme.md#工作流复用)决定。SystemLoop 按系统组和 `planStages` 中的阶段类型匹配共享工作流。系统只需在 [SystemScheme](systemscheme.md) 配置差异化输入或例外绑定，在 Run 中携带目标、工单、文档引用、环境和验收条件。同组成员不能借用其他系统的权限或执行材料。
 
 存量整理先枚举定义、版本、阶段引用、在途任务与历史记录。逐项核对节点、分支、权限和回执。单次执行的历史记录可以按 `simple-shot` 查找。需要多步交接、人工审批、定时触发、调用专用连接器的流程按职责保留。只有归属和用途相同的记录可以合并统计。保留详细页的执行引用、原版本、来源编号及证据。
 

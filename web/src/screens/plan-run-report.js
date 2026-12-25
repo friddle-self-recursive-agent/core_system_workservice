@@ -4,7 +4,7 @@ import { chip } from '../render/chips.js';
 import { loadYaml, renderMarkdown } from '../render/md.js';
 import { runStatusWord } from './run-identity.js';
 
-const titles = new Map([['development', '开发'], ['deployment', '发布'], ['verification', '独立验收']]);
+const titles = new Map([['bootstrap', '初始化'], ['development', '开发'], ['operations', '维护'], ['deployment', '发布'], ['verification', '独立验收']]);
 const states = new Map([['Succeeded', '已完成'], ['Running', '进行中'], ['Failed', '失败'],
   ['AwaitingApproval', '等待审批'], ['Pending', '等待执行'], ['Skipped', '已跳过']]);
 const ref = /^ChangePlan\/([\w.-]+)\/([\w.-]+)$/;
@@ -93,9 +93,9 @@ export async function readPlanRunReport(api, trace) {
   const failed = steps.find(s => s.state === 'Failed' || s.trace?.run.status === 'failed');
   const passed = !failed && verification?.state === 'Succeeded' && verdict?.ok === true &&
     verified.status === 'converged';
-  const development = steps.find(s => s.kind === 'development');
+  const work = steps.find(s => s.kind === 'development' || s.kind === 'operations');
   return { run, steps, verification, verdict, findings, archive, failed, passed,
-    summary: archive?.synopsis || narrative(development?.trace), target: plan.spec?.target };
+    summary: archive?.synopsis || narrative(work?.trace), target: plan.spec?.target };
 }
 
 function stageHtml(s) {

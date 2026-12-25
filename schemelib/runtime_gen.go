@@ -228,6 +228,7 @@ const (
 	StageKindDocument     = "document"
 	StageKindBootstrap    = "bootstrap"
 	StageKindDevelopment  = "development"
+	StageKindOperations   = "operations"
 	StageKindDeployment   = "deployment"
 	StageKindVerification = "verification"
 	StageKindRebind       = "rebind"
@@ -235,14 +236,14 @@ const (
 
 func (v StageKind) Valid() bool {
 	switch v {
-	case StageKindDocument, StageKindBootstrap, StageKindDevelopment, StageKindDeployment, StageKindVerification, StageKindRebind:
+	case StageKindDocument, StageKindBootstrap, StageKindDevelopment, StageKindOperations, StageKindDeployment, StageKindVerification, StageKindRebind:
 		return true
 	}
 	return false
 }
 
 func StageKindValues() []StageKind {
-	return []StageKind{StageKindDocument, StageKindBootstrap, StageKindDevelopment, StageKindDeployment, StageKindVerification, StageKindRebind}
+	return []StageKind{StageKindDocument, StageKindBootstrap, StageKindDevelopment, StageKindOperations, StageKindDeployment, StageKindVerification, StageKindRebind}
 }
 
 type StageState string

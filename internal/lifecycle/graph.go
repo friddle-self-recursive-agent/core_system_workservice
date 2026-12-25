@@ -54,6 +54,7 @@ type Graph struct {
 	DocTypes         []scheme.DocType                                 `json:"docTypes,omitempty"`
 	EventTypes       []scheme.EventType                               `json:"eventTypes,omitempty"`
 	Nodes            []*Node                                          `json:"nodes"`
+	GroupWorkflows   map[string]map[string][]string                   `json:"groupWorkflows,omitempty"`
 	Systems          []System                                         `json:"systems"`
 	Events           []string                                         `json:"events"`
 	Routes           []scheme.DispatchRule                            `json:"routes"`
@@ -240,6 +241,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 		n.Owner = aliases[n.Owner]
 	}
+	g.indexGroupWorkflows(aliases)
 	for key, sys := range g.bySystem {
 		if sys.Source == schemelib.KindServiceDesc {
 			for _, entry := range g.Plans {

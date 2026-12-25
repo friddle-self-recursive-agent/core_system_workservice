@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -12,19 +13,42 @@ import (
 // The group owns the graph. The active system scheme can only select a
 // profile for this stage and bind the Agent/AgentWorkScheme pairs it needs.
 func ExpandStageWorkflow(flow, scheme *Object, system, stage string) (*Object, error) {
+	return expandStageWorkflow(flow, scheme, system, stage, false)
+}
+
+func validStageRef(ref, scope string, kinds ...string) bool {
+	parts := strings.Split(ref, "/")
+	return len(parts) == 3 && slices.Contains(kinds, parts[0]) && (parts[1] == "global" || parts[1] == scope) && slug.MatchString(parts[2])
+}
+
+func expandStageWorkflow(flow, scheme *Object, system, stage string, inherited bool) (*Object, error) {
 	if flow == nil || scheme == nil || scheme.Kind != schemelib.KindSystemScheme || scheme.Scope != system || system == "" || stage == "" || flow.Kind != schemelib.KindWorkflow {
 		return nil, fmt.Errorf("阶段工作流缺少所属系统方案")
 	}
 	var spec, cfg Map
-	if repository.DecodeObjectSpec(flow.Content, &spec) != nil || repository.DecodeObjectSpec(scheme.Content, &cfg) != nil || spec[schemelib.WorkflowFieldEnabled] != true || mapping(cfg[schemelib.SystemSchemeFieldWorkflows])[stage] != ID(flow) {
+	if repository.DecodeObjectSpec(flow.Content, &spec) != nil || repository.DecodeObjectSpec(scheme.Content, &cfg) != nil || spec[schemelib.WorkflowFieldEnabled] != true {
+		return nil, fmt.Errorf("阶段工作流或系统方案不可用")
+	}
+	if ref, explicit := mapping(cfg[schemelib.SystemSchemeFieldWorkflows])[stage]; (explicit || !inherited) && ref != ID(flow) {
 		return nil, fmt.Errorf("系统方案没有绑定该阶段工作流")
 	}
 	input := mapping(mapping(cfg[schemelib.SystemSchemeFieldWorkflowInputs])[stage])
+	profiles := mapping(spec[schemelib.WorkflowFieldPlanStages])
 	key := text(input["profile"])
 	if key == "" {
 		key = stage
+		if profiles[key] == nil {
+			for name, raw := range profiles {
+				if text(mapping(raw)["stage"]) == stage {
+					if key != stage {
+						return nil, fmt.Errorf("请在 workflowInputs.%s.profile 选择阶段配置", stage)
+					}
+					key = name
+				}
+			}
+		}
 	}
-	profile := mapping(mapping(spec[schemelib.WorkflowFieldPlanStages])[key])
+	profile := mapping(profiles[key])
 	names := asList(profile["nodes"])
 	edges := asList(profile["transitions"])
 	if text(profile["stage"]) != stage || len(names) == 0 || len(edges) == 0 {
@@ -39,8 +63,8 @@ func ExpandStageWorkflow(flow, scheme *Object, system, stage string) (*Object, e
 		}
 		nodes[id] = n
 	}
-	agents := mapping(input["agents"])
-	used := 0
+	defaults, agents := mapping(profile["agents"]), mapping(input["agents"])
+	usedDefaults, usedInputs := 0, 0
 	var selected []any
 	for _, raw := range names {
 		name := text(raw)
@@ -50,29 +74,26 @@ func ExpandStageWorkflow(flow, scheme *Object, system, stage string) (*Object, e
 		}
 		delete(nodes, name)
 		if n[schemelib.WorkflowPhaseFieldUnit] == schemelib.NodeUnitAgent && n["agentRef"] == nil && n["agentWorkRef"] == nil {
-			args := mapping(agents[name])
-			a, w := text(args["agentRef"]), text(args["agentWorkRef"])
-			valid := func(ref string, kinds ...string) bool {
-				p := strings.Split(ref, "/")
-				if len(p) != 3 || (p[1] != "global" && p[1] != system) || !slug.MatchString(p[2]) {
-					return false
-				}
-				for _, k := range kinds {
-					if p[0] == k {
-						return true
-					}
-				}
-				return false
+			// Group defaults are shared capabilities. A system can supply its
+			// own complete pair, never inherit another member's private work.
+			args, common := defaults[name]
+			if common {
+				usedDefaults++
 			}
-			if !valid(a, "Agent") || !valid(w, "AgentWorkScheme", "WorkScheme") {
-				return nil, fmt.Errorf("节点 %s 缺少有效的当前系统或全局 Agent 与工作方案引用", name)
+			scope := "global"
+			if override, ok := agents[name]; ok {
+				args, scope = override, system
+				usedInputs++
+			}
+			a, w := text(mapping(args)["agentRef"]), text(mapping(args)["agentWorkRef"])
+			if !validStageRef(a, scope, schemelib.KindAgent) || !validStageRef(w, scope, schemelib.KindAgentWorkScheme, schemelib.KindWorkScheme) {
+				return nil, fmt.Errorf("节点 %s 缺少有效的任务输入。请核对组工作流 planStages.%s.agents.%s 的公共 Agent 和工作方案，或 %s 的 workflowInputs.%s.agents.%s", name, key, name, system, stage, name)
 			}
 			n["agentRef"], n["agentWorkRef"] = a, w
-			used++
 		}
 		selected = append(selected, n)
 	}
-	if used != len(agents) {
+	if usedInputs != len(agents) || usedDefaults != len(defaults) {
 		return nil, fmt.Errorf("存在未消费的阶段 Agent 绑定")
 	}
 	spec[schemelib.WorkflowFieldPhases], spec[schemelib.WorkflowFieldTransitions] = selected, edges
@@ -99,5 +120,7 @@ func ReviewedStage(ctx context.Context, src Reader, scope, name, system, stage, 
 	if err != nil || flow == nil || flow.ResourceVersion < 1 || versions[ID(flow)] != flow.ResourceVersion {
 		return nil, fmt.Errorf("组工作流版本已变化")
 	}
-	return ExpandStageWorkflow(flow, scheme, system, stage)
+	// Restore the reviewed identity even if another workflow has since
+	// advertised the same stage. Never select a replacement on replay.
+	return expandStageWorkflow(flow, scheme, system, stage, true)
 }

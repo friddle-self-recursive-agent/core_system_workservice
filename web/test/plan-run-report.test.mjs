@@ -104,3 +104,15 @@ test('independent verdicts require a matching terminal result and are distinct f
   assert.match(planReportHtml(model), /暂不可读/);
   assert.equal(model.archive, null);
 });
+
+test('maintenance and bootstrap reports follow the same plan through verification',async()=>{
+  const {api,stages,traces}=fixture();
+  stages[0].kind='bootstrap';
+  stages[1].kind='operations';
+  const report=await readPlanRunReport(api,traces[1]);
+  assert.equal(report.passed,true);
+  const html=planReportHtml(report,true);
+  assert.match(html,/初始化 #1/);
+  assert.match(html,/维护 #2/);
+  assert.match(html,/独立验收 #3/);
+});

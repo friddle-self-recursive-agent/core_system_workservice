@@ -105,6 +105,17 @@ export function systemDetail(s, entry, rules, plan) {
 
 function workflowPanel(data,s) {
   const entries=new Set((data.nodes || []).filter(n=>n.kind==='Workflow' && n.owner===s.name).map(n=>n.id));
+  const shared=new Map();
+  const labels={bootstrap:'初始化',development:'开发',operations:'维护',deployment:'部署',verification:'验证'};
+  const bindings=data.groupWorkflows?.[s.group];
+  for(const [stage,label] of Object.entries(labels)) {
+    const refs=bindings?.[stage] || [];
+    for(const ref of refs) {
+      entries.add(ref);
+      if(!shared.has(ref)) shared.set(ref,[]);
+      shared.get(ref).push(t(label) + (refs.length>1 ? ' · '+t('绑定冲突') : ''));
+    }
+  }
   for(const plan of data.plans || []) {
     for(const stage of plan.stages || []) if(stage.system===s.name && stage.workflow) entries.add(stage.workflow);
   }
@@ -112,6 +123,7 @@ function workflowPanel(data,s) {
     (Array.from(entries).sort().map(ref=>{
       const parts=ref.split('/');
       return `<div class="sm-row"><a class="lk" href="#/obj/${parts.map(encodeURIComponent).join('/')}">${esc(ref)}</a>
+        ${shared.has(ref) ? `<span class="faint">${esc(t('系统组默认')+' · '+shared.get(ref).join('、'))}</span>` : ''}
         <a class="btn sm" href="#/workflows?system=${encodeURIComponent(s.name)}&amp;wf=${encodeURIComponent(parts.at(-1))}">查看运行</a></div>`;
     }).join('') || '<p>暂无关联的工作流。</p>');
 }

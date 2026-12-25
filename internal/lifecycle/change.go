@@ -40,6 +40,7 @@ type Stage struct {
 	PreapprovedBy    string `json:"preapprovedBy,omitempty" yaml:"preapprovedBy,omitempty"`
 	System           string `json:"system"`
 	Kind             string `json:"kind"`
+	SystemGroup      string `json:"systemGroup,omitempty" yaml:"systemGroup,omitempty"`
 	Workflow         string `json:"workflow,omitempty"`
 	WorkflowRevision int64  `json:"workflowRevision,omitempty" yaml:"workflowRevision,omitempty"`
 	Run              int64  `json:"run,omitempty"`
@@ -127,9 +128,18 @@ func (p Plan) Task(scope string, rv int64) *Object {
 	return Body(schemelib.KindTask, scope, name, spec, status, rv)
 }
 func (g *Graph) policy(p *Plan, requested string) {
-	var found []string
+	var found, groupDefaults []string
+	// Provider changes and legacy starts lack the per-system reviewed
+	// inputs that SystemLoop supplies to a shared stage.
+	group := ""
+	if p.Loop != nil {
+		group = g.groupOf(g.bySystem[p.Loop.System])
+		if g.GroupWorkflows[group] == nil {
+			group = ""
+		}
+	}
 	for _, n := range g.Nodes {
-		if n.Kind != schemelib.KindChangeScheme || n.Scope != "global" && !slices.Contains(p.Systems, n.Owner) {
+		if n.Kind != schemelib.KindChangeScheme || n.Scope != "global" && n.Scope != group && !slices.Contains(p.Systems, n.Owner) {
 			continue
 		}
 		if kinds := stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldInputKinds]); len(kinds) > 0 {
@@ -144,8 +154,16 @@ func (g *Graph) policy(p *Plan, requested string) {
 			}
 		}
 		if slices.Contains(stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldTriggers]), p.Event) {
-			found = append(found, n.ID)
+			if group != "" && n.Scope == group {
+				groupDefaults = append(groupDefaults, n.ID)
+			} else {
+				found = append(found, n.ID)
+			}
 		}
+	}
+	// A matching system exception keeps its own stages and approval rules.
+	if requested != "" || !slices.ContainsFunc(found, func(ref string) bool { return g.Index[ref].Scope != "global" }) {
+		found = append(found, groupDefaults...)
 	}
 	if requested != "" {
 		if !slices.Contains(found, requested) {
@@ -160,9 +178,12 @@ func (g *Graph) policy(p *Plan, requested string) {
 		return
 	}
 	policy := g.specs[p.Scheme]
+	groupPolicy := group != "" && g.Index[p.Scheme] != nil && g.Index[p.Scheme].Scope == group
 	for _, sys := range p.Systems {
 		bindings := Map{}
 		active := ""
+		shared := g.GroupWorkflows[group]
+		bootstrapInput := false
 		if sysInfo, ok := g.System(sys); ok {
 			active = text(g.specs[sysInfo.Root][schemelib.ServiceDescFieldSchemeRef])
 		}
@@ -174,6 +195,9 @@ func (g *Graph) policy(p *Plan, requested string) {
 		}
 		for _, n := range g.Manifest(sys) {
 			if n.Kind == schemelib.KindSystemScheme && (active == "" || active == n.ID) {
+				if mapping(g.specs[n.ID][schemelib.SystemSchemeFieldWorkflowInputs])[schemelib.StageKindBootstrap] != nil {
+					bootstrapInput = true
+				}
 				for k, v := range mapping(g.specs[n.ID][schemelib.SystemSchemeFieldWorkflows]) {
 					if prev, ok := bindings[k]; ok && text(prev) != text(v) {
 						p.Blockers = append(p.Blockers, sys+" 的流程绑定冲突")
@@ -182,7 +206,18 @@ func (g *Graph) policy(p *Plan, requested string) {
 				}
 			}
 		}
+		// A complete, explicitly configured legacy chain may deliberately
+		// omit preparation. Do not add a new step to that chain on upgrade.
+		standard := []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}
+		complete := !slices.ContainsFunc(standard[1:], func(k string) bool { return text(bindings[k]) == "" })
+		groupBindings := map[string]bool{}
 		for k, v := range mapping(policy[schemelib.ChangeSchemeFieldWorkflows]) {
+			if groupPolicy {
+				if _, explicit := bindings[k]; explicit {
+					continue
+				}
+				groupBindings[k] = true
+			}
 			bindings[k] = v
 		}
 		stages := stringsOf(policy[schemelib.ChangeSchemeFieldStages])
@@ -190,31 +225,53 @@ func (g *Graph) policy(p *Plan, requested string) {
 			stages = []string{schemelib.StageKindDocument}
 		}
 		if len(stages) == 0 {
-			stages = []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}
+			stages = standard
 		}
-		if text(bindings["bootstrap"]) != "" && slices.Equal(stages, []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}) {
-			stages = slices.Insert(stages, 1, "bootstrap")
+		// Keep server-reviewed bootstrap templates and their revision checks.
+		if g.bootstrap != nil && text(bindings[schemelib.StageKindBootstrap]) == "" && slices.Equal(stages, standard) {
+			shared = nil
+		}
+		bootstrap := text(bindings[schemelib.StageKindBootstrap]) != "" || len(shared[schemelib.StageKindBootstrap]) > 0 && (!complete || bootstrapInput)
+		if bootstrap && slices.Equal(stages, standard) {
+			stages = slices.Insert(stages, 1, schemelib.StageKindBootstrap)
+		}
+		if slices.Contains(stages, schemelib.StageKindOperations) && (p.Loop == nil || stages[len(stages)-1] != schemelib.StageKindVerification) {
+			p.Blockers = append(p.Blockers, "维护任务须由系统计划执行并以复验结束")
 		}
 		for _, k := range stages {
-			if !slices.Contains([]string{schemelib.StageKindDocument, schemelib.StageKindBootstrap, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}, k) {
+			if !schemelib.StageKind(k).Valid() || k == schemelib.StageKindRebind {
 				p.Blockers = append(p.Blockers, "未知流程阶段 "+k)
 				continue
 			}
-			wf := text(bindings[k])
+			raw, explicit := bindings[k]
+			wf := text(raw)
+			var inherited string
+			if groupBindings[k] {
+				inherited = group
+			}
 			state := schemelib.StageStateAwaitingBinding
+			if !explicit && k != schemelib.StageKindDocument {
+				refs := shared[k]
+				if len(refs) == 1 {
+					wf, inherited = refs[0], group
+				} else if len(refs) > 1 {
+					state = schemelib.ChangePhaseBlocked
+					p.Blockers = append(p.Blockers, fmt.Sprintf("系统组 %s 的 %s 阶段有多个启用的工作流，请只保留一个 · %s", group, k, strings.Join(refs, "、")))
+				}
+			}
 			if k == schemelib.StageKindDocument && wf == "" {
 				state = schemelib.StageStateSyncRequired
 			}
 			if wf != "" {
 				n := g.Index[wf]
-				if !g.AcceptsWorkflow(sys, n) || g.specs[wf][schemelib.WorkflowFieldEnabled] != true {
+				if !g.AcceptsWorkflow(sys, n) || !g.Enabled(wf) || (inherited != "" && n.Scope != inherited && n.Scope != "global") {
 					p.Blockers = append(p.Blockers, sys+" 未绑定可用的 "+k+" 工作流")
 					state = schemelib.ChangePhaseBlocked
 				} else {
 					state = schemelib.StageStateAwaitingApproval
 				}
 			}
-			stage := Stage{System: sys, Kind: k, Workflow: wf, State: state}
+			stage := Stage{System: sys, SystemGroup: inherited, Kind: k, Workflow: wf, State: state}
 			if n := g.Index[wf]; n != nil {
 				stage.WorkflowRevision = n.Revision
 			}

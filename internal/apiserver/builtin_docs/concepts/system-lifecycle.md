@@ -30,7 +30,7 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 
 1. 已提交的文档、声明、实例、运行方案、变更策略、工作流或依赖变动进入 SystemChannel。保存草稿、无差异写入、预演均不触发。文档的 ref 指向 [DocApply](docapply.md)，包含原对象与版本。索引、审计、配置刷新消费同一事件。Provider 的可用性观测保留在事件流中，供运行时选择与排障使用。观测变化不会替换当前计划。修改 Provider 声明仍按配置变更规划。
 2. 按提交版本的 `docType` 核对 SystemLifecycleScheme 的 `referenceDocTypes`。[参考资料](system-doc-scheme.md#功能文档参考资料与上下级)的正文与标签变更保留事件、索引和版本，不生成 ChangePlan，不向在途计划追加待同步版本。其余文档继续根据 systems/系统名 路径、对象归属、工作流作用域及依赖图定位受影响系统，按系统分别决策。没有登记 ServiceDesc 的设计目录只保存资料，不发起研发。
-3. 读取 [SystemScheme](systemscheme.md) 和 [ChangeScheme](changescheme.md)。先持久化 [ChangePlan](changeplan.md)，再按顺序批准和执行阶段。直接订阅系统变更不能启动工作流。受管文档同步不会递归生成研发计划。
+3. 读取 [SystemScheme](systemscheme.md) 和 [ChangeScheme](changescheme.md)。各阶段按系统组复用工作流，执行上下文和任务输入由当前系统提供。可选的“另建跟踪任务”只生成进度记录，勾选与否均可生成计划。先持久化 [ChangePlan](changeplan.md)，再按顺序批准和执行阶段。直接订阅系统变更不能启动工作流。受管文档同步不会递归生成研发计划。
 4. 执行前核对最新系统回执、计划版本、上一步结果、工作流版本与可用性。审批后有新输入，未派发的旧步骤失效。运行中收到更新时，先核对本次结果，再按最新输入重排。中断、派发失败、拒绝或验证凭据不足，记录原因并进入 outofsync。
 5. 纯文档策略只处理文档。代码策略按声明执行，默认顺序为文档、开发、部署、验证。验证阶段需要实际通过的检查，不能只看运行结束。实际部署前应先确认验证器与工作流均已可用。
 

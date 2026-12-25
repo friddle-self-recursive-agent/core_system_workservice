@@ -232,3 +232,19 @@ test('review all is scoped to the current receipt, previews only remaining steps
   assert.deepEqual(calls,[{ref:active.receipt,revision:7,step:0,approveAll:true,retry:false}]);
   assert.match(q('[data-review-error]').textContent,/版本已改变/);
 });
+
+test('group workflows are visible once before a system has any runs',async t=>{
+  const {q}=await page(t,'?system=alpha&tab=workflows',{concepts:async()=>({ok:true,data:{
+    systems,groupWorkflows:{
+      media:{development:['Workflow/media/ship'],deployment:['Workflow/media/ship'],verification:['Workflow/media/ship']},
+      other:{development:['Workflow/other/private']},
+    },
+  }})});
+  const panel=q('[data-system-panel]');
+  assert.equal(panel.querySelectorAll('.sm-row').length,1);
+  assert.match(panel.textContent,/系统组默认 · 开发、部署、验证/);
+  assert.equal(panel.querySelector('.sm-row .lk').getAttribute('href'),'#/obj/Workflow/media/ship');
+  assert.doesNotMatch(panel.textContent,/private/);
+  assert.match(q('[name=task]').parentElement.textContent,/跟踪任务（可选）/);
+  assert.equal(q('[name=task]').checked,false);
+});

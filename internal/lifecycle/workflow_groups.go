@@ -173,3 +173,33 @@ func (g *Graph) AcceptsWorkflow(system string, n *Node) bool {
 	}
 	return n.Scope != "" && n.Scope == serviceGroup(g.objects[sys.Root].Content, g.specs[sys.Root])
 }
+
+// A group workflow advertises the stages it serves in planStages. Multiple
+// profiles for a stage are still one binding. Nodes are sorted by ID before
+// indexing so ambiguity is reported deterministically, never resolved by order.
+func (g *Graph) indexGroupWorkflows(aliases WorkflowAliases) {
+	g.GroupWorkflows = map[string]map[string][]string{}
+	for _, sys := range g.bySystem {
+		group := g.groupOf(sys)
+		_, alias := aliases[group]
+		if slug.MatchString(group) && group != "global" && group != "builtin" && !alias && g.bySystem[group].Source != schemelib.KindServiceDesc {
+			g.GroupWorkflows[group] = map[string][]string{}
+		}
+	}
+	for _, n := range g.Nodes {
+		byStage := g.GroupWorkflows[n.Scope]
+		if n.Kind != schemelib.KindWorkflow || byStage == nil || !g.Enabled(n.ID) {
+			continue
+		}
+		for _, raw := range mapping(g.specs[n.ID][schemelib.WorkflowFieldPlanStages]) {
+			stage := text(mapping(raw)["stage"])
+			switch stage {
+			case schemelib.StageKindBootstrap, schemelib.StageKindDevelopment, schemelib.StageKindOperations, schemelib.StageKindDeployment, schemelib.StageKindVerification:
+				refs := byStage[stage]
+				if len(refs) == 0 || refs[len(refs)-1] != n.ID {
+					byStage[stage] = append(refs, n.ID)
+				}
+			}
+		}
+	}
+}
