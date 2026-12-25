@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -71,7 +72,7 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 	case "event.read":
 		return t.eventRead(ctx, args)
 	case "provider.read":
-		return t.providerRead(ctx)
+		return t.providerRead(ctx, strings.ToLower(strings.TrimSpace(stringOf(args["q"]))))
 	case "ops.read":
 		return t.opsRead(ctx, args)
 	case "secret.status":
@@ -134,16 +135,73 @@ func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[str
 	return chatRows("hits", rows, nil)
 }
 
-func (t *coredChatTools) providerRead(ctx context.Context) (string, error) {
+// The catalog exposes the web host only. Never copy URL credentials, paths,
+// query strings or a private API origin alongside the public web address.
+func providerHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, e := url.Parse(raw)
+	if e != nil || u.User != nil || (u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "ssh") {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+func (t *coredChatTools) providerRead(ctx context.Context, query string) (string, error) {
 	src, err := t.objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
 		return "", fmt.Errorf("Provider 清单读取失败: %v", err)
 	}
 	rows := make([]string, 0, len(src))
+	var matches []map[string]any
+	lookupHost := providerHost(query)
 	for _, o := range src {
-		rows = append(rows, o.Scope+"/"+o.Name)
+		if o == nil || o.Scope != "global" {
+			continue
+		}
+		ref := o.Scope + "/" + o.Name
+		if query != "" {
+			var d schemelib.SpecDocument[schemelib.ProviderSpec]
+			if yaml.Unmarshal(o.Content, &d) != nil {
+				continue
+			}
+			p := d.Spec
+			host := providerHost(stringOf(p.Config[schemelib.CodeProviderConfigFieldWebBaseUrl]))
+			if host == "" {
+				host = providerHost(stringOf(p.Config[schemelib.CodeProviderConfigFieldBaseUrl]))
+			}
+			if host == "" {
+				host = providerHost(p.Endpoint)
+			}
+			if (lookupHost == "" || lookupHost != host) && !strings.Contains(strings.ToLower("provider/"+ref+" "+p.Connector), query) {
+				continue
+			}
+			// Never serialize config, URLs, secret references or authentication values.
+			var binding string
+			if p.Auth != nil {
+				binding = p.Auth.SecretRef
+				if p.Auth.Secret != nil && binding == "" {
+					binding = stringOf(p.Auth.Secret.Source)
+				}
+			}
+			matches = append(matches, map[string]any{
+				"provider": "Provider/" + ref, "connector": p.Connector, "host": host,
+				"credentialDeclared": strings.HasPrefix(binding, "secret:") && len(binding) > len("secret:"),
+				"disabled":           p.Enabled != nil && !*p.Enabled,
+			})
+		}
+		rows = append(rows, ref)
 	}
-	out, _ := json.Marshal(map[string]any{"count": len(rows), "providers": rows})
+	reply := map[string]any{"count": len(rows), "providers": rows, "catalogOnly": true}
+	if query != "" {
+		reply["bindings"] = matches
+	}
+	out, _ := json.Marshal(reply)
 	return string(out), nil
 }
 

@@ -53,12 +53,12 @@ func TestNoticePersistsAndDoesNotCloseChat(t *testing.T) {
 }
 
 func TestTaskIntentRequiresCommand(t *testing.T) {
-	for _, text := range []string{"请创建这个任务然后处理", "提交任务 扫描默认分支", "请执行这个任务"} {
+	for _, text := range []string{"请发布这个任务", "发布任务 核对仓库", "发布任务：检查配置", "请创建这个任务然后处理", "提交任务 扫描默认分支", "请执行这个任务"} {
 		if !explicitTaskSubmission(text) {
 			t.Errorf("missed %s", text)
 		}
 	}
-	for _, text := range []string{"创建这个任务吗？", "创建这个任务吗", "创建任务的原理", "创建这个任务的条件", "先别提交任务", "不要创建任务", "“提交任务 查一下”", "创建这个任务，不要执行", "只讨论，执行任务"} {
+	for _, text := range []string{"发布任务都自动执行", "发布任务，为什么没有回执", "发布这个任务吗？", "发布任务", "发布任务的流程", "创建这个任务吗？", "创建这个任务吗", "创建任务的原理", "创建这个任务的条件", "先别提交任务", "不要创建任务", "“提交任务 查一下”", "创建这个任务，不要执行", "只讨论，执行任务"} {
 		if explicitTaskSubmission(text) {
 			t.Errorf("not a command: %s", text)
 		}

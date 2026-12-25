@@ -65,6 +65,17 @@ func IsTaskSubmission(msg string) bool {
 	if strings.HasSuffix(command, "吗") || strings.HasSuffix(command, "么") || strings.HasPrefix(command, "创建这个任务的") {
 		return false
 	}
+	// Only accept a distinct publish command. Discussions such as
+	// “发布任务都自动执行” describe policy and must not start a job.
+	if command == "发布这个任务" {
+		return true
+	}
+	for _, prefix := range []string{"发布任务", "发布这个任务"} {
+		if rest, ok := strings.CutPrefix(command, prefix); ok && strings.TrimLeft(rest, " ，,：:\t\n") != rest {
+			goal := strings.TrimLeft(rest, " ，,：:\t\n")
+			return goal != "" && !strings.HasPrefix(goal, "为什么") && !strings.HasPrefix(goal, "如何") && !strings.HasPrefix(goal, "怎么")
+		}
+	}
 	return commandStartsWith(m, taskWords) || researchTask(m)
 }
 
