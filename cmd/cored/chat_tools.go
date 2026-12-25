@@ -145,7 +145,7 @@ func (t *coredChatTools) runRead(args map[string]any) (string, error) {
 
 func (t *coredChatTools) eventRead(args map[string]any) (string, error) {
 	q := opslog.EventQuery{
-		Type:     stringOf(args["type"]),
+		Type:     stringOf(args[schemelib.TriggerFieldType]),
 		Involved: stringOf(args["involved"]),
 		Limit:    chatArgInt(args, "limit", 10),
 	}
