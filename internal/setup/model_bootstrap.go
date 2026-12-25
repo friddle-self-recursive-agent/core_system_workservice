@@ -28,7 +28,8 @@ func ModelProfiles(ctx context.Context, objects ObjectReader) []modelprovider.Pr
 				spec := scheme.SpecOfYAMLDoc(row.Content)
 				profiles[i].Installed = spec[schemelib.ConnectorOpsFieldEnabled] != false
 				cfg, _ := spec[schemelib.ConnectorOpsFieldConfig].(map[string]any)
-				if auth, _ := cfg["agentAuthScheme"].(string); p.ID == "opencode" && auth == "opencode-auth-file" {
+				// An agent connector may be switched between an API key and its CLI's login file.
+				if auth, _ := cfg["agentAuthScheme"].(string); auth == "bearer" || auth == p.ID+"-auth-file" {
 					profiles[i].Auth = auth
 				}
 				break

@@ -100,3 +100,32 @@ func TestModelProfileBinding(t *testing.T) {
 		}
 	}
 }
+
+// Codex speaks to an API key only when its connector declares that scheme.
+func TestCodexAPIKeyBinding(t *testing.T) {
+	repo := probeObjects{&providerMemory{rows: map[string]*repository.Object{}}}
+	add := func(k, n, s string) {
+		repo.rows[n] = &repository.Object{Kind: k, Scope: "global", Name: n, ResourceVersion: 5, Content: []byte("spec: " + s)}
+	}
+	const connector = "{mode: cli, ops: [codex-exec,codex-models], config: {modelProvider: codex, modelProtocol: agent-models-v1, agentAuthScheme: "
+	account := func(scheme, config string) string {
+		return "{kind: llm, connector: ConnectorOps/global/connectops-agent-codex, auth: {scheme: " + scheme + ", secret: {source: 'secret:fixture'}}, config: {defaultModel: demo" + config + "}}"
+	}
+	d := &deps{objects: repo, o: &options{}}
+	for _, tc := range []struct{ connector, provider, state, auth string }{
+		{"bearer", "bearer", "available", "bearer"},
+		{"codex-auth-file", "bearer", "missing-binding", ""},
+		{"bearer", "codex-auth-file", "missing-binding", ""},
+	} {
+		add("Provider", "account", account(tc.provider, ", baseUrl: 'https://example.invalid/v1'"))
+		add("ConnectorOps", "connectops-agent-codex", connector+tc.connector+"}}")
+		m := d.modelOptions(t.Context(), repo.rows["account"])
+		if m == nil || m.Profile != "codex" || m.State != tc.state || m.Auth != tc.auth {
+			t.Fatalf("%s: %+v", tc.state, m)
+		}
+	}
+	add("Provider", "account", account("bearer", ""))
+	if m := d.modelOptions(t.Context(), repo.rows["account"]); m == nil || m.State != "invalid-endpoint" {
+		t.Fatal("an API key without a model endpoint was accepted")
+	}
+}

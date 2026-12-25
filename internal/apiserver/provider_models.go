@@ -144,10 +144,6 @@ func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOpt
 	}
 	switch mode {
 	case "bearer":
-		if m.Profile == "codex" {
-			m.State = "missing-binding"
-			return m
-		}
 		if m.Profile != "cursor" && m.base == "" {
 			m.State = "invalid-endpoint"
 			return m

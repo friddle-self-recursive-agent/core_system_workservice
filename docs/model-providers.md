@@ -8,6 +8,8 @@
 
 「Provider → 添加 Provider」可选择已登记的连接器。为每个账号分别设置 `auth.secret.source` 和需要的 API 根地址。只填 `secret:` 引用。CLI 文件授权使用对应的 JSON 凭据，不能代用对话模型的 API Key。使用 OpenCode 文件授权时，连接器的 `agentAuthScheme` 和 Provider 的 `auth.scheme` 都要改成 `opencode-auth-file`。
 
+Codex 默认用登录文件。改用 API Key 时，把连接器的 `agentAuthScheme` 和 Provider 的 `auth.scheme` 都改成 `bearer`，并填写提供 Responses API 的 HTTPS 根地址。每个会话在容器内为该账号生成独立的模型服务配置，密钥只发往这个地址，不写登录文件，也不进入登录来源。一个 Codex 连接器同一时间只使用一种授权方式；API Key 账号与其他 bearer 账号一样可以登记进工作流开发账号池。
+
 | 选择 | 授权 | 发现方式 |
 | --- | --- | --- |
 | DSH | bearer | 绑定的兼容模型服务的 HTTPS 模型目录 |
@@ -15,7 +17,7 @@
 | GLM | bearer | 按账号填写兼容 API 根地址，读取 `/models` |
 | Magpie | bearer | 复用 connectops-magpie 网关的 `/v1/models`，不使用指标面密钥 |
 | OpenCode | bearer 或 opencode-auth-file | 兼容 API 或原生 `opencode models` |
-| Codex | codex-auth-file | app-server 的 `model/list` |
+| Codex | codex-auth-file 或 bearer | app-server 的 `model/list`，或 HTTPS API 根地址下的 `/models` |
 | Cursor | bearer | `agent --list-models` |
 
 原生 CLI 可能返回本地目录。目录成功只说明读到了模型名，额度未确认时显示未知。需要验证推理时，已声明回显协议的连接器仍可单独点击「测试连接」，这一步会消耗 token。401/403 为授权问题，普通 429 为限流，402 或明确的余额错误才标记额度耗尽。输出长度错误不会据此修改账号余额状态。

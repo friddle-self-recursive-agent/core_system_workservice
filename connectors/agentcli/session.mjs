@@ -1,4 +1,5 @@
 import { listModels } from './models.mjs'
+import { codexSettings } from './codex_settings.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises'
@@ -108,9 +109,10 @@ async function configure(runtime, model, readonly) {
       const sessions = join(workerState, 'sessions')
       await mkdir(sessions, { recursive: true, mode: 0o700 })
       await symlink(sessions, join(env.CODEX_HOME, 'sessions'))
-      await writeJSON(join(env.CODEX_HOME, 'auth.json'), auth)
-      await writeFile(join(env.CODEX_HOME, 'config.toml'),
-        'cli_auth_credentials_store = "file"\n[tui]\nresume_cwd = "session"\n', { mode: 0o600 })
+      const settings = codexSettings(auth, typeof auth.apiKey === 'string' ? modelEndpoint(auth) : '')
+      if (settings.apiKey) env[settings.keyVariable] = settings.apiKey
+      else await writeJSON(join(env.CODEX_HOME, 'auth.json'), settings.authFile)
+      await writeFile(join(env.CODEX_HOME, 'config.toml'), settings.settings + '[tui]\nresume_cwd = "session"\n', { mode: 0o600 })
       break
     }
   }

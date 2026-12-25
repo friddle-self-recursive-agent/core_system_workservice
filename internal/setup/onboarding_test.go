@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/modelprovider"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -180,6 +181,20 @@ func TestOnboardingHTTP(t *testing.T) {
 		if strings.Contains(string(b), "dummy-private") || strings.Contains(string(b), "example-key") {
 			t.Fatal("secret in plan")
 		}
+	}
+}
+
+func TestModelProfilesFollowConnectorAuth(t *testing.T) {
+	repo := guideApply{&fakeObjects{rows: map[string][]*repository.Object{}}}
+	repo.rows["ConnectorOps"] = []*repository.Object{{Kind: "ConnectorOps", Name: "connectops-agent-codex", Scope: "global", Content: []byte("spec: {mode: cli, ops: [codex-exec], config: {agentAuthScheme: bearer}}")}}
+	var codex modelprovider.Profile
+	for _, p := range ModelProfiles(context.Background(), repo) {
+		if p.ID == "codex" {
+			codex = p
+		}
+	}
+	if codex.Auth != "bearer" || !codex.Installed {
+		t.Fatalf("%+v", codex)
 	}
 }
 
