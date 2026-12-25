@@ -1078,6 +1078,19 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			continue
 		}
 		if choice.FinishReason == "tool_calls" || len(choice.Message.ToolCalls) > 0 || choice.Message.FunctionCall != nil {
+			// 轮次上限到点还想继续查：不按「不可执行调用」报错（那会让模型否认已拿到的
+			// 查询结果——sc-20261225-041449-2450 实证），改为收口轮：禁工具要求基于已获
+			// 资料作答，缺口明说。真·陌生工具（非目录名）仍走 errUnexecutedCall。
+			if round >= maxChatToolRounds && len(schemas) > 0 && s.ChatTools != nil && parseChatToolCalls(choice.Message.ToolCalls) != nil {
+				messages = append(messages, map[string]any{"role": "system",
+					"content": "查询轮次已达上限。请立即基于以上工具回执直接作答，不得再调用工具，不得声称未查询——已执行的调用与回执都在上文。仍缺的资料如实列为缺口。"})
+				payload := map[string]any{"model": cfg.Model, "messages": messages, "temperature": 0.3}
+				final, err := s.postChatChoice(ctx, cfg, payload)
+				if err != nil {
+					return "", err
+				}
+				return final.reply()
+			}
 			return "", errUnexecutedCall
 		}
 		return choice.reply()
