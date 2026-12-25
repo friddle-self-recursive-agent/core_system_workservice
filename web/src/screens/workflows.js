@@ -187,7 +187,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     if (panel && !panel.hasChildNodes()) {
       const snaps = run.llmSnapshots.filter((s) => s.node === panel.dataset.runLlm);
       panel.innerHTML = llmPanelHtml(snaps);
-      bindLLMPanel(panel, snaps);
+      bindLLMPanel(panel, snaps, { key: runNo + ':' + section.dataset.runSection });
     }
     const live = section.querySelector(':scope > [data-run-live-session]');
     if (live && !live.dataset.loaded) {
