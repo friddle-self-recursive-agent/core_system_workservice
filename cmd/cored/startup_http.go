@@ -44,6 +44,7 @@ type startupHTTP struct {
 	authnCfg       func() (*usersys.AuthentikConfig, error)
 	setupSvc       *setup.Service
 	chatSvc        *sessionchat.Service
+	questionsDir   string
 	questionsStore *agentquestions.Store
 	mediaStore     *docmedia.Store
 }
@@ -219,19 +220,8 @@ func (boot *coredStartup) configureChat() error {
 		chatSvc.ReferenceReply = jevReferenceReply(store2, boot.apply.designDocs)
 	}
 	// 智能体提问持久账（人机协同 → 智能体提问；--questions-dir 装配，缺省=--ops-db 同目录）。
-	var opsPath string
-	if fl.OpsDB != nil {
-		opsPath = *fl.OpsDB
-	}
-	questionsDir, err := questionDirectory(*fl.QuestionsDir, opsPath)
-	if err != nil {
-		return fmt.Errorf("智能体提问持久目录配置无效: %w", err)
-	}
 	var questionsStore *agentquestions.Store
-	if questionsDir != "" {
-		if err := providerhealth.Current.Open(filepath.Join(filepath.Dir(questionsDir), "provider-health")); err != nil {
-			fmt.Fprintln(os.Stderr, "cored: Provider 状态目录不可写，本次运行仅在内存中记录健康状态")
-		}
+	if questionsDir := boot.http.questionsDir; questionsDir != "" {
 		questionsStore = agentquestions.New(questionsDir)
 		// 人机协同透传（human-collab.md §4 缺口收口——2026-12-17 用户令）：智能体提问挂起登记
 		// 自产 AgentQuestionAsked 进总线（route notification/*——声明面 registry 注册随行），

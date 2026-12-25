@@ -13,6 +13,7 @@ import (
 
 	_ "github.com/friddle-self-recursive-agent/connectops-gh/gh" // connectops-gh 注册（init 自注册——2026-11-28 opsrun.go 执行面消费）
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
@@ -137,6 +138,11 @@ func (boot *coredStartup) startCore(ctx context.Context) error {
 		return err
 	}
 	boot.applyRuntimeDefaults()
+	// Timers and watches may dispatch before HTTP starts. The very first
+	// selection must see the same persisted observations as later requests.
+	if err := boot.openProviderHealth(&providerhealth.Current); err != nil {
+		return err
+	}
 	boot.openSkills(ctx)
 	boot.startEventBus(ctx)
 	if err := boot.configureDelivery(); err != nil {

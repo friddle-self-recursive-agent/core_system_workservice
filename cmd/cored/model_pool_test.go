@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,18 +80,8 @@ func TestModelAccountDispatch(t *testing.T) {
 func TestModelPoolHealthAndRotation(t *testing.T) {
 	f, n := accountFixture()
 	f[poolRef] = strings.Replace(f[poolRef], "paused", "active", 1)
-	var agent agentStartup
-	obj, err := f.Get(t.Context(), "Agent", "global", "worker")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = repository.DecodeObjectSpec(obj.Content, &agent); err != nil {
-		t.Fatal(err)
-	}
-	pool, err := agent.ModelSelections.modelPool(t.Context(), f, agent.Provider)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool := fixtureModelPool(t, f)
+	var err error
 	var reg providerhealth.Registry
 	var rotation modelRotation
 	if _, err = pool.pick(modelRoute{}, &reg, &modelRotation{}); err == nil {
@@ -266,4 +257,54 @@ func TestModelPoolLocalBindingObservation(t *testing.T) {
 			t.Errorf("%s: exclude=%v", tc.name, got)
 		}
 	}
+}
+
+func TestColdStartModelPoolBeforeHTTP(t *testing.T) {
+	root := t.TempDir()
+	var previous, fresh providerhealth.Registry
+	if err := previous.Open(filepath.Join(root, "provider-health")); err != nil {
+		t.Fatal(err)
+	}
+	if err := previous.Record(accountTwo, 1, "call-succeeded"); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := accountFixture()
+	pool := fixtureModelPool(t, f)
+	pick := func() (agentCLIProvider, error) {
+		return pool.pick(modelRoute{}, &fresh, &modelRotation{})
+	}
+	if _, err := pick(); err == nil {
+		t.Fatal("empty registry admitted unchecked account")
+	}
+	dir := filepath.Join(root, "questions")
+	boot := coredStartup{flags: &coredFlags{QuestionsDir: &dir}}
+	if err := boot.openProviderHealth(&fresh); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pick(); err != nil || got.ref != accountTwo || boot.http.questionsDir != dir {
+		t.Fatalf("first dispatch before HTTP: got %q, error %v", got.ref, err)
+	}
+	if err := fresh.Record(accountTwo, 1, "manual-broken"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pick(); err == nil {
+		t.Fatal("persisted success overrode newer failure")
+	}
+}
+
+func fixtureModelPool(t *testing.T, f workFixture) *modelAccountPool {
+	t.Helper()
+	var agent agentStartup
+	obj, err := f.Get(t.Context(), "Agent", "global", "worker")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = repository.DecodeObjectSpec(obj.Content, &agent); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := agent.ModelSelections.modelPool(t.Context(), f, agent.Provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pool
 }
