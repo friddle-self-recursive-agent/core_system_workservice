@@ -184,6 +184,26 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 			return e, fmt.Errorf("%s 未提供 %s", cli, n.Op)
 		}
 	}
+	// 任务契约（concepts/task-template.md）：Params.task 指定模板与键值，绑定即校验，
+	// 契约随工作载荷下发；模板版本或摘要变化使装配失效。
+	if raw, ok := n.Params["task"]; ok && raw != nil {
+		spec, ref, digest, rv, err := resolveTaskTemplate(ctx, src, scope, raw)
+		if err != nil {
+			return e, err
+		}
+		values, err := sessionpolicy.ValidateTaskValues(spec, taskValues(raw))
+		if err != nil {
+			return e, err
+		}
+		n.Task = &workflow.TaskBinding{Ref: ref, Digest: digest, Values: values, Spec: spec,
+			Prompt: sessionpolicy.RenderTaskPrompt(spec, values)}
+		if rv > 0 {
+			e.Versions[ref] = rv
+		}
+		if n.Task.Prompt != "" {
+			n.Prompt = strings.TrimSpace(strings.TrimSpace(n.Prompt) + "\n\n" + n.Task.Prompt)
+		}
+	}
 	// Pin dependencies before dispatch. Only the reference and its revision are
 	// safe to show to the worker. Resolution here grants no invocation rights.
 	for _, ref := range e.Plan.ProviderRefs {
@@ -411,7 +431,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			providers[ref] = rev
 		}
 	}
-	workInput := map[string]any{"ref": work, "providers": providers, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": assembled.References, "contextPack": assembled, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
+	workInput := map[string]any{"ref": work, "providers": providers, "task": n.Task, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": assembled.References, "contextPack": assembled, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
 	if len(diffs) > 0 {
 		workInput["documentDiffs"] = diffs
 	}
@@ -488,4 +508,60 @@ func (p workPreview) Get(ctx context.Context, kind, scope, name string) (*reposi
 		}
 	}
 	return p.Reader.Get(ctx, kind, scope, name)
+}
+
+// resolveTaskTemplate 解析节点 Params.task 的模板引用：对象（global/系统域）优先，
+// 内置常见契约（defaults TaskTemplates）按名兜底；返回契约、规范引用、摘要与对象版本。
+func resolveTaskTemplate(ctx context.Context, src sessionpolicy.Reader, scope string, raw any) (*schemelib.TaskTemplateSpec, string, string, int64, error) {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil, "", "", 0, fmt.Errorf("Params.task 须为 {template, values} 映射")
+	}
+	refText, _ := m["template"].(string)
+	refText = strings.TrimSpace(refText)
+	if refText == "" {
+		return nil, "", "", 0, fmt.Errorf("Params.task.template 缺席")
+	}
+	ref := refText
+	if !strings.Contains(refText, "/") {
+		ref = schemelib.KindTaskTemplate + "/global/" + refText
+	}
+	kind, tmplScope, name, err := sessionpolicy.Split(ref)
+	if err != nil || kind != schemelib.KindTaskTemplate || name == "" || strings.ContainsAny(name, `/\`) {
+		return nil, "", "", 0, fmt.Errorf("任务模板引用无效 %q", refText)
+	}
+	if tmplScope != "global" && tmplScope != scope {
+		return nil, "", "", 0, fmt.Errorf("任务模板 %s 不在本次工作域", ref)
+	}
+	var doc struct {
+		Spec *schemelib.TaskTemplateSpec `yaml:"spec"`
+	}
+	rv, rerr := sessionpolicy.Read(ctx, src, ref, &doc)
+	if rerr == nil && doc.Spec != nil {
+		if err := sessionpolicy.ValidateTaskContract(doc.Spec); err != nil {
+			return nil, "", "", 0, fmt.Errorf("任务模板 %s 契约无效: %w", ref, err)
+		}
+		return doc.Spec, ref, sessionpolicy.TaskTemplateDigest(doc.Spec), rv, nil
+	}
+	builtin := sessionpolicy.DefaultTaskTemplates()[name]
+	if builtin == nil {
+		return nil, "", "", 0, fmt.Errorf("任务模板 %s 不在册", ref)
+	}
+	if err := sessionpolicy.ValidateTaskContract(builtin); err != nil {
+		return nil, "", "", 0, fmt.Errorf("内置任务模板 %s 契约无效: %w", name, err)
+	}
+	return builtin, ref, sessionpolicy.TaskTemplateDigest(builtin), 0, nil
+}
+
+// taskValues 取 Params.task.values（缺席=空表）。
+func taskValues(raw any) map[string]any {
+	m, _ := raw.(map[string]any)
+	if m == nil {
+		return map[string]any{}
+	}
+	values, _ := m["values"].(map[string]any)
+	if values == nil {
+		return map[string]any{}
+	}
+	return values
 }

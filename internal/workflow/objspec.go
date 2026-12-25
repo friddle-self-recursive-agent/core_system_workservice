@@ -135,6 +135,7 @@ type NodeView struct {
 	Dispatch             string             `json:"dispatch,omitempty"`      // unit=connectops：三通道 interface|cli|http（空=interface——builtin 默认）
 	NodeExecute          string             `json:"nodeExecute,omitempty"`   // unit=nodeExecute：NodeExecuteOps 名（执行面按名查三型声明）
 	Params               map[string]any     `json:"params,omitempty"`        // unit=connectops/nodeExecute：op 静态参数
+	Task                 *TaskBinding       `json:"task,omitempty"`         // Params.task 解析后的任务契约载荷（concepts/task-template.md——运行时解析填充，非声明面）
 	Role                 string             `json:"role,omitempty"`          // permissionRole（P7 权限随文档——随载荷透传给执行通路）
 	ContextFields        []string           `json:"contextFields,omitempty"` // contextPassing.fields（上一轮上下文声明字段——首轮注入载荷）
 	ContextPreviousRound bool               `json:"contextPreviousRound,omitempty"`

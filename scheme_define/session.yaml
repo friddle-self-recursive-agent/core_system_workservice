@@ -29,6 +29,16 @@ spec:
       storage: global/memorymodes/<name>.yaml | systems/<s>/memorymodes/<name>.yaml | systems/<s>/instances/<i>/memorymodes/<name>.yaml
       spec: *memory
       designRef: concepts/memorymode.md
+    - kind: TaskTemplate
+      builtin: true
+      storage: global/task-templates/<name>.yaml | systems/<s>/task-templates/<name>.yaml
+      spec:
+        appliesTo: "?{stage: ?string, systemGroup: ?string}"
+        fields: "?[]{key: string, required: ?bool, type: ?string, maxChars: ?int, default: ?string, values: ?[]string, description: ?string}"
+        outputs: "?[]{key: string, required: ?bool, type: ?string, values: ?[]string, description: ?string}"
+        promptTemplate: "?string"
+        type: ?task-template
+      designRef: concepts/task-template.md
     - kind: RuleScheme
       builtin: true
       storage: global/ruleschemes/<name>.yaml | systems/<s>/ruleschemes/<name>.yaml | systems/<s>/instances/<i>/ruleschemes/<name>.yaml

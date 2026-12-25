@@ -179,3 +179,74 @@ workflow_run_policy:
   refRules: [DesignDoc/cored-builtin/concepts/workflow.md]
   oneShotRef: Workflow/global/simple-shot
   sharedWorkflowsOnly: false
+TaskTemplates:
+  develop-feature:
+    type: task-template
+    appliesTo: {stage: development}
+    fields:
+      - {key: repo, required: true, type: string, description: 目标仓库引用}
+      - {key: requirements, required: true, type: text, maxChars: 4000, description: 需求与边界}
+      - {key: acceptance, type: text, maxChars: 4000, description: 验收口径}
+      - {key: branch, type: string, description: 期望工作分支（缺席自建）}
+    outputs:
+      - {key: verdict, required: true, type: enum, values: [done, blocked]}
+      - {key: filesTouched, required: true, type: stringList}
+      - {key: lessons, type: stringList}
+    promptTemplate: "仓库 {repo}。需求：{requirements}\n验收：{acceptance}\n完成后按 outputs 返回 JSON 并在末行给出 [decision:advance] 或 [decision:blocked]。"
+  fix-bug:
+    type: task-template
+    appliesTo: {stage: development}
+    fields:
+      - {key: repo, required: true, type: string}
+      - {key: symptom, required: true, type: text, maxChars: 4000}
+      - {key: repro, type: text, maxChars: 2000}
+      - {key: severity, type: enum, values: [blocker, major, minor], default: major}
+    outputs:
+      - {key: verdict, required: true, type: enum, values: [done, blocked]}
+      - {key: rootCause, required: true, type: text}
+      - {key: filesTouched, required: true, type: stringList}
+    promptTemplate: "仓库 {repo}。缺陷：{symptom}\n复现：{repro}\n严重度：{severity}\n先定位根因再修复，按 outputs 返回。"
+  verify-release:
+    type: task-template
+    appliesTo: {stage: verification}
+    fields:
+      - {key: system, required: true, type: string}
+      - {key: cases, required: true, type: stringList}
+      - {key: evidence, type: text, maxChars: 4000}
+    outputs:
+      - {key: verdict, required: true, type: enum, values: [done, blocked]}
+      - {key: results, required: true, type: stringList}
+      - {key: missing, type: stringList}
+    promptTemplate: "系统 {system} 的发布验证。逐条核验：{cases}\n证据口径：{evidence}\n每条给通过/失败与证据。"
+  deploy-system:
+    type: task-template
+    appliesTo: {stage: deployment}
+    fields:
+      - {key: system, required: true, type: string}
+      - {key: target, required: true, type: string, description: 部署目标环境}
+      - {key: digest, type: string, description: 待部署制品摘要}
+    outputs:
+      - {key: verdict, required: true, type: enum, values: [done, blocked]}
+      - {key: location, required: true, type: string}
+      - {key: rollbackPlan, type: text}
+    promptTemplate: "部署 {system} 到 {target}（制品 {digest}）。部署后给出访问位置与回滚口径。"
+  code-review:
+    type: task-template
+    appliesTo: {stage: development}
+    fields:
+      - {key: repo, required: true, type: string}
+      - {key: diffBase, required: true, type: string}
+      - {key: focus, type: text, maxChars: 2000}
+    outputs:
+      - {key: verdict, required: true, type: enum, values: [done, blocked]}
+      - {key: findings, required: true, type: stringList}
+    promptTemplate: "评审 {repo} 相对 {diffBase} 的变更。关注：{focus}\n逐条给 findings（severity/file/说明）。"
+TaskTemplate:
+  type: task-template
+  appliesTo: {}
+  fields:
+    - {key: intent, required: true, type: text, maxChars: 4000, description: 任务意图}
+  outputs:
+    - {key: verdict, required: true, type: enum, values: [done, blocked]}
+    - {key: filesTouched, type: stringList}
+  promptTemplate: "{intent}"

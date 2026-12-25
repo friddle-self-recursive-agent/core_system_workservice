@@ -317,6 +317,8 @@ func Validator(src Reader, kind string) func([]byte) error {
 			dst = &Memory{}
 		case schemelib.KindRuleScheme:
 			dst = &Rule{}
+		case schemelib.KindTaskTemplate:
+			dst = &schemelib.TaskTemplateSpec{}
 		default:
 			dst = &Plan{}
 		}
@@ -330,6 +332,8 @@ func Validator(src Reader, kind string) func([]byte) error {
 			return err
 		}
 		switch v := dst.(type) {
+		case *schemelib.TaskTemplateSpec:
+			return ValidateTaskContract(v)
 		case *Memory:
 			return CheckMemory(*v)
 		case *Rule:

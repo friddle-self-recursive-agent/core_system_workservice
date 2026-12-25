@@ -530,6 +530,13 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 					return "", "", fmt.Errorf("缺少规则要求的工作产物 %s", key)
 				}
 			}
+			// 任务契约（concepts/task-template.md）：回执输出按模板声明键校验，
+			// 缺项/类型/枚举不符逐键报出，回执按 blocked 处理。
+			if node.Task != nil && node.Task.Spec != nil {
+				if err := sessionpolicy.ValidateTaskOutputs(node.Task.Spec, output); err != nil {
+					return "", "", fmt.Errorf("任务契约回执不合格: %w", err)
+				}
+			}
 		}
 		if err != nil {
 			return "", "", fmt.Errorf("Agent 会话结果无法编码: %w", err)
