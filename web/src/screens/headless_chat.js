@@ -12,6 +12,7 @@ import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
 import { nodeHtml } from './chat-views.js';
+import { bindDesignPreview } from './design-preview.js';
 import { chatFaces } from '../core/core-faces.js';
 
 export const HEADLESS_PROFILE = 'headless'; // 权限档（tool 白名单闸 headless 档=只读+执行）
@@ -118,6 +119,7 @@ export function render(el, ctx) {
         const { parseSessionTurns, sessionLogTurnsHtml } = await import('./session-transcript.js');
         const parsed = parseSessionTurns({ raw: content });
         col.innerHTML = sessionLogTurnsHtml(parsed, { raw: content });
+        bindDesignPreview(col, '.md-code-block');
         return;
       }
       col.innerHTML = '<div class="chat-empty"><div class="chat-empty-sub">' +
@@ -134,6 +136,7 @@ export function render(el, ctx) {
     const out = renderHeadlessTranscript(events, painted);
     if (out.html) {
       col.innerHTML = out.html;
+      bindDesignPreview(col, '.md-code-block');
       return;
     }
     // chat 会话 404/空=非 sessionchat 会话（dsh 执行体）→ SessionLog 原始归档回落。

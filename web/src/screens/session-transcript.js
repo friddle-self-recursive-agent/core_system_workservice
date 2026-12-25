@@ -1,6 +1,7 @@
 import { esc, safeHref } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { mdCodeBlock, renderMarkdown } from '../render/md.js';
+import { jsonOutputHtml } from '../render/json-output.js';
 import { CTXPACK_HEADER_RE, SESSION_RAW_PROMPT_RE, ctxAnchorRoute, ctxPackBannerHtml } from './session-log-ctxpack.js';
 import { messageFilesHtml } from './chat-files.js';
 
@@ -201,7 +202,8 @@ function turnHtml(turn, idx, renderAssistant) {
     body += disclosure(tr('工具调用（') + turn.tools.length + tr('）'), tools);
   }
   if (turn.text) {
-    const content = (role === 'assistant' && renderAssistant?.(turn.text, idx)) || bodyHtml(turn.text);
+    const content = (role === 'assistant' && (renderAssistant?.(turn.text, idx) ||
+      jsonOutputHtml(turn.text, bodyHtml))) || bodyHtml(turn.text);
     if (role === 'tool' || role === 'system' || role === 'output') {
       body += disclosure(label, role === 'tool' || role === 'output' ? '<pre class="sesslog-pre">' + esc(turn.text) + '</pre>' : content);
     } else {

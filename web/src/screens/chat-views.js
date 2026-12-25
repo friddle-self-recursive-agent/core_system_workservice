@@ -9,6 +9,7 @@ import { esc, trunc, fmtNum } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { linkifyRefs } from '../render/refs.js';
 import { renderMarkdown } from '../render/md.js';
+import { jsonOutputHtml } from '../render/json-output.js';
 import { t as tr } from '../core/i18n.js';
 import { nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock, stepGroupsOf, commandLineOf, isCommandNode } from './chat-nodes.js';
 import { extractRefs } from './chat-refs.js';
@@ -313,7 +314,8 @@ function assistantMessageHtml(n, names) {
   const receipt = receiptHtml(n);
   if (!n.text && !n.reasoning && !receipt) return '';
   const reasoning = n.reasoning ? reasoningFold(n.reasoning, names) : '';
-  const body = n.text ? '<div class="chat-md">' + renderMarkdown(humanizeEnumLines(n.text)) + '</div>' : '';
+  const prose = text => renderMarkdown(humanizeEnumLines(text));
+  const body = n.text ? '<div class="chat-md">' + (jsonOutputHtml(n.text, prose) || prose(n.text)) + '</div>' : '';
   return '<div class="chat-msg-ai" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' + reasoning + body + receipt + usagePill(n.usage) + '</div>';
 }
 
