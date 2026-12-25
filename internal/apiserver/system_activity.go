@@ -7,6 +7,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // Use the same canonical owner as the workflow and work-report lists. A
@@ -58,10 +59,10 @@ func secretConsumers(ctx context.Context, providers []*repository.Object, system
 			continue
 		}
 		spec := scheme.SpecOfYAMLDoc(p.Content)
-		auth, _ := spec["auth"].(map[string]any)
-		secret, _ := auth["secret"].(map[string]any)
+		auth, _ := spec[schemelib.ProviderFieldAuth].(map[string]any)
+		secret, _ := auth[schemelib.ProviderSpecAuthFieldSecret].(map[string]any)
 		seen := map[string]bool{}
-		for _, v := range []any{auth["secretRef"], secret["source"]} {
+		for _, v := range []any{auth[schemelib.ProviderSpecAuthFieldSecretRef], secret[schemelib.ProviderSpecAuthSecretFieldSource]} {
 			ref, _ := v.(string)
 			name, ok := strings.CutPrefix(ref, "secret:")
 			if ok && name != "" && !seen[name] && !strings.HasPrefix(name, "document/") {
