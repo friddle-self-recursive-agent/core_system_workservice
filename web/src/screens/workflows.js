@@ -21,6 +21,7 @@ import { wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { executionLocationHtml, executionSourceText, relatedRelease, repairFollowups, runSummaryHtml, workflowNodesHtml } from './workflow-run-detail.js';
 import { isTerminalRun, wfApiRows } from './workflow-parts.js';
 import { focusQuestionOrigin } from './question-origin.js';
+import { runAcceptanceIndexHtml } from './run-acceptance-index.js';
 import { planReportHtml, readPlanRunReport, reportHeading } from './plan-run-report.js';
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { runGrantedInLedger } from './approvals-model.js';
@@ -83,6 +84,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const stamp = hashOf();
   const reportPage = new URLSearchParams(stamp.split('?')[1]).get('tab') === 'acceptance';
   let planReport;
+  let traceError = false;
   el.innerHTML = '<div class="view-inner run-detail" data-run-detail></div>';
   const shell = el.querySelector('[data-run-detail]');
   const current = () => shell.isConnected && hashOf() === stamp;
@@ -118,8 +120,14 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const open = new Set([...shell.querySelectorAll('[data-run-section][open]')].map((row) => row.dataset.runSection));
     if (shell.querySelector('[data-wf-run-menu]')?.getAttribute('aria-expanded') === 'true') return;
     const wf = String(run.workflow || name);
-    if (reportPage && String(run.involved || '').startsWith('ChangePlan/')) {
-      const backRun = '#/wf/' + encodeURIComponent(wf) + '/r/' + runNo;
+    const planRun = String(run.involved || '').startsWith('ChangePlan/');
+    const backRun = '#/wf/' + encodeURIComponent(wf) + '/r/' + runNo;
+    if (reportPage && !planRun) {
+      shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
+        esc(tr('返回运行')) + ' #' + runNo + '</a></div>' + runAcceptanceIndexHtml(run, runTrace, traceError);
+      return;
+    }
+    if (reportPage) {
       shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
         esc(tr('返回运行')) + ' #' + runNo + '</a></div>' + (planReportHtml(planReport, true) ||
         (planReport === undefined ? esc(tr('正在读取验收报告…')) :
@@ -158,6 +166,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const autoTitle = run.titleSource !== 'manual' && (rawTitle === wf || rawTitle.startsWith(wf + '@'));
     const heading = autoTitle ? run.workflowTitle || wfDecl?.title || wfDecl?.spec?.title || tr('工作流运行') : rawTitle || tr('工作流运行');
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '<div class="run-detail-actions">' +
+      (!planRun ? '<a class="btn sm" href="' + esc(backRun) + '?tab=acceptance">' + esc(tr('验收报告')) + '</a>' : '') +
       (run.metrics || run.llmSnapshots?.length ? chipGo(tr('耗时与用量'), 'metrics/workflows?wf=' +
         encodeURIComponent(wf) + '&run=' + runNo, 'mute') : '') + menu +
       runActionsHtml(run) +
@@ -307,10 +316,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       const result = await ctx.api.workflowRunTrace(runNo);
       if (!current()) return;
       if (!result?.ok || !result.data?.run) {
-        if (reportPage && run) { planReport = null; paint(); }
+        if (reportPage && run) { traceError = true; planReport = null; paint(); }
         if (!run) showUnavailable(tr('运行留痕暂不可读'));
         return;
       }
+      traceError = false;
       runTrace = { ...result.data, bugDoc: null };
       const snapshot = runTrace;
       void readRunBugDoc(ctx.api, snapshot).then(doc => {
@@ -329,6 +339,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         paint();
         if (reportPage) return;
       }
+      if (reportPage) return;
       readChildren();
       void readReleaseFollowup();
       if (!wfDecl) {
@@ -346,7 +357,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       }
     } catch {
       if (current() && !run) showUnavailable(tr('运行留痕暂不可读'));
-      else if (current() && reportPage && !planReport) { planReport = null; paint(); }
+      else if (current() && reportPage && !planReport) { traceError = true; planReport = null; paint(); }
     } finally {
       refreshing = false;
     }

@@ -133,7 +133,8 @@ export function wfRunRowHtml(r, workflowLabel) {
     '<td data-label="' + esc(tr('开始')) + '" class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
     '<td class="small"><div class="wf-run-related"><div class="wf-run-refs">' +
     (invChips || '<span class="faint">—</span>') + '</div><div class="wf-run-tools">' +
-    (no ? displayButton("run", no, true) : "") +
+    (go ? '<a class="btn btn-ghost sm" data-nogo="1" href="#/' + esc(go) + '?tab=acceptance">' + esc(tr('验收报告')) + '</a>' : '') +
+    (no ? displayButton('run', no, true) : '') +
     /* 2026-12-02 用户令「运行时也可以删除」：单条删除入口收在「涉及」列尾（不新增列——
      * 新增列会把 8 列挤成竖排）。终态才给；在途=灰色留白，与后端 409 同源判据。 */
     (no != null && no !== '' && isTerminalRun(r && (r.status || r.state || r.phase))
