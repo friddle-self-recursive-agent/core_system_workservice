@@ -102,7 +102,7 @@ test('T-UI-01 全站源码零豆腐块字形 / 零黑话展示', () => {
 
 test('对象编辑的会话列表和运行时的 Agent 会话各自只选中自己的入口', () => {
   const src = read('web/src/main.js');
-  const code = src.slice(src.indexOf('function activeNavRoute('), src.indexOf('function navItemHtml('));
+  const code = src.slice(src.indexOf('function navRouteOf('), src.indexOf('function navItemHtml('));
   const router = { current: { route: 'activity', params: { dimension: 'sessions' } } };
   const active = Function('router', code + '\nreturn activeNavRoute;')(router);
   for (const route of ['chatlist', 'chat', 'session']) {

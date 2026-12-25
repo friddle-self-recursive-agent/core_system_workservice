@@ -1,4 +1,4 @@
-import { esc, fmtAbs } from '../core/format.js';
+import { esc, fmtAbs, fmtDate, fmtTime } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { chip, involvedRoute } from '../render/chips.js';
 
@@ -46,10 +46,11 @@ export function approvalRecordHtml(row, {title, description, extra = ''} = {}) {
     chip(result, granted ? 'ok' : 'esc') +
     '<strong>' + esc(title || obj || row.approvalId) + (run ? ' #' + run : '') + '</strong>' +
     '<span class="small faint">' + esc(recordActor(row)) + '</span>' +
-    '<time class="small faint">' + esc(row.ts ? fmtAbs(row.ts) : '') + '</time></summary>' +
+    '<time class="small faint" title="' + esc(row.ts ? fmtAbs(row.ts) : '') + '">' +
+      esc(row.ts ? fmtDate(row.ts) + ' ' + fmtTime(row.ts) : '') + '</time></summary>' +
     '<div class="ap-record-body">' +
-      (description ? '<div>' + esc(description) + '</div>' : '') +
-      (obj ? '<div class="small faint">' + esc(obj) + '</div>' : '') +
+      (row.eventId ? '<div class="ap-review-text" data-ap-history-review>' + esc(description || obj) + '</div>' :
+        description ? '<div class="ap-review-text">' + esc(description) + '</div>' : '') +
       (reason && !obj.startsWith('DesignDocBatch/') ? '<div class="ap-reason"><b>' + esc(tr('审批说明')) + '</b> ' + esc(reason) + '</div>' : '') +
       extra +
       '<div class="ap-record-links">' +

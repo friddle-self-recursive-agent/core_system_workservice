@@ -1,6 +1,6 @@
 import { listStateOf } from '../core/paged-list.js';
 import { approvalRecordHtml, recordActor, workflowReceipts } from './approval-record.js';
-import { reviewForRun, reviewHtml } from './approval-review.js';
+import { reviewForRun, reviewHtml, authorizationHtml } from './approval-review.js';
 import { batchConfirmation, reviewedDraftFiles, applyDocumentSet } from './document-batch.js';
 /* approvals.js —— 审批 + 收件箱。待审区=草稿缓存（store.drafts——DocReview 类同源）
  * ∪ ApprovalNeeded 归档事件行（已批的不出现）。批准=两步（dry-run 预检 → 确认 Apply，
@@ -777,26 +777,20 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
       ? '<span class="small">' + esc(tr('判断：')) + esc(trunc(infoRaw.judge, 110)) + '</span> '
       : '') + runDocsSectionHtml(infoRaw, docsKey);
     const review = reviewForRun(r);
-    const decided = no && runGrantedInLedger(ctx.store, r); // #168(4) 已批 run 不重复发（按钮置灰）
-    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
-      apTitleHtml(apHumanTitleOf(it)) +
-      '<span class="h-right">' + chip(apKindLabelOf(it), 'mute') + ' ' + chip(String(r.phase || 'AwaitingApproval'), 'warn') + ' ' + approvalDetailLinkHtml(it) + '</span></div>' +
-      '<div class="card-b">' + subId() +
-      (review ? reviewHtml(review) :
-        '<div class="small">' + esc(trunc(String(r.involved || r.route || tr('工作流闸锚挂起——等待审批信号')), 160)) + '</div>') +
-      // #454 规则 9：申请方→裁决方信息条 + 理由原文（挂起申请也是一次申请——谁挂起等批、谁在批）。
-      adjudicatorHtml(applicantTextOf(applicantRowOf(it))) +
-      applicantLineHtml(applicantRowOf(it)) +
-      justificationLineHtml(applicantRowOf(it)) +
+    const decided = no && runGrantedInLedger(ctx.store, r);
+    const evidence = adjudicatorHtml(applicantTextOf(applicantRowOf(it))) +
+      applicantLineHtml(applicantRowOf(it)) + justificationLineHtml(applicantRowOf(it)) +
       (review?.complete && !infoRaw.judge && !infoRaw.docs?.length && !infoRaw.drafts?.length
         ? '' : '<div class="small kit-divided">' + info + '</div>') +
       '<div data-apverdict="' + esc(apVerdictKeyOf(r, a0)) + '">' +
-      (review?.complete ? '' : '<div class="small faint mt-2">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div>') + '</div>' +
+      (review?.complete ? '' : '<div class="small faint mt-2">' + esc(tr('正在读取审核依据…')) + '</div>') + '</div>' +
       '<div class="mt-2 d-flex gap-2 flex-wrap">' +
-      chipGo(tr('锚 ') + anchor, 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'acc', true, tr('运行详情——批闸锚')) +
-      runLinkChipsHtml(r) +
-      copyLinkBtn('wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : '')) +
-      '</div>' +
+      chipGo(tr('运行详情'), 'wf/' + encodeURIComponent(String(r.workflow || '')) + (no ? '/r/' + encodeURIComponent(no) : ''), 'mute', true) +
+      runLinkChipsHtml(r) + '</div>';
+    return '<div class="card ap-item"' + hl + '><div class="card-h">' +
+      apTitleHtml(apHumanTitleOf(it)) + '<span class="h-right">' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + (review ? reviewHtml(review, evidence) :
+        subId() + '<div class="small">' + esc(trunc(String(r.involved || r.route || tr('等待审批')), 160)) + '</div>' + evidence) +
       // opt-32：闸锚批准的后果与不可回滚性必须写清（驳回=进终态，没有后悔药）。
       (review ? '' : '<div class="small faint kit-divided-tight">' +
         esc(tr('批准后：这条工作流会从当前等待点继续往下执行——可能派发任务、启动会话或触发下一轮。')) +
@@ -877,21 +871,10 @@ export function itemHtml(ctx, it, idx, focused = false, selected = true) {
     // 批准/驳回=apply kind AgentAuthReq + fieldManager console:approve|console:reject
     // （apiserver 审批账同款入库形态），失败显式 toast，无静默降级。
     const a = it.authreq || {};
-    const who = [a.applicant, a.grantee].filter(Boolean).join(' → ');
     return '<div class="card ap-item"' + hl + '><div class="card-h">' +
-      apTitleHtml(apHumanTitleOf(it)) +
-      '<span class="h-right">' + chip(tr('授权申请'), 'acc') + ' ' +
-      chip(a.status || 'submitted', a.status === 'submitted' ? 'warn' : 'mute') + ' ' +
-      approvalDetailLinkHtml(it) + '</span></div>' +
-      '<div class="card-b">' + subId() +
-      (a.summary ? '<div class="small">' + esc(trunc(a.summary, 300)) + '</div>' : '') +
-      '<div class="small mt-2"><b>' + esc(tr('申请路径（agent → agent）：')) + '</b> ' +
-        esc(who || '—') + '</div>' +
-      (a.permission ? '<div class="small"><b>' + esc(tr('申请权限键：')) + '</b> <span class="mono">' + esc(a.permission) + '</span></div>' : '') +
-      (a.reason ? '<div class="small faint mt-1">' + esc(trunc(a.reason, 300)) + '</div>' : '') +
-      '<div class="small faint kit-divided-tight mt-1">' +
-        esc(tr('批准=向被授权方授予该权限（授权键入库）；驳回=申请入账不授权。本判定只关于权限，不推进任何工作流。')) +
-      '</div>' +
+      apTitleHtml(a.title || tr('授权申请')) +
+      '<span class="h-right">' + approvalDetailLinkHtml(it) + '</span></div>' +
+      '<div class="card-b">' + authorizationHtml(a) +
       (sessionReadonly() ? readonlyGateHtml() :
       '<div class="dh-actions mt-2">' +
       '<button class="' + approveCls + '" data-ap-authreq="' + esc(it.key) + '" data-ap-authreq-decision="approve">' + esc(tr('批准授权')) + '</button> ' +
@@ -1158,7 +1141,7 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
     '<div class="small faint mt-1">' + esc(baseNote) + tr(' · 草稿 ') + working.length + tr('B vs 已保存值 ') + base.length + tr('B（现读，不缓存） · ') +
     '<span class="chip ok tiny">+' + stats.add + '</span> <span class="chip esc tiny">-' + stats.del + '</span></div>' +
     (saveNote ? '<div class="small faint mt-05 pre-line">' + esc(saveNote + (updAt ? tr(' · ') + String(updAt) : '')) + '</div>' : '') +
-    '<div data-apverdict="' + esc(apKeyOf(d)) + '"><div class="small faint">' + esc(tr('判决文档（ops_core_inner_agent）现读中…')) + '</div></div>';
+    '<div data-apverdict="' + esc(apKeyOf(d)) + '"><div class="small faint">' + esc(tr('正在读取审核依据…')) + '</div></div>';
   hydrateVerdict(ctx, d, root);
 }
 
@@ -1217,7 +1200,7 @@ async function hydrateVerdict(ctx, d, root = document) {
       // #146：正文形态只做加分提示——真实判决引用「探针自述」做核对说明照常展示。
       const bodyHint = probeHintOf(hit.data);
       vbox.innerHTML = '<div class="card kx-border-1px-solid-var-ds-accent kx-margin-top-8px"><div class="card-h"><span class="h-title">' +
-        esc(tr('Diff 判决 · ops_core_inner_agent')) + '</span><span class="h-right">' + esc(cm ? cm[1] : '') + '</span></div>' +
+        esc(tr('变更分析')) + '</span><span class="h-right">' + esc(cm ? cm[1] : '') + '</span></div>' +
         '<div class="card-b"><div class="small kx-white-space-pre-wrap">' + esc(verdict) + '</div>' +
         '<div class="small faint mt-15">' + esc(tr('对象 DocumentDiff/global/')) + esc(hit.name) +
         (bodyHint ? ' <span class="chip tiny mute" title="' + esc(tr('正文含探针类表述——仅提示，来源结构字段为生产，判决照常显示')) + '">' +
@@ -1513,7 +1496,7 @@ async function pubGateDecision(ctx, btn, grant) {
   const confirmed = await remarkConfirmModal({
     title: grant ? (isEscRun ? tr('批准恢复') : tr('批准继续')) : tr('驳回终止'),
     decision: grant ? 'approve' : 'reject',
-    contextText: anchor,
+    contextText: review?.text || anchor,
     body: review ? reviewHtml(review) : (grant
       ? runApprovalTargetHtml(anchor, runNo, isEscRun, applicantRowOf(item))
       : esc(tr('确认驳回终止？')) + ' <b class="mono">' + esc(anchor) + '</b>' +
@@ -1649,9 +1632,7 @@ async function authreqDecision(ctx, a, decision, btn) {
   const isApprove = decision === 'approve';
   const confirmed = await confirmModal({
     title: isApprove ? tr('批准授权申请') : tr('驳回授权申请'),
-    body: esc((isApprove ? tr('确认批准：这份授权将生效，权限授予被申请方。') :
-      tr('确认驳回：这份授权申请不生效，只留判定记录。')) +
-      ' <b class="mono">' + esc(String(a.name || '')) + '</b>'),
+    body: authorizationHtml(a) + '<p>' + esc(isApprove ? tr('批准后授予上述权限。') : tr('驳回后不授予权限。')) + '</p>',
     confirmText: isApprove ? tr('批准授权') : tr('驳回'),
     danger: !isApprove,
   });
@@ -1864,6 +1845,7 @@ export function authLedgerRowsOf(data) {
     decision: 'granted',      // 授权账只记放行行（驳回的 ask 不入库——诚实缺席）
     ts: g.grantedAt || '',
     judgedBy: g.grantedBy || 'anonymous',
+    reviewText: g.reviewText || '',
     workflow: g.workflow || '',
     action: g.action || '',
     scope: g.scope || '',
@@ -2063,9 +2045,9 @@ function ledgerRow(x) {
     '<div class="small"><span class="faint">' + esc(tr(label)) + '</span> ' + esc(String(value || '—')) + '</div>').join('');
   const proposal = x.obj?.startsWith('Proposal/');
   const diff = proposal ? '<div data-ap-ledger-pdiff>' + esc(tr('改动内容（diff）现读中…')) + '</div>' : '';
-  const audit = x.auth || x.obj?.startsWith('DesignDocBatch/') ? fields
+  const audit = x.obj?.startsWith('DesignDocBatch/') ? fields
     : '<details class="small"><summary>' + esc(tr('原始记录')) + '</summary>' + fields + '</details>';
-  return approvalRecordHtml(x, {title: jd.topic, description: ask.ask, extra: diff + audit});
+  return approvalRecordHtml(x, {title: jd.topic, description: x.reviewText || ask.ask, extra: diff + audit});
 }
 
 // Load once per visit to the history tab. Opening a receipt never rebuilds
@@ -2152,12 +2134,26 @@ async function hydrateLedger(ctx, host) {
     results.querySelectorAll('select').forEach(s => { s.onchange = () => update({[s.name]:s.value}); });
     results.querySelectorAll('[data-ap-page]').forEach(b => { b.onclick = () => update({page:page + (b.dataset.apPage === 'next' ? 1 : -1)}); });
     results.querySelectorAll('[data-ap-detail]').forEach((record,i) => {
-      const box = record.querySelector('[data-ap-ledger-pdiff]');
+      const box = record.querySelector('[data-ap-ledger-pdiff], [data-ap-history-review]');
       if (!box) return;
       record.addEventListener('toggle', () => {
         if (!record.open || box.dataset.loaded) return;
         box.dataset.loaded = '1';
-        void hydrateLedgerProposalDiff(ctx,pageRows[i],box);
+        const row = pageRows[i];
+        if (!row.eventId) {
+          void hydrateLedgerProposalDiff(ctx,row,box);
+          return;
+        }
+        if (!ctx.api.approvalText) return;
+        void read(() => ctx.api.approvalText(row.run)).then(res => {
+          if (!box.isConnected || ctx.signal?.aborted) return;
+          const run = res?.data;
+          if (res?.ok && run?.run === row.run && run.workflow === row.obj.split('/')[2] && run.text) {
+            box.textContent = run.text;
+          } else if (!res?.ok) {
+            delete box.dataset.loaded;
+          }
+        });
       });
     });
   }
@@ -2435,7 +2431,8 @@ function approvalsScreen(el, ctx) {
   const individual = items.filter(item => !groupedDocs.has(item.key) && !grouped.has(item));
   const designGroup = batches.find(g => g.items[0]?.draft?.kind === 'DesignDoc' && g.items.includes(selIt));
   const rows = batchBarHtml(batches) + proposalDupBarHtml(dupGroups) + aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, individual, focus, selIt);
-  const detail = designGroup ? designGroupDetail(designGroup) : selIt
+  const showingPending = tab === 'permission' || tab === 'workflow';
+  const detail = !showingPending ? '' : designGroup ? designGroupDetail(designGroup) : selIt
     ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
     : emptyBox(tr('暂无待审事项'));
 
@@ -2447,7 +2444,7 @@ function approvalsScreen(el, ctx) {
       : chip(tr('权限审批'), 'acc') + ' <span class="small faint">' +
         esc(tr('批准后申请生效，驳回后不生效。')) + '</span>') +
     '</div>';
-  const approvalPanel = banner + (selIt ? domainBanner +
+  const approvalPanel = banner + (selIt ? (reviewForRun(selIt.run) || selIt.kind === 'authreq' ? '' : domainBanner) +
     '<div class="ap-grid">' +
       '<div class="ap-list" data-ap-list>' + rows + '</div>' +
       '<div class="ap-read" data-ap-read>' + detail + '</div>' +
@@ -2480,11 +2477,11 @@ function approvalsScreen(el, ctx) {
   const tabList = el.querySelector('.ap-tabs');
   if (tabList) tabList.scrollLeft = tabsScroll;
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
-  if (!designGroup && (tab === 'permission' || tab === 'workflow')) hydrateApprovalDetail(ctx, selIt, el);
+  if (!designGroup && showingPending) hydrateApprovalDetail(ctx, selIt, el);
   if (tab === 'permission' && selIt) void hydrateProposalReader(ctx, el, selIt);
   // #379：提案项强制 diff 区注水（右栏判读对象+左栏主卡都补——多个子流程各自 diff 可见；
   // 同类组收敛后左栏只出主卡，右栏判读对象即主卡，四链实证的「看不出区别」两面同补）。
-  if (selIt && selIt.kind === 'proposal') hydrateProposalDiff(ctx, selIt, el);
+  if (tab === 'permission' && selIt?.kind === 'proposal') hydrateProposalDiff(ctx, selIt, el);
   el.querySelectorAll('[data-ap-pdiff-full]').forEach((x) => {
     x.addEventListener('click', (ev) => {
       ev.stopPropagation(); // 不触发左栏选行/卡片其余动作

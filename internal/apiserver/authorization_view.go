@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
@@ -18,15 +19,16 @@ type rolePermissionView struct {
 }
 
 type workflowGrantView struct {
-	Workflow  string     `json:"workflow"`
-	System    string     `json:"system"`
-	Scope     string     `json:"scope"`
-	Action    string     `json:"action"`
-	GrantedBy string     `json:"grantedBy"`
-	GrantedAt time.Time  `json:"grantedAt"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	Status    string     `json:"status"`
-	Session   string     `json:"session,omitempty"` // #515 授权溯源（因为哪个 session）
+	ReviewText string     `json:"reviewText,omitempty"`
+	Workflow   string     `json:"workflow"`
+	System     string     `json:"system"`
+	Scope      string     `json:"scope"`
+	Action     string     `json:"action"`
+	GrantedBy  string     `json:"grantedBy"`
+	GrantedAt  time.Time  `json:"grantedAt"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	Status     string     `json:"status"`
+	Session    string     `json:"session,omitempty"` // #515 授权溯源（因为哪个 session）
 }
 
 func (d *deps) listAuthorizations(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +74,12 @@ func (d *deps) listAuthorizations(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, row := range visible {
-			grants = append(grants, projectWorkflowGrant(row, byAnchor, byName))
+			grant := projectWorkflowGrant(row, byAnchor, byName)
+			grant.ReviewText = d.sch.RenderPermissionReview(scheme.PermissionReview{
+				Initiator: row.Workflow, Task: row.Session, SourceSystem: grant.System,
+				TargetSystem: row.Workflow, Permission: grant.Action,
+			})
+			grants = append(grants, grant)
 		}
 		sort.Slice(grants, func(i, j int) bool {
 			if grants[i].GrantedAt.Equal(grants[j].GrantedAt) {

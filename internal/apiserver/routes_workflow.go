@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -303,7 +304,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 						}
 					}
 				}
-				writeJSON(w, http.StatusOK, payload)
+				writeRuns(w, payload, d.sch)
 				return
 			}
 			// 2026-12-05 用户令修正：无 since 游标（首屏/详情页查询）返回**最新窗口**——
@@ -335,14 +336,14 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 				applyJudgeOnlyRows(payload, rows, judgeOnlyCollapse)
 				mergeInflightRunItems(payload, runs, wfName, runFilter, statusFilter, triggerAt)
 				applyJudgeOnlyMeta(payload, judgeOnlyCollapse, judgeOnlyMode)
-				writeJSON(w, http.StatusOK, payload)
+				writeRuns(w, payload, d.sch)
 				return
 			}
 			payload := runsStorePayloadSlimWith(rows, triggerAt, !full)
 			enrichPendingReviews(payload, runs)
 			applyJudgeOnlyRows(payload, rows, judgeOnlyCollapse)
 			applyJudgeOnlyMeta(payload, judgeOnlyCollapse, judgeOnlyMode)
-			writeJSON(w, http.StatusOK, payload)
+			writeRuns(w, payload, d.sch)
 			return
 		}
 		// #182 默认读面=内存环 ∪ 持久投影（持久为基线、内存覆盖热数据）——console
@@ -355,7 +356,7 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 		if r.URL.Query().Get("full") != "1" {
 			payload = slimRunsPayload(payload)
 		}
-		writeJSON(w, http.StatusOK, payload)
+		writeRuns(w, payload, d.sch)
 	})
 	// service 启动投影面（2026-11-27 service session 裁决「builtin 的 service 的 agent 可以用
 	// session 来解决。突破下限制」——workflow.md §1.3）：run 落 unit=service 节点挂起
@@ -1625,6 +1626,16 @@ func legacyRowMatchesQ(rr runtimestore.RunRow, qq string) bool {
 		}
 	}
 	return false
+}
+
+func writeRuns(w http.ResponseWriter, payload map[string]any, sch *scheme.Scheme) {
+	rows, _ := payload["runs"].([]map[string]any)
+	for _, row := range rows {
+		if review, ok := row["approvalReview"].(*workflow.ApprovalReview); ok {
+			review.Format(sch)
+		}
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func projectApprovalReview(item map[string]any, r workflow.RunRecord) {

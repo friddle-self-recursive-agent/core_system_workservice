@@ -368,10 +368,11 @@ export function render(el, ctx) {
 function showApprovalItem(el, ctx, it) {
   const route = approvalDetailRouteOf(it);
   const age = apAgeOf(it);
+  const brief = reviewForRun(it.run) || it.kind === 'authreq';
   el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
-    screenHead(tr('审批详情'), apHumanTitleOf(it),
+    screenHead(tr('审批详情'), brief ? '' : apHumanTitleOf(it),
       chipGo(tr('返回审批事件'), 'approvals', 'mute', true)) +
-    '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span>' +
+    (brief ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span>' +
     // #221 用户令「复制 icon 放组件右上角，不要写什么复制详情链接」：详情页头卡与审批卡同形。
     '<span class="h-right">' + copyLinkBtn(route, '') + '</span></div><div class="card-b">' +
     '<div class="d-flex gap-2 flex-wrap">' +
@@ -381,7 +382,7 @@ function showApprovalItem(el, ctx, it) {
     '<div class="small faint mt-1">' + esc(tr('深链：')) + esc('#/' + route) + '</div>' +
     '<div class="small faint mt-15" data-ap-detail-note ></div>' +
     '</div></div>' +
-    (reviewForRun(it.run) ? '' : detailThreeBlocksHtml(it)) +
+    detailThreeBlocksHtml(it)) +
     itemHtml(ctx, it, 0, false, true) +
     '</div>';
   bindApprovalActions(ctx, el);

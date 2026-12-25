@@ -693,6 +693,15 @@ spec:
   # 五、运行时
   # ============================================================
   runtime:
+    approval:
+      # 仅供展示。六个字段各出现一次，缺少字段时沿用内置模板。
+      reviewTemplate: |-
+        发起方　{{initiator}}
+        事项　{{task}}
+        执行 Agent　{{agent}}
+        所属系统　{{sourceSystem}}
+        目标系统或资源　{{targetSystem}}
+        申请权限　{{permission}}
     baseAgent: dsh                  # 外部运行时（deepseek 插件机制）；core 即 dsh plugin
     executionLayers: [intent, agent, scheme, code]
     ruleVerification:               # R-TYPE-3：规则→验证模式的声明（Rule 条目 mode/checker/agent 与 ruleChecks 双向追溯）

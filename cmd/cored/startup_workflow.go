@@ -401,7 +401,9 @@ func (boot *coredStartup) startDelivery() {
 	workflow.SetNotifyPushTypes(pushTypes)
 	fmt.Fprintf(os.Stderr, "cored: 用户推送白名单=%v（空=默认不推送任何事件；CORE_SYSTEM_NOTIFY_PUSH_EVENTS 显式开启）\n", workflow.NotifyPushTypes())
 	dlOpts.ApprovalSummary = func(rec workflow.TriggerRecord) *workflow.ApprovalReview {
-		return approvalSummary(rec, runs.RunOf)
+		review := approvalSummary(rec, runs.RunOf)
+		review.Format(boot.scheme)
+		return review
 	}
 	dlOpts.PhaseGate = workflow.NotifyPhaseGate(runs)
 	dlOpts.DedupWindow = *boot.flags.NotifyDedupWindow

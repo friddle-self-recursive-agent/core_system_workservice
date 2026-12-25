@@ -1636,3 +1636,11 @@
 .cc-app .run-conclusion li + li { margin-top: 4px; }
 .cc-app .run-conclusion summary, .cc-app [data-run-acceptance-index] summary { cursor: pointer; }
 .cc-app .run-conclusion pre, .cc-app [data-run-acceptance-index] pre { max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cc-app .ap-review-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85;
+  padding: 12px 16px; background: var(--panel-2); border-radius: var(--rad-sm);
+}
+.cc-app .ap-evidence { margin-top: 12px; }
+.cc-app .ap-evidence > summary { color: var(--text-2); font-size: var(--fs-small); cursor: pointer; }
+.cc-app .ap-evidence[open] > summary { margin-bottom: 10px; }

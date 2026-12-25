@@ -167,7 +167,14 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册", runID)})
 			return
 		}
+		if r.URL.Query().Get("view") == "approval" {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"run": rec.Run, "workflow": rec.Workflow, "text": workflow.RecordedApprovalText(rec, d.sch),
+			})
+			return
+		}
 		review := workflow.ReviewForRun(rec)
+		review.Format(d.sch)
 		if len(rec.TraceNodes) > 0 {
 			rec.Nodes = rec.TraceNodes
 		}

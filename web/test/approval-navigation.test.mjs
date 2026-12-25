@@ -15,7 +15,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve,10));
 
 function setup(t, path, drafts = []) {
   const win = new Window({url:'https://example.test/#/'+path});
-  for (const [key,value] of Object.entries({window:win,document:win.document,location:win.location})) {
+  for (const [key,value] of Object.entries({window:win,document:win.document,location:win.location,CSS:win.CSS})) {
     const before = globalThis[key];
     globalThis[key] = value;
     t.after(() => { if (before === undefined) delete globalThis[key]; else globalThis[key] = before; });
@@ -109,4 +109,44 @@ test('系统内的审批记录标题也只展开详情，链接单独展示', t 
   assert.ok(one('details > summary'));
   assert.equal(one('summary a'),null);
   assert.match(one('.ap-record-body').textContent,/核对配置.*查看原对象/);
+});
+
+test('工作流的审批正文用一个文字框展示，风险依据默认折叠，确认时仍可查看', async t => {
+  const {el,ctx,one} = setup(t,'activity/approvals');
+  const text = '申请人 report #12\n事项 检查周报\nAgent reader · 所属统计系统\n目标 报表系统 · 权限 read';
+  ctx.store.runs = () => [{workflow:'report',run:12,status:'suspended',phase:'AwaitingApproval',
+    approvalReview:{workflow:'demo/report',run:12,action:'读取周报',target:'周报',text,complete:true,risk:'读取敏感内容'}}];
+  await activity(el,ctx);
+  await tick();
+  assert.equal(el.querySelectorAll('[data-ap-read] [data-approval-review]').length,1);
+  assert.equal(one('[data-approval-review]').textContent,text);
+  assert.equal(one('.ap-evidence').open,false);
+  assert.match(one('.ap-evidence').textContent,/读取敏感内容/);
+  assert.ok(one('[data-ap-grant]'));
+});
+
+test('权限申请使用服务端已填好的模板，普通文本不能插入 HTML', async t => {
+  const {el,ctx,one} = setup(t,'approvals');
+  const reviewText = '申请人 writer 要读取文档 <img src=x>';
+  ctx.store.objects = () => [{kind:'AgentAuthReq',scope:'team',name:'reader',reviewText,status:'pending'}];
+  approvals(el,ctx);
+  assert.equal(one('[data-approval-review]').textContent,reviewText);
+  assert.equal(one('[data-approval-review] img'),null);
+  assert.equal(el.querySelectorAll('[data-approval-review]').length,1);
+});
+
+test('已处理的事件按需取同一运行说明，错误运行号不能覆盖原记录', async t => {
+  const {el,ctx,one} = setup(t,'approvals');
+  let reads = 0;
+  ctx.api.approvalText = async run => { reads++; return success({workflow:'publish',run:run+1,text:'另一条运行'}); };
+  approvals(el,ctx);
+  await tick();
+  const record = one('[data-ap-detail]');
+  assert.equal(reads,0);
+  record.open = true;
+  record.dispatchEvent(new window.Event('toggle'));
+  await tick();
+  assert.equal(reads,1);
+  assert.doesNotMatch(record.textContent,/另一条运行/);
+  assert.equal(record.querySelector('[data-ap-grant]'),null);
 });

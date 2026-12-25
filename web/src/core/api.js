@@ -282,6 +282,7 @@ export function createApi(base = '', paths = {}) {
     // #276 单 run 全留痕读/写面（触发溯源/节点产物/人工介入/原始会话/关联图/清理策略）。
     controlRun: (run, action, expectedStatus) =>
       request('v1/workflows/runs/' + enc(String(run)) + '/' + enc(action), { method: 'POST', body: { expectedStatus } }),
+    approvalText: run => request('v1/workflows/runs/' + enc(String(run)) + '/trace?view=approval'),
     workflowRunTrace: (run, until) => request('v1/workflows/runs/' + enc(String(run)) + '/trace' +
       (until ? '?eventUntil=' + enc(until) : '')),
     // #339 人工重命名（右键「重命名」）——titleSource=manual 落盘（自动补名永不覆盖）。

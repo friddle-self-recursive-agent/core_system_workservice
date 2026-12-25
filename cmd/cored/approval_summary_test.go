@@ -33,7 +33,7 @@ func TestApprovalSummaryOnConnector(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := fc.params["body"].(string)
-	for _, want := range []string{"编写排查文档", "仅输出草稿", "核对连接超时与请求量", "可能造成请求失败", "需要定位异常", "已经处理", "team/review  #12", "east / apps / orders", "network × 4", "INC-abc", "仅确认文档范围，禁止执行", "编写回退文档", "Agent/global/writer", "Failed", "/approve 12", "/reject 12"} {
+	for _, want := range []string{"编写排查文档", "仅输出草稿", "核对连接超时与请求量", "可能造成请求失败", "需要定位异常", "已经处理", "team/review #12", "east / apps / orders", "network × 4", "INC-abc", "仅确认文档范围，禁止执行", "编写回退文档", "Agent/global/writer", "Failed", "/approve 12", "/reject 12"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q in %s", want, body)
 		}

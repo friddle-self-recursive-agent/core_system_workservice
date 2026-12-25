@@ -8,21 +8,26 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 // ApprovalBrief is display policy declared on an approval gate. It grants no
 // capabilities and cannot change the transition graph or the selected agent.
 type ApprovalBrief struct {
-	Action      string `json:"action"`
-	Scope       string `json:"scope"`
-	Advice      string `json:"advice"`
-	Risk        string `json:"risk"`
-	ApproveWhen string `json:"approveWhen"`
-	RejectWhen  string `json:"rejectWhen"`
+	SourceSystem string `json:"sourceSystem,omitempty"`
+	TargetSystem string `json:"targetSystem,omitempty"`
+	Action       string `json:"action"`
+	Scope        string `json:"scope"`
+	Advice       string `json:"advice"`
+	Risk         string `json:"risk"`
+	ApproveWhen  string `json:"approveWhen"`
+	RejectWhen   string `json:"rejectWhen"`
 }
 
 type ApprovalReview struct {
+	Text    string `json:"text,omitempty"`
+	request scheme.PermissionReview
 	ApprovalBrief
 	Run      int64  `json:"run"`
 	Workflow string `json:"workflow"`
@@ -78,6 +83,7 @@ func gateBriefs(n NodeView) map[string]ApprovalBrief {
 			return nil
 		}
 		policies[key] = ApprovalBrief{
+			SourceSystem: approvalID(p.SourceSystem), TargetSystem: approvalID(p.TargetSystem),
 			Action: approvalLabel(p.Action), Scope: approvalLabel(p.Scope), Advice: approvalLabel(p.Advice),
 			Risk: approvalLabel(p.Risk), ApproveWhen: approvalLabel(p.ApproveWhen), RejectWhen: approvalLabel(p.RejectWhen),
 		}
@@ -112,6 +118,32 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 	if run.Run <= 0 || run.Status != RunSuspended || run.Phase != string(AwaitingApproval) || run.SuspendWhy == SuspendSelfApprove || approvalID(run.Workflow) == "" {
 		return nil
 	}
+	return reviewAtGate(run)
+}
+
+// Historical text is read-only. Use the recorded gate, never a later Workflow
+// definition or the terminal status to infer what was authorized.
+func RecordedApprovalText(run RunRecord, sch *scheme.Scheme) string {
+	if run.Run <= 0 || approvalID(run.Workflow) == "" {
+		return ""
+	}
+	for _, n := range run.TraceNodes {
+		if n.Phase == string(AwaitingApproval) && n.Unit == schemelib.NodeUnitGate {
+			run.Nodes = nil
+			v := reviewAtGate(run)
+			return sch.RenderPermissionReview(v.request)
+		}
+	}
+	return ""
+}
+
+func (v *ApprovalReview) Format(sch *scheme.Scheme) {
+	if v != nil {
+		v.Text = sch.RenderPermissionReview(v.request)
+	}
+}
+
+func reviewAtGate(run RunRecord) *ApprovalReview {
 	nodes := run.TraceNodes
 	if len(nodes) == 0 {
 		nodes = run.Nodes
@@ -120,7 +152,7 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 	for _, n := range nodes {
 		byPhase[n.Phase] = n
 	}
-	gate := byPhase[run.Phase]
+	gate := byPhase[string(AwaitingApproval)]
 	v := &ApprovalReview{Run: run.Run, Workflow: run.Workflow, Gate: approvalLabel(gate.Title), Trigger: approvalID(run.Type)}
 	if approvalID(run.WorkflowScope) != "" {
 		v.Workflow = run.WorkflowScope + "/" + v.Workflow
@@ -144,7 +176,7 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 	if !ok {
 		v.ApprovalBrief = policies["default"]
 	}
-	phase, on := run.Phase, SignalResume
+	phase, on := string(AwaitingApproval), SignalResume
 	seen := map[string]bool{phase: true}
 	var steps []string
 	reached := false
@@ -167,6 +199,7 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 		}
 		if n.Unit != schemelib.NodeUnitGate {
 			v.Executor = approvalID(n.AgentRef)
+			v.request.Agent = v.Executor
 			if v.Executor == "" {
 				v.Executor = approvalID(n.Connector)
 			}
@@ -176,7 +209,7 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 		phase, on = next, EdgeAdvance
 	}
 	v.After = strings.Join(steps, " → ")
-	v.Rejected = approvalID(approvalNext(run.Transitions, run.Phase, SignalReject))
+	v.Rejected = approvalID(approvalNext(run.Transitions, string(AwaitingApproval), SignalReject))
 	if v.Rejected == string(Failed) {
 		v.Rejected = "本次运行结束（Failed）"
 	}
@@ -187,7 +220,37 @@ func ReviewForRun(run RunRecord) *ApprovalReview {
 	if v.Action == "" {
 		v.Action = "审批范围待补充"
 	}
+	if v.request.Agent == "" {
+		v.request.Agent = approvalID(run.Agent)
+	}
+	v.request.Initiator = fmt.Sprintf("%s #%d", v.Workflow, run.Run)
+	v.request.SourceSystem = v.SourceSystem
+	if v.request.SourceSystem == "" {
+		if parts := strings.Split(v.request.Agent, "/"); len(parts) == 3 && parts[0] == "Agent" {
+			v.request.SourceSystem = parts[1]
+		}
+	}
+	if scope := approvalID(run.WorkflowScope); scope != "" && scope != "global" && (v.request.SourceSystem == "" || v.request.SourceSystem == "global") {
+		v.request.SourceSystem = joinReviewFields(v.request.SourceSystem, "流程所属 "+scope)
+	}
+	v.request.Task = joinReviewFields(v.Ticket, approvalLabel(run.Title), v.Evidence)
+	if v.request.Task == "" {
+		v.request.Task = joinReviewFields(v.Trigger, v.Gate)
+	}
+	v.request.TargetSystem = joinReviewFields(v.TargetSystem, v.Target)
+	v.request.Permission = joinReviewFields(v.Action, v.Scope)
+	v.Format(nil)
 	return v
+}
+
+func joinReviewFields(values ...string) string {
+	var parts []string
+	for _, v := range values {
+		if v != "" && (len(parts) == 0 || parts[len(parts)-1] != v) {
+			parts = append(parts, v)
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 func (v *ApprovalReview) collectEvidence(run RunRecord) string {

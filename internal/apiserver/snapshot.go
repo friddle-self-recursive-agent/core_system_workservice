@@ -50,7 +50,7 @@ func snapshotPayload(d *deps) map[string]any {
 	// 全量走 GET /v1/workflows/runs）。#182：与 runs face 同源合并持久投影——审批页
 	// pendingItems 读快照 runs 建 run 卡，运行环外挂起 run 不得缺席（否则不可批）。
 	out["runs"] = faceOrNil(d.runs != nil, func() any {
-		return runsSummary(mergedRunState(d.runs, o.runStore))
+		return runsSummaryWithScheme(mergedRunState(d.runs, o.runStore), d.sch)
 	})
 	// tasks：文档库 Task 简表 ∪ runs 非终态投影（#356——GET /v1/tasks 聚合读面同源：
 	// 快照 tasks 与 /v1/tasks 口径分离曾让任务中心首屏 run 行缺席；#184 同一 union 函数）。
@@ -149,7 +149,7 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 		// Global Refs can belong to a scoped service. Only project the owner,
 		// never the reference payload or provider configuration.
 		list := listMetaOrList
-		if name == "Ref" {
+		if name == "Ref" || name == "AgentAuthReq" {
 			list = ObjectSource.List
 		}
 		objs, err := list(objects, context.Background(), name, "")
@@ -162,6 +162,17 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 		refs := make([]map[string]any, 0, len(objs))
 		for _, ob := range objs {
 			ref := objRef(ob)
+			if name == "AgentAuthReq" {
+				spec := scheme.SpecOfYAMLDoc(ob.Content)
+				req := scheme.PermissionRequestOf(spec)
+				ref["reviewText"] = sch.RenderPermissionReview(req)
+				ref["applicant"], ref["grantee"], ref["permission"] = req.Initiator, req.Agent, req.Permission
+				for _, field := range []string{"status", "title", "reason"} {
+					if value, ok := spec[field].(string); ok {
+						ref[field] = value
+					}
+				}
+			}
 			if name == "Ref" {
 				if owner := catalogMetadata(name, ob.Content).owner; owner != "" {
 					ref["service"] = owner
@@ -178,6 +189,10 @@ func objectsByKind(objects ObjectSource, sch *scheme.Scheme) map[string][]map[st
 // #168：闸锚挂起 run 全量并入 recent——审批中心按 run 锚建卡不能漏在途挂起行，
 // 同 Workflow 多 run（#484/#492）时旧窗口只留最近 10 条会丢待批 run）。
 func runsSummary(st workflow.RunState) map[string]any {
+	return runsSummaryWithScheme(st, nil)
+}
+
+func runsSummaryWithScheme(st workflow.RunState, sch *scheme.Scheme) map[string]any {
 	recent := st.Runs
 	if len(recent) > 10 {
 		recent = recent[len(recent)-10:]
@@ -204,7 +219,10 @@ func runsSummary(st workflow.RunState) map[string]any {
 			"owner": r.Owner, "suspendWhy": r.SuspendWhy,
 			"startedAt": r.StartedAt.UTC().Format(time.RFC3339Nano),
 		}
-		projectApprovalReview(item, r)
+		if review := workflow.ReviewForRun(r); review != nil {
+			review.Format(sch)
+			item["approvalReview"] = review
+		}
 		rows = append(rows, item)
 	}
 	return map[string]any{
