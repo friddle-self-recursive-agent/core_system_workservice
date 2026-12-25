@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 )
 
 // mcSpawnCapture service 启动投影捕获替身（证明重派再发一次 spawn + 载荷入参合入）。
@@ -78,6 +80,47 @@ func (r *RunLog) snapshotRun(t *testing.T, id int64) RunRecord {
 		t.Fatalf("run %d 不在环内", id)
 	}
 	return r.ring[idx]
+}
+
+func TestStallSweepLeavesManagedStageForPlanRecovery(t *testing.T) {
+	r := newStallTestLog(t, time.Now().Add(-2*DefaultSuspendedStallTimeout))
+	r.ring[0].PlanInputs = &delivery.Bindings{}
+	if failed := r.SuspendedStallSweepTick(); len(failed) != 0 {
+		t.Fatalf("managed stage was closed by the fallback probe: %v", failed)
+	}
+	got := r.snapshotRun(t, 501)
+	if got.Status != RunSuspended || len(got.History) != 1 || len(got.Interventions) != 0 {
+		t.Fatal("fallback probe modified the plan stage")
+	}
+}
+
+func TestManualResumeRequiresPlanRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  RunRecord
+	}{
+		{"reviewed preparation", RunRecord{PlanInputs: &delivery.Bindings{}, SuspendWhy: SuspendAgentCLI}},
+		{"delivery", RunRecord{Delivery: &delivery.Assignment{}, SuspendWhy: SuspendService}},
+		{"stage request", RunRecord{RunRequest: &RunRequest{Stage: "bootstrap"}, SuspendWhy: SuspendService}},
+	} {
+		for _, action := range []string{"skip", "respawn"} {
+			t.Run(tc.name+"/"+action, func(t *testing.T) {
+				r := mcRunLog(t, &mcSpawnCapture{})
+				run := tc.run
+				run.Run, run.Status, run.Phase, run.Nodes = 1, RunSuspended, "Executing", mcSpec.Nodes
+				run.History = []HistoryRow{{On: EdgeAgentCLIError, To: run.Phase}}
+				r.ring = []RunRecord{run}
+				out := r.ManualResume(run.Run, action, "operator", "")
+				if out.Applied || out.Busy || !strings.Contains(out.Reason, "变更计划") {
+					t.Fatalf("expected plan recovery, got %+v", out)
+				}
+				got := r.snapshotRun(t, run.Run)
+				if got.Status != RunSuspended || got.SuspendWhy != run.SuspendWhy || len(got.History) != 1 || len(got.Interventions) != 0 {
+					t.Fatal("refused action changed the suspended attempt")
+				}
+			})
+		}
+	}
 }
 
 func TestManualResumeSkipService(t *testing.T) {

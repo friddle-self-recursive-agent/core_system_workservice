@@ -110,6 +110,7 @@ export function isRunStuck(run) {
 /** 急救动作集：常规等待态=空集（折叠急救刀，只出等待说明行）；
  * 卡死/超时态=skip（+respawn，fanout 有子流程除外）。 */
 export function runRescueActionsOf(run) {
+  if (run?.planManaged || run?.runRequest?.stage) return [];
   const r = run || {};
   if (!r || String(r.status || '') !== 'suspended') return [];
   if (String(r.phase || '') === 'AwaitingApproval') return []; // 审批闸——批准/驳回通路承接

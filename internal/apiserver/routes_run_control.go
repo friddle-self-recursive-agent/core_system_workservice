@@ -124,7 +124,7 @@ func runWorkerReleased(run workflow.RunRecord) bool {
 // permissions and the current state, including changes since the page loaded.
 func (d *deps) runControls(run workflow.RunRecord) []string {
 	actions := []string{}
-	if d.applier == nil || run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != "" {
+	if d.applier == nil || run.PlanManaged() {
 		return actions
 	}
 	cfg := d.sch.RunGovernance()

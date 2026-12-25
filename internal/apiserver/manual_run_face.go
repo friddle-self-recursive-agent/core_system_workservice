@@ -237,7 +237,7 @@ func registerManualRunRoute(d *deps, mux *http.ServeMux) {
 				writeJSON(w, 409, map[string]string{"error": "请从一次性任务入口核对意图和上下文后 Fork"})
 				return
 			}
-			if original.HasReviewedInputs() || original.RunRequest != nil && original.RunRequest.Stage != "" {
+			if original.PlanManaged() {
 				writeJSON(w, 409, map[string]string{"error": "请通过交付计划恢复或重新派发"})
 				return
 			}

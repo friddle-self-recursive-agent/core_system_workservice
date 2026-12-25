@@ -139,14 +139,14 @@ func (r *RunLog) ManualResume(runID int64, action, actor, note string) ManualOut
 		out.Reason = "审批闸挂起——批准/驳回必须走 ApprovalGranted/ApprovalRejected 事件通路（POST interventions approval-granted），不旁路引擎状态机"
 		return out
 	}
+	if run.PlanManaged() {
+		r.mu.Unlock()
+		out.Reason = "请在变更计划中核对执行回执并恢复此阶段"
+		return out
+	}
 	var sp *spawnReq
 	switch action {
 	case "skip":
-		if run.Delivery != nil {
-			out.Reason = "交付计划需要执行回执，请通过 ChangePlan 恢复"
-			r.mu.Unlock()
-			return out
-		}
 		if run.SuspendWhy == SuspendEscalate && Phase(run.Phase) == Paused {
 			if actor == stallProbeActor && len(run.SubRuns) == 0 {
 				if node, ok := nodeOfPhase(run.Nodes, run.Retry.PausedFrom); ok && node.Unit == schemelib.NodeUnitWorkflow {
@@ -274,9 +274,6 @@ func (r *RunLog) manualRespawnLocked(run *RunRecord, actor, note string) (*spawn
 		node, _ = mergeNodeOverride(node, override)
 		return mk(spawnKindNodeExecute, node), ""
 	case SuspendAgentCLI:
-		if run.HasReviewedInputs() && !RecoveryReady(*run) {
-			return nil, "等待本次执行的退出、工作区解锁和终态回执"
-		}
 		node, ok := agentCLINodeOf(run.Nodes, run.Phase)
 		if !ok || r.agentCLISpawner(node) == nil {
 			return nil, "当前阶段没有可重新派发的 CLI Agent"

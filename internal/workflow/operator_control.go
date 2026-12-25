@@ -19,6 +19,12 @@ const (
 	EdgeQueueStart     = "queue-start"
 )
 
+// PlanManaged marks runs whose stage and recovery decisions belong to the
+// plan. A preparation stage can have reviewed inputs without a delivery unit.
+func (run RunRecord) PlanManaged() bool {
+	return run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != ""
+}
+
 // The underlying state stays available to the existing receipt handlers. A
 // worker that was already dispatched can still report success or failure.
 func (run *RunRecord) visibleStatus() string {
@@ -217,7 +223,7 @@ func (r *RunLog) ControlRun(id int64, action, expected, actor string) ManualOutc
 		out.Reason = "运行状态已变化，请刷新后重试"
 		return out
 	}
-	if run.HasReviewedInputs() || run.RunRequest != nil && run.RunRequest.Stage != "" {
+	if run.PlanManaged() {
 		out.Reason = "请通过交付计划控制此运行"
 		return out
 	}
