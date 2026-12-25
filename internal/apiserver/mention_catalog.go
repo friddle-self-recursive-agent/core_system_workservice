@@ -264,6 +264,10 @@ func (ms *mentionSearch) designs(view *mentionView) ([]mention, error) {
 	}
 	contents := dd.CatalogContents(ctx, files)
 	for _, file := range files {
+		// @ 引用搜索不出现停用文档；显式写全 ref 的解析（readDesign）不过这里，直链仍可读。
+		if repository.SidecarDisabled(string(contents[file].Sidecar)) {
+			continue
+		}
 		if m, ok := ms.design(ctx, f, file, contents[file]); ok {
 			items = append(items, m)
 		}

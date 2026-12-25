@@ -469,7 +469,7 @@ func validateSidecarPath(repoName, path string) error {
 }
 
 func (s *Set) read(r *Repo, path string) (*Doc, error) {
-	sha, err := r0git(r.Root, "rev-parse", "HEAD:"+path)
+	sha, err := headBlob(r.Root, path)
 	if err != nil {
 		// #347：不把底层 git rev-parse 命令输出/仓路径拼进 ErrNotFound 对外错误文案。
 		return nil, fmt.Errorf("%w: %s/%s", ErrNotFound, r.Name, path)
@@ -480,7 +480,7 @@ func (s *Set) read(r *Repo, path string) (*Doc, error) {
 	}
 	d := &Doc{Repo: r.Name, Path: path, Sha: sha, Bytes: len(out), Content: out, ContentStr: string(out)}
 	if s.gitLog {
-		log, err := r0git(r.Root, "log", "-1", "--format=%H%x1f%s%x1f%aI", "--", path)
+		log, err := r0git(r.Root, "--literal-pathspecs", "log", "-1", "--format=%H%x1f%s%x1f%aI", "--", path)
 		if err == nil && log != "" {
 			parts := strings.SplitN(log, "\x1f", 3)
 			if len(parts) == 3 {
@@ -492,9 +492,16 @@ func (s *Set) read(r *Repo, path string) (*Doc, error) {
 	return d, nil
 }
 
+// headBlob HEAD 侧文件的 blob sha（不存在=错误）。
+// 必须带 --verify：文件名含 [ ] * ? 等 glob 元字符时，裸 rev-parse 对「HEAD 无此文件」
+// 会原样回显参数并以 0 退出，调用方会把 "HEAD:<path>" 当 sha 用。
+func headBlob(root, path string) (string, error) {
+	return r0git(root, "rev-parse", "--verify", "-q", "HEAD:"+path)
+}
+
 // headFile HEAD 侧文件状态（sha+内容；不存在=空 sha+nil 内容）。
 func (s *Set) headFile(r *Repo, path string) (string, []byte, error) {
-	sha, err := r0git(r.Root, "rev-parse", "HEAD:"+path)
+	sha, err := headBlob(r.Root, path)
 	if err != nil {
 		return "", nil, nil // HEAD 无此文件（将创建）
 	}
@@ -506,8 +513,10 @@ func (s *Set) headFile(r *Repo, path string) (string, []byte, error) {
 }
 
 // dirty 工作树该文件是否有未提交改动（ porcelain 对比 HEAD——不吞他人未提交编辑）。
+// 路径按字面匹配：文档名可含 [ ] * ? 等 glob 元字符。未跟踪文件显式列出（不受
+// status.showUntrackedFiles 配置影响）——游离侧车与新建正文同样算在途改动。
 func (s *Set) dirty(r *Repo, path string) (bool, error) {
-	status, err := r0git(r.Root, "status", "--porcelain", "-z", "--", path)
+	status, err := r0git(r.Root, "--literal-pathspecs", "status", "--porcelain", "-z", "-unormal", "--", path)
 	if err != nil {
 		return false, err
 	}
@@ -536,10 +545,12 @@ type ApplyRequest struct {
 // Result 一次 Apply 的结果（commit 仅真实入库时在册；noop/dry-run=nil）。
 type Result struct {
 	ChangePlan string
-	Action     string  // create | update | noop | dry-run
+	Action     string  // create | update | noop | dry-run（生命周期面：disable | enable | delete）
 	Sha        string  // 入库后 HEAD blob sha（noop/dry-run=现 HEAD sha；将创建的 dry-run=""）
 	Commit     *Commit // 新提交（message 自动生成）
 	Event      *eventbus.Event
+	// Sidecar 生命周期面：动作执行时该文档是否带元数据侧车（删除预览/回执用）。
+	Sidecar bool
 }
 
 // Apply 设计文档写路径三检查（白名单→lint→乐观锁）→ git commit。幂等：同内容重入=noop
@@ -566,6 +577,12 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 	if err := req.Provenance.Validate(); err != nil { // #335 触发源形态校验（越词 apply 400 拒）
 		return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
+	return s.commit(func() (*Result, error) { return s.applyLocked(ctx, req, validate) })
+}
+
+// commit 串行化一次写路径：applyMu 排队提交与同步回执，mu 内跑 fn（读 HEAD/工作树）；
+// SystemChannel 在锁外发布——事件同步解析工作流文档，不能持有 Read/List/ReadSidecar 用的 mu。
+func (s *Set) commit(fn func() (*Result, error)) (*Result, error) {
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 	var bus EventSink
@@ -575,13 +592,11 @@ func (s *Set) apply(ctx context.Context, req ApplyRequest, validate func(repo, p
 		if s.deps != nil {
 			bus = s.deps.Bus
 		}
-		return s.applyLocked(ctx, req, validate)
+		return fn()
 	}()
 	if err != nil || res.Event == nil {
 		return res, err
 	}
-	// SystemChannel resolves workflow documents synchronously. Hold the writer
-	// queue, but never the lock used by Read, List and ReadSidecar.
 	if err := bus.Publish(res.Event); err != nil {
 		return nil, fmt.Errorf("docrepo: SystemChannel 发布失败（提交已落 %s）: %w", res.Commit.Sha, err)
 	}

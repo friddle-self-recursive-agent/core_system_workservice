@@ -1,40 +1,26 @@
-import { actionBar, btn, btnGo } from '../ui/kit.js';
+import { btn, btnGo } from '../ui/kit.js';
 import { workFilters, proposalWork } from './work-ui.js';
 import { newProposal } from './new-proposal.js';
-import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
-import { bindPDFExport } from './design-pdf.js';
 import { proposalReviewOf } from './proposal-review.js';
-import { bindReferencePreviews } from './reference-preview.js';
-import { designRelations, relationGroupsHtml } from './design-relations.js';
 import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
 import { objlistScopeFacets } from './objects.js';
 import { workspaceHeading } from './workspace-heading.js';
 import { esc, trunc, relAge, fmtAbs } from '../core/format.js';
 import { chip, chipGo, safeLink, kv, emptyBox, screenHead, kindBadge, objRoute, docRoute } from '../render/chips.js';
-import { showDesignDocumentHistory } from '../render/document-history.js';
-import { bindDesignLinks } from '../render/design-links.js';
-import { formatRuleLists } from '../render/design-rules.js';
-import { renderMarkdown, rawDisclosure } from '../render/md.js';
-import { documentMetadata, documentMetadataHtml, metadataTagHtml } from '../render/document-metadata.js';
-import { paintMetaHeader,frontMetaOf } from '../render/meta-header.js';
+import { renderMarkdown } from '../render/md.js';
 import { schemeCategories, filterByCategory, categoryOfRef, loadSchemeProjection } from './tags.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
 import { listPagerHtml, listRoute, listStateOf } from '../core/paged-list.js';
-import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHtml } from './design-filters.js';
-import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
-  designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
-import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
-import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, referenceRoute, typeLabel } from './design-hierarchy.js';
+import { designDocScreen } from './design-doc-reader.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
 const treeView = { scope: undefined, q: '', kind: '', page: 1 };
 let treeSchemeFetched = false;      // GET /v1/scheme 投影现读一次（失败=仅快照投影）
 let treeSchemeProjection = null;    // 现读到的 scheme 投影（分类口径 #109）
-const dd = { cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 /* ---------- 系统树落点：对象 → 设计仓文档「显式映射」（#73） ----------
  * 旧实现把 ServiceDesc 硬编码成 core_design/goal.md + repoOfScope 形态猜仓，sqlite 在册
  * 对象与设计仓 .md 各自在册却无 key 关联。现改为读后端权威映射 GET /v1/docmap
@@ -376,193 +362,10 @@ function treeScreen(el, ctx) {
   }));
 }
 
-/* ---------- 设计文档工作台（#/designdoc[/:repo/:path]） ---------- */
-
-/** #163 屏头动作：选中文档=显眼「修改文档」主按钮（非 ghost——既定主通路入口），未选=空。
- * 纯函数无 DOM，供 node 单测直测。 */
-export function designDocActionsHtml(sel) {
-  if (!sel || !sel.repo || !sel.path) return '';
-  const {repo, path, readOnly} = sel;
-  const system = /^systems\/([^/]+)\/docs\//.exec(path)?.[1];
-  const ref = 'DesignDoc/' + repo + '/' + path;
-  return actionBar('doc-actions', [
-    !readOnly && { label:'修改文档', variant:'primary', attrs:'data-dd-chatfix', title:tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性') },
-    { label:'查看历史', attrs:'data-dd-history' },
-    { label:'导出 PDF', attrs:'data-dd-export-pdf' },
-    { label:'新增下级资料', route:referenceRoute({},sel) },
-    { label:'Fork', route:listRoute('fork',{ref}) },
-    system && repo !== 'cored-builtin' && { label:'文档对齐修复', route:listRoute('document-alignment',{system,repo}) },
-    !readOnly && { label:'功能巡检', route:withDesignOrigin('designdoc-inspection/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path)),
-      title:tr('异常/优化/失效 分 scope 核对，结论以建议写入') },
-    repo === 'cored-builtin' && !readOnly && { label:'编辑、版本与还原', route:listRoute('builtins',{ref}) },
-  ]) + '<span class="small" role="status" data-dd-export-status></span>';
-}
-
-/** 2026-12-04 用户裁决：「修改文档」不再弹窗——进独立三栏详情页（左原文件 / 中对话 /
- * 右 metadata·ref·相关性）。工作台只负责递深链，写面与会话全在 designdoc-edit 屏完成。 */
-function bindDesignDocChat(el, ctx, sel) {
-  const btn = el.querySelector('[data-dd-chatfix]');
-  if (!btn || !sel || !sel.repo || !sel.path) return;
-  if (ctx.api?.designDraft) {
-    void ctx.api.designDraft(sel.repo, sel.path).then(r => {
-      if (!btn.isConnected || ctx.signal?.aborted || !r.ok || r.data?.repo !== sel.repo ||
-          r.data?.path !== sel.path || !r.data.updatedAt) return;
-      btn.textContent = tr('继续编辑草稿');
-      btn.title = tr('此处显示正式版本。打开草稿查看尚未 Apply 的修改');
-    }).catch(() => {});
-  }
-  btn.addEventListener('click', () => {
-    ctx.go(withDesignOrigin('designdoc/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path) + '/edit'));
-  });
-}
-
-async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
-  const stamp = typeof location !== 'undefined' ? location.hash : '';
-  const signal = ctx.signal;
-  const box = el.querySelector('[data-dd-body]');
-  const cacheKey = repo + '|' + path;
-  const current = () => box?.isConnected && !signal?.aborted && (typeof location === 'undefined' || location.hash === stamp);
-  if (!current()) return;
-  const res = await ctx.api.designDoc(repo, path, signal).catch(() => null);
-  if (!current()) return;
-  if (!res?.ok) {
-    showDesignReadFailure({ box, signal, current, attempt, result: res,
-      reload: next => void hydrateDesignDoc(el, ctx, repo, path, next) });
-    return;
-  }
-  dd.cache.delete(cacheKey);
-  if (dd.cache.size >= 50) dd.cache.delete(dd.cache.keys().next().value);
-  dd.cache.set(cacheKey, res);
-  const actions = el.querySelector('[data-dd-actions]');
-  if (actions) {
-    actions.innerHTML = designDocActionsHtml({ repo, path, readOnly: res.data?.readOnly });
-    actions.querySelector('[data-dd-history]').addEventListener('click', () => showDesignDocumentHistory(ctx, repo, path));
-    bindPDFExport(actions, ctx, repo, path, res.data?.sha);
-    bindDesignDocChat(el, ctx, { repo, path });
-  }
-  const data = res.data && typeof res.data === 'object' ? res.data : {};
-  const heading = el.querySelector('[data-dd-heading] h1');
-  const detail = el.querySelector('[data-dd-ref]');
-  if (detail && data.referenceOnly) detail.insertAdjacentHTML('beforeend','<span class="chip tiny mute">'+esc(tr('参考资料')+' · '+tr('不触发系统同步'))+'</span>');
-  if (detail && data.readOnly) {
-    detail.insertAdjacentHTML('beforeend', '<span class="chip tiny mute">' + esc(tr(data.source === 'builtin' || repo === 'cored-builtin' ? '内置文档 · 只读' : '只读')) + '</span>');
-  }
-  const content = data.content != null ? String(data.content) : (typeof res.data === 'string' ? res.data : '');
-  // R-UX-10：正文先行——frontmatter 不再占首屏（原文折叠可查）。
-  // 元数据 header（2026-11-28 用户裁决）：metadatainfo 侧车展示公用组件（HEAD 文档账=sha 诚实）。
-  box.removeAttribute('role');
-  const relations = relationGroupsHtml(designRelations(content, data), { repo }, designOrigin());
-  const metadata=documentMetadataHtml(frontMetaOf(content,'DesignDoc',repo,path),{
-    sidecar:data.meta,tagRelevanceDefault:data.tagRelevanceDefault,design:true,always:true,
-  });
-  box.innerHTML = '<div data-dd-bodywrap>' + designPreviewHtml({ ...data, content }, { showPath: false, reader: true }) +
-    '<footer class="design-doc-footer"><details><summary>' + esc(tr('文档信息')) +
-    '</summary><div data-meta-header-slot></div></details>' + familyDisclosure() + relations + metadata + rawDisclosure(tr('查看 Markdown 原文'), content) + '</footer></div>';
-  bindFamily(box,ctx,repo,path,designOrigin());
-  const article = box.querySelector('.design-doc-prose');
-  const leading = article?.firstElementChild?.matches('h1') ? article.firstElementChild : null;
-  const title = data.title || leading?.textContent.trim();
-  if (heading && title) heading.textContent = title;
-  if (leading && leading.textContent.trim() === title) leading.remove();
-  article?.querySelectorAll(':scope > h1').forEach((section) => {
-    const h2 = document.createElement('h2');
-    h2.append(...section.childNodes);
-    section.replaceWith(h2);
-  });
-  paintMetaHeader(box.querySelector('[data-meta-header-slot]'), ctx,
-    { kind: 'DesignDoc', scope: data.repo || repo, name: path }, content,
-    { head: true, headSha: String(data.sha || ''), sidecar: (data.meta && typeof data.meta === 'object') ? data.meta : null,
-      provenance: (data.provenance && typeof data.provenance === 'object') ? data.provenance : null, separateMetadata:true });
-  formatRuleLists(article);
-  bindDesignPreview(box);
-  void bindReferencePreviews(box.querySelector('.design-doc-footer'), ctx);
-  bindDesignLinks(article, repo, path, new URLSearchParams(stamp.split('?')[1]).get('section'));
-}
-
-export function designCatalogueHtml(data, filters) {
-  const tagRouteFor = (tag) => designListRoute({ ...filters, tag, cursor: '' });
-  const { rail, expand } = designTagRailHtml(data, filters, tagRouteFor);
-  const files = data.items || data.docs || [];
-  const list = catalogueTree(files, filters, (file, branch) => {
-    const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
-    const ref = withDesignOrigin(designDocRoute(file), filters);
-    const scope = designScopeLabel(file.scope);
-    const group = file.system_group !== 'ungrouped' ? file.system_group : '';
-    const meta = [...new Set([group, file.system, scope, typeLabel(file.docType)].filter(Boolean))].join(' · ');
-    const level = Math.min(4, Math.max(0, Number(file.depth)||0));
-    return '<div class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
-      '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
-      (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
-      (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
-      hierarchyMeta({...file,childCount:0},filters) + branch +
-      '</div>' + (file.tags?.length ? '<div class="workspace-row-tags">' + documentMetadata(file).tags.slice(0, 4).map(tag =>
-        metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
-        '</div>' : '') + '</div>';
-  });
-  const filtered = filters.q || filters.scope || filters.system_group || filters.system || filters.tag || filters.docType;
-  const reset = filtered
-    ? '<a class="btn btn-ghost sm dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
-  return designFiltersHtml(data, filters) +
-    '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading">' + expand + '<h2>' + esc(tr('文档')) +
-    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + (list.includes('data-dd-branch') ? '<button type="button" class="btn btn-ghost sm" data-dd-toggle-all>'+esc(tr('全部展开'))+'</button>' : '') + reset + '</div>' +
-    (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
-    listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
-}
-
-function designDocScreen(el, ctx) {
-  const { repo, path } = ctx.params || {};
-  const signal = ctx.signal;
-  if (repo && path) {
-    const origin = designOrigin();
-    const back = origin ? designListRoute(origin) : 'designdoc';
-    const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system_group, origin.system, typeLabel(origin.docType),
-      origin.tag && '#' + origin.tag].filter(Boolean).join(' · ');
-    el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
-      btn('← 设计文档', {route:back, variant:'ghost'}) +
-      '<div data-dd-heading><h1>' + esc(path.split('/').at(-1).replace(/\.md$/i, '')) +
-      '</h1></div>' +
-      (origin ? '<nav class="dd-neighbors" aria-label="' + esc(tr('文档导航')) + '"></nav>' : '') +
-      '<div data-dd-actions></div></div>' +
-      '<div class="design-doc-ref small faint" data-dd-ref><code>' + esc(repo + '/' + path) + '</code>' +
-      (source ? '<a class="dd-origin" href="#/' + esc(back) + '">' + esc(tr('来源') + ' · ' + source) + '</a>' : '') + '</div>' +
-      '<section class="workspace-surface workspace-document" data-dd-body role="status">' + esc(tr('正在读取正文…')) + '</section></div>';
-    void hydrateDesignDoc(el, ctx, repo, path);
-    if (origin) void bindDesignNavigation(el.querySelector('.dd-neighbors'), ctx, origin, { repo, path });
-    return;
-  }
-  const filters = designFilters();
-  el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
-    actionBar('catalogue-actions', [
-      { label: '新建参考资料', route: referenceRoute(filters) },
-      { label: '文档对齐修复', route: listRoute('document-alignment', { system: filters.system }), more: true },
-      { label: 'cored 内置文档', route: designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), more: true },
-    ])) +
-    '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
-  const treeBox = el.querySelector('[data-dd-tree]');
-  const showListError = (result) => {
-    if (signal?.aborted || !treeBox?.isConnected) return;
-    treeBox.innerHTML = designDocErrorHtml(tr('设计文档列表暂不可读'), result,
-      '<button type="button" class="btn btn-secondary sm" data-dd-list-retry>' + esc(tr('重试')) + '</button>');
-    treeBox.querySelector('[data-dd-list-retry]')?.addEventListener('click', () => designDocScreen(el, ctx));
-  };
-  const load = () => ctx.api.request(designCatalogueQuery(filters), { signal }).then((response) => {
-    if (signal?.aborted || !treeBox?.isConnected) return;
-    // Catalogues can change between visits. Keep the criteria if the saved
-    // cursor expired or no longer has any results on its side of the boundary.
-    if (filters.cursor && (response?.status === 400 ||
-        (response?.ok && !(response.data?.items || response.data?.docs)?.length))) {
-      filters.cursor = '';
-      return load();
-    }
-    if (!response?.ok) { showListError(response); return; }
-    saveDesignFilters(filters);
-    rememberDesignPage(filters, response.data || {});
-    treeBox.innerHTML = designCatalogueHtml(response.data || {}, filters);
-    bindDesignFilters(treeBox, ctx, filters);
-    bindCatalogueTree(treeBox, filters);
-  });
-  load().catch(() => showListError(null));
-}
+/* 设计文档工作台已拆至 design-doc-reader.js（单篇读面与屏幕）与 design-catalogue.js（目录）；
+ * 此处保留再导出——既有调用方与测试仍从本模块取用。 */
+export { designDocActionsHtml } from './design-doc-reader.js';
+export { designCatalogueHtml } from './design-catalogue.js';
 
 /* ---------- 需求提案（#/proposals 与 #/prop/:name） ---------- */
 

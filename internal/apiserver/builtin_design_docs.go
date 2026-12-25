@@ -161,6 +161,18 @@ func (b bundledDesignDocs) HasBuiltin(path string) bool {
 	return ok && store.HasBuiltin(path)
 }
 
+// Lifecycle 生命周期口面转发：内置文档随版本发布，不提供停用/恢复/删除（要下线=改发布内容）。
+func (b bundledDesignDocs) Lifecycle(ctx context.Context, action string, req docrepo.LifecycleRequest) (*docrepo.Result, error) {
+	if strings.TrimSpace(req.Repo) == builtinDesignRepo {
+		return nil, docrepo.ErrForbidden
+	}
+	writer, ok := b.DesignDocs.(designLifecycle)
+	if !ok {
+		return nil, docrepo.ErrNoRepo
+	}
+	return writer.Lifecycle(ctx, action, req)
+}
+
 func BuiltinFiles() (map[string][]byte, error) {
 	files := map[string][]byte{}
 	b := bundledDesignDocs{}

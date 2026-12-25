@@ -360,6 +360,16 @@
 .cc-app .design-doc-toolbar [data-dd-export-status]:not(:empty) { display: block; margin-top: var(--sp-1); }
 .cc-app .design-doc-ref { margin-block: var(--sp-2) var(--sp-3); overflow-wrap: anywhere; }
 .cc-app .design-doc-ref code { min-width: 0; }
+/* 停用提示条：直链仍可读，但要让「为何搜索里找不到」一眼可见（与参考资料/只读 chip 同族语气）。 */
+.cc-app .design-doc-disabled {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3);
+  margin-block-end: var(--sp-3); padding: var(--sp-2) var(--sp-3);
+  color: var(--text); background: var(--warn-dim);
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--rad);
+  font-size: var(--fs-small);
+}
+.cc-app .design-doc-disabled strong { color: var(--warn); }
+.cc-app .design-doc-disabled span { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 .cc-app .dd-neighbors:not(:empty) {
   display: inline-flex; align-items: center; gap: var(--sp-2);
   color: var(--text-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums;

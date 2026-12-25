@@ -43,11 +43,12 @@ test('#163 extractDocBlock：取最后一个非空代码块；无块=空串诚�
 })
 
 test('#163→2026-12-04 接线：按钮进三栏详情页，对话管线/文档写面迁到 designdoc-edit', () => {
-  const misc = readFileSync(SRC + 'misc.js', 'utf8')
+  // 设计文档工作台（动作条/读面装配）已从 misc.js 拆到 design-doc-reader.js。
+  const misc = readFileSync(SRC + 'design-doc-reader.js', 'utf8')
   const dc = readFileSync(SRC + 'doc-chat.js', 'utf8')
   const edit = readFileSync(SRC + 'designdoc-edit.js', 'utf8')
   const main = readFileSync(SRC.replace('screens/', '') + 'main.js', 'utf8')
-  assert.match(misc, /actions\.innerHTML = designDocActionsHtml\(\{ repo, path, readOnly: res\.data\?\.readOnly \}\)/, '正文读取成功后按只读状态挂修改按钮')
+  assert.match(misc, /actions\.innerHTML = designDocActionsHtml\(\{ repo, path, readOnly: data\.readOnly, disabled: data\.disabled === true \}\)/, '正文读取成功后按只读与停用状态挂修改按钮')
   assert.match(misc, /bindDesignDocChat\(el, ctx, \{ repo, path \}\)/, '按钮有绑定')
   assert.match(misc, /designdoc\/' \+ encodeURIComponent\(sel\.repo\)[\s\S]{0,120}\+ '\/edit'/, '按钮导航到修改详情页（不再弹窗）')
   assert.ok(!/openDocChat\(\{/.test(misc), '工作台不再原地开对话面板')

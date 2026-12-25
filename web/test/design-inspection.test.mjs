@@ -66,9 +66,9 @@ test('#280 ④：接线源码锚——路由/屏/loader/工作台入口/读面',
   const main = read('src/main.js');
   assert.match(main, /designInspection: \(\) => (?:loadWorkspaceScreen\()?import\('\.\/screens\/design-inspection\.js'\)/, 'loader 在册');
   assert.match(main, /\.route\('designdoc-inspection\/:repo\/:path', lazyScreen\('designInspection'\)\)/, '路由在册');
-  const misc = read('src/screens/misc.js');
-  assert.match(misc, /designdoc-inspection\//, '设计文档工作台入口 chip 在场');
-  assert.match(misc, /功能巡检/, '入口形态');
+  const reader = read('src/screens/design-doc-reader.js'); // 设计文档工作台已从 misc.js 拆出
+  assert.match(reader, /designdoc-inspection\//, '设计文档工作台入口 chip 在场');
+  assert.match(reader, /功能巡检/, '入口形态');
   const scr = read('src/screens/design-inspection.js');
   assert.match(scr, /v1\/design-docs\/draft/, '草稿写通路词位在册（与 designdoc-edit 同一 request 直连口径）');
   assert.match(scr, /v1\/design-docs\/inspection\//, '巡检读面词位在册');

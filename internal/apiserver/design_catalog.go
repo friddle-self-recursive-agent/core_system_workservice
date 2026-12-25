@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -17,21 +18,23 @@ import (
 
 type designCatalogRow struct {
 	docrepo.File
-	Title                           string         `json:"title"`
-	DocType                         string         `json:"docType,omitempty"`
-	Summary                         string         `json:"summary,omitempty"`
-	Scope                           string         `json:"scope,omitempty"`
-	System                          string         `json:"system,omitempty"`
-	Tags                            []string       `json:"tags,omitempty"`
-	TagRelevance                    map[string]int `json:"tagRelevance,omitempty"`
-	ReadOnly                        bool           `json:"readOnly,omitempty"`
-	Scopes                          []string       `json:"scopes,omitempty"`
-	Group                           string         `json:"system_group,omitempty"`
-	ReferenceOnly                   bool           `json:"referenceOnly,omitempty"`
-	Parent                          *designLink    `json:"parent,omitempty"`
-	ChildCount                      int            `json:"childCount,omitempty"`
-	Depth                           int            `json:"depth,omitempty"`
-	Children                        []designLink   `json:"-"`
+	Title         string         `json:"title"`
+	DocType       string         `json:"docType,omitempty"`
+	Summary       string         `json:"summary,omitempty"`
+	Scope         string         `json:"scope,omitempty"`
+	System        string         `json:"system,omitempty"`
+	Tags          []string       `json:"tags,omitempty"`
+	TagRelevance  map[string]int `json:"tagRelevance,omitempty"`
+	ReadOnly      bool           `json:"readOnly,omitempty"`
+	Scopes        []string       `json:"scopes,omitempty"`
+	Group         string         `json:"system_group,omitempty"`
+	ReferenceOnly bool           `json:"referenceOnly,omitempty"`
+	// Disabled 停用态（侧车 disabled: true）：缺省不进目录与搜索，只在 disabled=1 / includeDisabled=1 时出现。
+	Disabled                        bool         `json:"disabled,omitempty"`
+	Parent                          *designLink  `json:"parent,omitempty"`
+	ChildCount                      int          `json:"childCount,omitempty"`
+	Depth                           int          `json:"depth,omitempty"`
+	Children                        []designLink `json:"-"`
 	parentKey, order, storageSystem string
 }
 
@@ -103,6 +106,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 		}
 	}
 	side, _ := repository.ReadSidecarMetadata(string(content.Sidecar))
+	row.Disabled = side.Disabled
 	var front repository.SidecarMetadata
 	if bytes.HasPrefix(content.Body, []byte("---")) && (bytes.Contains(content.Body, []byte("tagRelevance:")) || bytes.Contains(content.Body, []byte("relevance:"))) {
 		front, _ = repository.ReadSidecarMetadata(string(yamldoc.FirstDocument(content.Body)))
@@ -128,6 +132,17 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 	return row
 }
 
+// 停用文档的读面开关（搜索与目录缺省不出现）：
+//   - disabled=1：只看停用文档（恢复入口——否则停用文档只能靠直链找回）；
+//   - includeDisabled=1：停用与在用都看（管理视角）。
+func designIncludeDisabled(q url.Values) bool {
+	return q.Get("includeDisabled") == "1" || q.Get("disabled") == "1"
+}
+
+func designOnlyDisabled(q url.Values) bool {
+	return q.Get("disabled") == "1" && q.Get("includeDisabled") != "1"
+}
+
 func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, sch *scheme.Scheme, facets systemFacets) {
 	q := r.URL.Query()
 	page, err := pagination.Parse(q, "design-catalogue")
@@ -145,8 +160,12 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		scopes[n] = 0
 	}
 	visible := make([]designCatalogRow, 0, len(files))
+	includeDisabled, onlyDisabled := designIncludeDisabled(q), designOnlyDisabled(q)
 	for _, file := range files {
 		row := designCatalogueRow(file, contents[file])
+		if (!includeDisabled && row.Disabled) || (onlyDisabled && !row.Disabled) {
+			continue
+		}
 		if sch != nil {
 			if typ, ok := sch.LookupDocType(row.DocType); ok && (typ.IsRuntimeDoc() || typ.Category == "audit") {
 				continue

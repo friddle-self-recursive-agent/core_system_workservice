@@ -19,6 +19,8 @@ type SidecarMetadata struct {
 	Tags         []SidecarTag   `json:"tags,omitempty"`
 	Importance   *int           `json:"importance,omitempty"`
 	TagRelevance map[string]int `json:"tagRelevance,omitempty"`
+	// Disabled 文档停用标记（顶层 `disabled: true`）：停用文档不进搜索与目录，直链仍可读。
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 func metadataScore(v any) *int {
@@ -50,7 +52,14 @@ func ReadSidecarMetadata(content string) (SidecarMetadata, bool) {
 		return m, false
 	}
 	nested, _ := root[schemelib.EnvelopeFieldMetadata].(map[string]any)
+	// 停用键顶层优先：顶层缺席才看 metadata 嵌套，SetSidecarDisabled 追加的顶层行恒为权威。
+	disabled, disabledSeen := false, false
 	for _, fields := range []map[string]any{root, nested} {
+		if !disabledSeen {
+			if flag, ok := fields["disabled"]; ok {
+				disabled, disabledSeen = sidecarTruthy(flag), true
+			}
+		}
 		if n := metadataScore(fields["importance"]); n != nil {
 			m.Importance = n
 		}
@@ -85,7 +94,22 @@ func ReadSidecarMetadata(content string) (SidecarMetadata, bool) {
 			}
 		}
 	}
-	return m, len(m.Tags) > 0 || m.Importance != nil || len(m.TagRelevance) > 0
+	m.Disabled = disabled
+	return m, disabled || len(m.Tags) > 0 || m.Importance != nil || len(m.TagRelevance) > 0
+}
+
+// sidecarTruthy 侧车布尔键取值：YAML 布尔与 "true"/"yes"/"on" 字符串同义（手写侧车两种形态都认）。
+func sidecarTruthy(v any) bool {
+	switch value := v.(type) {
+	case bool:
+		return value
+	case string:
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "true", "yes", "on":
+			return true
+		}
+	}
+	return false
 }
 
 func (m *SidecarMetadata) appendTag(raw any, kind string) {

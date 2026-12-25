@@ -400,6 +400,12 @@ export function createApi(base = '', paths = {}) {
       '?format=pdf&sha=' + enc(sha || ''), { pdf: true, signal, timeout: 50000 }),
     designDocs: () => request('v1/design-docs'),
     designDoc: (repo, path, signal) => request('v1/design-docs/' + enc(repo) + '/' + enc(path), { signal }),
+    /* 设计文档生命周期（停用/恢复/物理删除）：baseSha=打开时读到的 HEAD sha（乐观锁）。
+     * 删除须二次确认后才带 confirm=true——未确认服务端回 409 needsConfirm，零副作用。 */
+    designDocLifecycle: (action, repo, path, body, signal) => request('v1/design-docs/lifecycle',
+      { method: 'POST', body: { ...body, action, repo, path }, signal }),
+    designDocDelete: (repo, path, body, signal) => request('v1/design-docs/' + enc(repo) + '/' + enc(path) + '?confirm=true',
+      { method: 'DELETE', body, signal }),
     /* scheme 设计分面（issue #277——覆盖盘点缺哪补哪 + 单 kind 设计态/运行时态分面）。 */
     schemeDesignFacets: () => request('v1/scheme/design-facets'),
     schemeDesignFacet: (kind, name, scope) => {

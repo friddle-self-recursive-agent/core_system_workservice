@@ -136,6 +136,23 @@ type designApplyRequest struct {
 	TriggerIssue string `json:"triggerIssue,omitempty"`
 }
 
+// designLifecycleRequest POST /v1/design-docs/lifecycle（与 DELETE /v1/design-docs/{repo}/{path}）请求体。
+type designLifecycleRequest struct {
+	Action       string          `json:"action"` // disable | enable | delete（DELETE 路由恒为 delete）
+	Repo         string          `json:"repo"`
+	Path         string          `json:"path"`
+	BaseSha      string          `json:"baseSha"` // 必填：打开时读到的 HEAD 正文 blob sha（乐观锁）
+	Confirm      bool            `json:"confirm"` // delete 必填 true：物理删除不可恢复，须二次确认
+	FieldManager string          `json:"fieldManager"`
+	ReasonRef    string          `json:"reasonRef"`
+	DryRun       bool            `json:"dryRun"`
+	Subject      *subjectRequest `json:"subject"`
+	// #335 触发源三元组（可选，形态校验同 apply）。
+	TriggerRun   string `json:"triggerRun,omitempty"`
+	TriggerEvent string `json:"triggerEvent,omitempty"`
+	TriggerIssue string `json:"triggerIssue,omitempty"`
+}
+
 // sessionMetaWriteback 第三段·整理复盘·元数据回写（session.md §5 默认自动——规则版）：
 // 侧车 importance +5 封顶 100 + 会话 tag 并入（tag_type: session）+ 账行落
 // session_writeback。LLM 判断回写=declared-deferred（Mode=rule-default 诚实标注）；
@@ -190,28 +207,40 @@ func sessionMetaWriteback(ctx context.Context, dd DesignDocs, store repository.S
 	return wb
 }
 
-// sidecarSeedOf #176 缺省侧车内容（路径段派生 tags：目录段=domain 形态、文件名（去扩展
-// 名）=domain 形态；importance 缺省 50）。形态与 ParseSidecarMeta/Bump/Merge 同源可增量演化。
+// sidecarSeedOf #176 缺省侧车内容（种子在 docrepo.SidecarSeed——与停用置位共用同一份；
+// 路径段派生 tags：目录段=domain 形态、文件名（去扩展名）=domain 形态；importance 缺省 50）。
 func sidecarSeedOf(path string) string {
-	segs := strings.Split(strings.TrimSuffix(path, ".metadatainfo"), "/")
-	seen := map[string]bool{}
-	lines := []string{"# 元数据侧车（R-DOC-6）：正文以同名 .md 为准；导出/GitHub 镜像保留", "tags:"}
-	for _, seg := range segs {
-		seg = strings.TrimSuffix(strings.TrimSpace(seg), ".md")
-		if seg == "" || seen[seg] {
-			continue
-		}
-		seen[seg] = true
-		lines = append(lines, "  - domain:"+seg)
-	}
-	lines = append(lines, "importance: 50")
-	return strings.Join(lines, "\n") + "\n"
+	return docrepo.SidecarSeed(path)
 }
 
 // sidecarApplier 侧车写口面（docrepo.Set 实现；旧/假面缺席=provenance 只落 apply_log，
 // 诚实降级）。不并入 DesignDocs 冻结接口，避免波及既有实现与测试替身。
 type sidecarApplier interface {
 	ApplySidecar(ctx context.Context, req docrepo.ApplyRequest) (*docrepo.Result, error)
+}
+
+// designLifecycle 生命周期口面（docrepo.Set 实现；旧/假面缺席=生命周期路由 405 诚实降级）。
+// 与 sidecarApplier 同理不并入 DesignDocs 冻结接口。
+type designLifecycle interface {
+	Lifecycle(ctx context.Context, action string, req docrepo.LifecycleRequest) (*docrepo.Result, error)
+}
+
+// designDisabled 停用态口面（docrepo.Set 实现；缺席=一律视为未停用）。
+type designDisabled interface {
+	Disabled(repo, path string) (bool, error)
+}
+
+// withoutDisabledDocs 搜索面剔除停用文档（侧车 disabled: true）。只作用于「按词找文档」的读面
+// （目录 / 清单搜索 / @ 引用搜索）；按路径解析与单篇直读不过本函数——停用文档直链仍可读。
+func withoutDisabledDocs(ctx context.Context, docs DesignDocs, files []docrepo.File) []docrepo.File {
+	contents := readDesignCatalogContents(ctx, docs, files)
+	out := make([]docrepo.File, 0, len(files))
+	for _, f := range files {
+		if !repository.SidecarDisabled(string(contents[f].Sidecar)) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // provenanceWriteback #335 缺口 2：触发源三元组落侧车 metadata.labels（文档元数据面可反查
@@ -365,10 +394,22 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		search, repo := strings.TrimSpace(query.Get("q")), query.Get("repo")
-		if repo != "" || search != "" {
+		if search != "" {
+			// 搜索面不出现停用文档（直链解析走无 q 的全量清单，不受影响）。
+			if !designIncludeDisabled(query) {
+				files = withoutDisabledDocs(r.Context(), designDocs, files)
+			}
 			filtered := make([]docrepo.File, 0, len(files))
 			for _, file := range files {
 				if (repo == "" || file.Repo == repo) && pagination.Matches(search, file.Repo, file.Path) {
+					filtered = append(filtered, file)
+				}
+			}
+			files = filtered
+		} else if repo != "" {
+			filtered := make([]docrepo.File, 0, len(files))
+			for _, file := range files {
+				if file.Repo == repo {
 					filtered = append(filtered, file)
 				}
 			}
@@ -438,6 +479,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		if side, serr := designDocs.ReadSidecar(repo, path+".metadatainfo"); serr == nil {
 			if meta, ok := repository.ReadSidecarMetadata(side.ContentStr); ok {
 				out["meta"] = meta
+			}
+			// 停用态显式投影（直链可读：读面不拦停用文档，由页面提示「已停用」并给恢复入口）。
+			if repository.SidecarDisabled(side.ContentStr) {
+				out["disabled"] = true
 			}
 			// #335 provenance 区（侧车 metadata.labels 反查；缺席=不带 prov 键零编造）
 			if labels := repository.ParseSidecarLabels(side.ContentStr); len(labels) > 0 {
@@ -800,6 +845,101 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		code, out := applyOne(r, req)
+		writeJSON(w, code, out)
+	})
+	// 生命周期面：停用 / 恢复 / 物理删除。闸门与 apply 同源（写面门控、fieldManager、乐观锁 baseSha），
+	// 删除另加 confirm=true 二次确认闸——可写用户确认后直接物理删除并记审计，不设审批环节。
+	lifecycleOne := func(r *http.Request, req designLifecycleRequest) (int, map[string]any) {
+		if designDocs == nil {
+			return http.StatusServiceUnavailable, map[string]any{"error": "设计文档面未装配（cored 缺 --design-repo）"}
+		}
+		action := strings.TrimSpace(req.Action)
+		if !docrepo.LifecycleAction(action) {
+			return http.StatusBadRequest, map[string]any{"error": "action 须为 disable | enable | delete"}
+		}
+		if req.Repo == "" || req.Path == "" {
+			return http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"}
+		}
+		if !designDocs.WriteEnabled() {
+			return http.StatusMethodNotAllowed, map[string]any{"error": "设计文档写面未开启（引擎未装配——--design-repo 需随 --allow-apply）"}
+		}
+		writer, ok := designDocs.(designLifecycle)
+		if !ok {
+			return http.StatusMethodNotAllowed, map[string]any{"error": "设计文档面不支持停用/恢复/删除"}
+		}
+		if req.BaseSha == "" {
+			return http.StatusBadRequest, map[string]any{"error": "缺 baseSha——停用/恢复/删除须携带打开时读到的 HEAD sha"}
+		}
+		resource := docrepo.ObjectKey(req.Repo, req.Path)
+		if action == docrepo.ActionDelete && !req.DryRun && !req.Confirm {
+			// 未确认=409 携 needsConfirm，零副作用；调用方据此弹二次确认后带 confirm=true 重发。
+			return http.StatusConflict, map[string]any{
+				"error": "物理删除不可恢复（正文与元数据侧车一并移除）——请二次确认", "needsConfirm": true, "resource": resource,
+			}
+		}
+		prov := docrepo.Provenance{TriggerRun: req.TriggerRun, TriggerEvent: req.TriggerEvent, TriggerIssue: req.TriggerIssue}
+		if err := prov.Validate(); err != nil {
+			return http.StatusBadRequest, map[string]any{"error": "触发源 provenance 形态非法: " + err.Error()}
+		}
+		res, err := writer.Lifecycle(r.Context(), action, docrepo.LifecycleRequest{
+			Repo: req.Repo, Path: req.Path, BaseSha: req.BaseSha, FieldManager: req.FieldManager, ReasonRef: req.ReasonRef,
+			DryRun: req.DryRun, Subject: subjectFrom(r, req.Subject), Provenance: prov,
+		})
+		if err != nil {
+			return designDocError(err)
+		}
+		// 文档已物理移除：在途草稿不再有落点，随删除一并丢弃（dry-run 不清稿）。
+		if action == docrepo.ActionDelete && !req.DryRun && res.Action == docrepo.ActionDelete && drafts != nil {
+			kind, scope, name := draftDocKey(req.Repo, req.Path)
+			_ = drafts.Delete(kind, scope, name)
+		}
+		out := designApplyResult(res)
+		out["resource"] = resource
+		out["dryRun"] = req.DryRun
+		out["sidecar"] = res.Sidecar
+		return http.StatusOK, out
+	}
+	mux.HandleFunc("POST /v1/design-docs/lifecycle", func(w http.ResponseWriter, r *http.Request) {
+		var req designLifecycleRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+			return
+		}
+		code, out := lifecycleOne(r, req)
+		writeJSON(w, code, out)
+	})
+	// DELETE /v1/design-docs/{repo}/{path}：物理删除的 REST 形态（与 lifecycle action=delete 同一闸）。
+	// 基线与确认可走查询串（部分代理会丢弃 DELETE 请求体）；请求体在位时以请求体为准、查询串补缺。
+	mux.HandleFunc("DELETE /v1/design-docs/{repo}/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		req := designLifecycleRequest{Action: docrepo.ActionDelete, Repo: r.PathValue("repo"), Path: r.PathValue("path"),
+			BaseSha: q.Get("baseSha"), Confirm: q.Get("confirm") == "true", FieldManager: q.Get("fieldManager"),
+			ReasonRef: q.Get("reasonRef"), DryRun: q.Get("dryRun") == "true"}
+		if r.ContentLength > 0 {
+			var body designLifecycleRequest
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("请求体不可解析: %v", err)})
+				return
+			}
+			if body.BaseSha == "" {
+				body.BaseSha = req.BaseSha
+			}
+			if !body.Confirm {
+				body.Confirm = req.Confirm
+			}
+			if body.FieldManager == "" {
+				body.FieldManager = req.FieldManager
+			}
+			if body.ReasonRef == "" {
+				body.ReasonRef = req.ReasonRef
+			}
+			if !body.DryRun {
+				body.DryRun = req.DryRun
+			}
+			body.Action, body.Repo, body.Path = docrepo.ActionDelete, req.Repo, req.Path
+			req = body
+		}
+		code, out := lifecycleOne(r, req)
 		writeJSON(w, code, out)
 	})
 }

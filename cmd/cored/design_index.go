@@ -45,6 +45,11 @@ func (a designIndexSource) Read(repo, path string) ([]byte, error) {
 	return d.Content, nil
 }
 
+// Disabled 停用态（侧车 disabled: true）——停用文档不进 RAG 索引，恢复后经事件跟随路重新并入。
+func (a designIndexSource) Disabled(repo, path string) (bool, error) {
+	return a.set.Disabled(repo, path)
+}
+
 func (a designIndexSource) ReadTags(repo, path string) []contextidx.Tag {
 	d, err := a.set.ReadSidecar(repo, path+".metadatainfo")
 	if err != nil {

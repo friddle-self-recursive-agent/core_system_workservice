@@ -237,7 +237,14 @@ func (ix *Index) BuildDesignDocs(src DesignSource) error {
 	return nil
 }
 
+// disabledDesignSource 停用态读源（可选口面——docrepo 适配器实现；缺席=一律视为未停用）。
+type disabledDesignSource interface {
+	Disabled(repo, path string) (bool, error)
+}
+
 // refreshDesignDoc uses both the document and its metadata sidecar when available.
+// Disabled documents leave the index so keyword search never surfaces them; the
+// same event path re-adds them when they are enabled again.
 func (ix *Index) refreshDesignDoc(src DesignSource, repo, path string) {
 	if src == nil || !strings.HasSuffix(path, ".md") {
 		return
@@ -248,6 +255,15 @@ func (ix *Index) refreshDesignDoc(src DesignSource, repo, path string) {
 			ix.RemoveDesignDoc(repo, path)
 		}
 		return
+	}
+	if state, ok := src.(disabledDesignSource); ok {
+		if off, err := state.Disabled(repo, path); err == nil && off {
+			if !ix.RemoveDesignDoc(repo, path) {
+				// 未入索引的文档停用同样推进版本：引用目录缓存以索引版本为键，须立即失效。
+				ix.version.Add(1)
+			}
+			return
+		}
 	}
 	ix.UpsertDesignDoc(repo, path, content)
 }
