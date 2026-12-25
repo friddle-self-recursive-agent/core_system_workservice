@@ -271,6 +271,7 @@ type RunRecord struct {
 	// timer 时间窗/SystemChannel 对象），无确定语义源 LLM 摘要兜底（异步回填）；空=读侧回退
 	// workflow@target。TitleSource=manual 的人工重命名永不被自动回填覆盖。新载荷键=代际判别器。
 	Title       string      `json:"title,omitempty"`
+	Description string      `json:"description,omitempty"`
 	TitleSource string      `json:"titleSource,omitempty"` // manual=人工重命名（issue #339 追加 UE 规则；空=自动生成）
 	FanoutPlan  string      `json:"fanoutPlan,omitempty"`  // 执行计划文档锚（batch-judge 产物；观测面）
 	ParentRun   int64       `json:"parentRun,omitempty"`   // 子 run 的父 run 序号（0=非子 run；2026-11-28 #6）
@@ -1399,35 +1400,42 @@ var (
 // （rt_run_records / rt_service_spawns / rt_dispatch_records）。
 // 2026-12-02 用户令「B：真删」——把只剩历史残留的 workflow 名从控制台彻底清掉。
 // 边界：只清运行时投影，event_log/apply_log 审计账本不在本域（删这里 ≠ 抹事件账）。
-func (r *RunLog) PurgeWorkflowHistory(workflow string) runtimestore.HistoryPurge {
+func (r *RunLog) PurgeWorkflowHistory(workflow string, through int64) (runtimestore.HistoryPurge, error) {
 	var out runtimestore.HistoryPurge
 	if r == nil || workflow == "" {
-		return out
+		return out, fmt.Errorf("工作流名称不能为空")
 	}
 	r.mu.Lock()
-	keep := r.ring[:0]
-	n := 0
+	defer r.mu.Unlock()
+	// 先核对环，再由存储在同一事务核对环外记录。持久化失败时保留内存投影。
 	for _, run := range r.ring {
-		if run.Workflow == workflow {
-			n++
+		if run.Workflow != workflow {
 			continue
 		}
-		keep = append(keep, run)
-	}
-	r.ring = keep
-	store := r.opts.Store
-	r.mu.Unlock()
-	out.Runs = n
-	if store != nil {
-		if p, err := store.DeleteWorkflowHistory(workflow); err == nil {
-			out.Spawns = p.Spawns
-			out.Dispatches = p.Dispatches
-			if p.Runs > out.Runs {
-				out.Runs = p.Runs
-			}
+		if !IsTerminalRunStatus(run.Status) {
+			return out, runtimestore.ErrHistoryInFlight
+		}
+		if through > 0 && run.Run > through {
+			return out, runtimestore.ErrHistoryChanged
 		}
 	}
-	return out
+	if r.opts.Store != nil {
+		var err error
+		out, err = r.opts.Store.DeleteWorkflowHistory(workflow)
+		if err != nil {
+			return runtimestore.HistoryPurge{}, err
+		}
+	}
+	keep := r.ring[:0]
+	for _, run := range r.ring {
+		if run.Workflow != workflow {
+			keep = append(keep, run)
+		}
+	}
+	out.Runs = max(out.Runs, len(r.ring)-len(keep))
+	clear(r.ring[len(keep):])
+	r.ring = keep
+	return out, nil
 }
 
 // DeleteRun 真删单条 run 的运行时投影：进程内环 + 持久投影行（rt_run_records 该 run、

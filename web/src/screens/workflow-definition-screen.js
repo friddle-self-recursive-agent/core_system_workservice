@@ -1,3 +1,4 @@
+import { displayButton, editDisplay, displayDescription } from './workflow-display.js';
 import { esc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, objRoute, objectBrowseRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
@@ -181,9 +182,10 @@ export function detailScreen(el, ctx, name) {
     const tasksHtml = wfTasksHtml(runs, taskIdx, sessionRows);
     detail.innerHTML =
       '<div class="run-hero">' +
-      '<div class="rh-title">' + esc(usedName) + '</div>' +
+      '<div class="rh-title">' + esc(wf.title || usedName) + '</div>' +
+      (displayDescription(wf) ? '<p class="wf-description">' + esc(displayDescription(wf)) + '</p>' : '') +
       wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
-      '<div class="dh-actions mt-25">' + wfEditChips(wf, usedName) + ' ' +
+      '<div class="dh-actions mt-25">' + (wf.specSource || wf.objects?.length ? displayButton('wf', usedName) : '') + wfEditChips(wf, usedName) + ' ' +
       designEditBtn + ' ' + toggleBtn + ' ' + delBtn + ' ' +
       /* 手动触发（用户裁决功能）：timer 型免确认直触 / 事件型开选事件填参面板 */
       wfManualRunBtnHtml(wf) + '</div></div>' +
@@ -209,6 +211,8 @@ export function detailScreen(el, ctx, name) {
         '</div></div></div>') +
       /* #313 真分页「加载更早」：before 反向页追加（瘦投影词形一致），到最早=按钮不画。 */
       '<div data-wf-runs-more></div>';
+    detail.querySelector('[data-wf-display]')?.addEventListener('click', () =>
+      editDisplay(ctx, wf, 'wf', () => detailScreen(el, ctx, name)));
     bindWfNodeGraph(el, runs, taskIdx, usedName, sessionRows);
     bindManualRun(el, ctx, wf, usedName);
     /* proposal judge-run-visibility：仅判定运行收起/展开条（strip 独立于运行卡——卡片

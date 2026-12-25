@@ -29,6 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -51,6 +52,7 @@ const workflowsWarmBudget = 900 * time.Millisecond
 
 // workflowsCache GET /v1/workflows 快照缓存（单写多读——后台单只 goroutine 写，handler 读）。
 type workflowsCache struct {
+	display    runtimestore.DisplayStore
 	mu         sync.RWMutex
 	snapshot   map[string]any
 	at         time.Time
@@ -60,11 +62,14 @@ type workflowsCache struct {
 
 // newWorkflowsCache 构建缓存并启动后台刷新（先刷后歇——注册即预热门；face 缺席=快照恒空
 // 缺面形态，零 goroutine 空运行风险照旧收口在 collect 内 nil 判）。
-func newWorkflowsCache(sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace) *workflowsCache {
+func newWorkflowsCache(sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace, stores ...runtimestore.DisplayStore) *workflowsCache {
 	c := &workflowsCache{}
+	if len(stores) > 0 {
+		c.display = stores[0]
+	}
 	go func() {
 		for {
-			snap := buildWorkflowsPayload(context.Background(), sch, objects, runs, triggers, eventLog, applyLog)
+			snap := buildWorkflowsPayload(context.Background(), sch, objects, runs, triggers, eventLog, applyLog, c.display)
 			c.refreshing.Store(false)
 			c.mu.Lock()
 			c.snapshot, c.at = snap, time.Now()
@@ -110,7 +115,7 @@ func (c *workflowsCache) serveWorkflowsFace(w http.ResponseWriter, sch *scheme.S
 		type result struct{ payload map[string]any }
 		ch := make(chan result, 1)
 		go func() {
-			ch <- result{buildWorkflowsPayload(context.Background(), sch, objects, runs, triggers, eventLog, applyLog)}
+			ch <- result{buildWorkflowsPayload(context.Background(), sch, objects, runs, triggers, eventLog, applyLog, c.display)}
 		}()
 		select {
 		case r := <-ch:
@@ -161,7 +166,11 @@ func clonePayloadTop(snap map[string]any) map[string]any {
 
 // buildWorkflowsPayload GET /v1/workflows 载荷构造器（原 handler 内联体原样上提——快照
 // 后台刷新与冷启动内联尝试同一构造器零双源）。
-func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace) map[string]any {
+func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects ObjectSource, runs RunFace, triggers TriggerFace, eventLog EventLogFace, applyLog ApplyLogFace, stores ...runtimestore.DisplayStore) map[string]any {
+	var displays map[string]runtimestore.WorkflowDisplay
+	if len(stores) > 0 && stores[0] != nil {
+		displays, _ = stores[0].WorkflowDisplays()
+	}
 	rows, scanned, capped := collectWorkflowRowsWithScheme(ctx, sch, objects, runs, triggers, eventLog, applyLog)
 	var directory sessionpolicy.WorkflowDirectory
 	if len(rows) > 0 && sch != nil && sch.ReadAdmitted("RuleScheme") {
@@ -172,6 +181,7 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 		specMap, rawYaml, primaryScope, primaryRV := primaryWfSpecAndRaw(row.Name, row.Objects)
 		objectsJSON := workflowObjectsJSON(row.Objects)
 		for i, o := range row.Objects {
+			applyWorkflowDisplay(objectsJSON[i], displays, o.Scope, row.Name)
 			if e, ok := directory.Entries["Workflow/"+o.Scope+"/"+row.Name]; ok && e.Revision == o.ResourceVersion && e.DesignKey != "" {
 				objectsJSON[i]["designKey"] = e.KeyForDesign()
 			}
@@ -198,6 +208,9 @@ func buildWorkflowsPayload(ctx context.Context, sch *scheme.Scheme, objects Obje
 			"primaryScope":              primaryScope,
 			"primaryRv":                 primaryRV,
 		})
+		if row.SpecSource != "" || len(row.Objects) > 0 {
+			applyWorkflowDisplay(items[len(items)-1], displays, primaryScope, row.Name)
+		}
 		if entry, ok := directory.Entries["Workflow/"+primaryScope+"/"+row.Name]; ok && entry.Revision == primaryRV {
 			items[len(items)-1]["catalog"] = entry
 		}

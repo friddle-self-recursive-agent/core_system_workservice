@@ -8,7 +8,9 @@ package apiserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,6 +54,12 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 	var spec schemelib.RunRecordSpec
 	if json.Unmarshal([]byte(specJSON), &spec) != nil {
 		return
+	}
+	if spec.Description != "" {
+		item["description"] = spec.Description
+	}
+	if spec.TitleSource != "" {
+		item["titleSource"] = spec.TitleSource
 	}
 	if v := spec.ApprovalMode; v != "" {
 		item[schemelib.RunRecordFieldApprovalMode] = v
@@ -195,7 +203,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"dedupKey": rec.DedupKey, "route": rec.Route, "owner": rec.Owner, "target": rec.Target,
 			"involved": rec.Involved, "agent": rec.Agent, "sessionId": rec.SessionID,
 			// #339 run 任务名 + 代际标记（manual=人工重命名——全链路展示主标题源）。
-			"title": rec.Title, "titleSource": rec.TitleSource,
+			"title": rec.Title, "titleSource": rec.TitleSource, "description": rec.Description,
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			"approvalMode": rec.ApprovalMode, "suspendWhy": rec.SuspendWhy,
 			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns, "replayOf": rec.ReplayOf, "controls": d.runControls(rec), "runRequest": rec.RunRequest,
@@ -212,6 +220,13 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"relations":      relations,
 			"nodeParams":     rec.NodeParams,   // #278 修改下一步入参覆盖（run 视图回显）
 			"nodeVerdicts":   rec.NodeVerdicts, // #353 节点终态判定结论（节点卡直接展示判定结论与原因）
+		}
+		if store, ok := d.o.runStore.(runtimestore.DisplayStore); ok {
+			if displays, err := store.WorkflowDisplays(); err == nil {
+				if display, ok := displays[workValue(rec.WorkflowScope, "global")+"/"+rec.Workflow]; ok {
+					runItem["workflowTitle"] = display.Title
+				}
+			}
 		}
 		if review != nil {
 			runItem["approvalReview"] = review
@@ -256,9 +271,10 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var body struct {
-			Title string `json:"title"`
+			Title       string  `json:"title"`
+			Description *string `json:"description"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body); err != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 12<<10)).Decode(&body); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不可解析（JSON {title}）"})
 			return
 		}
@@ -271,8 +287,35 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "title 过长（≤80 字）"})
 			return
 		}
-		if !renamer.RenameTitle(runID, title) {
-			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册（已归档 run 暂不支持重命名）", runID)})
+		if body.Description != nil || d.o.perm != nil {
+			if _, ok := controlWriteGate(d, w, r); !ok {
+				return
+			}
+		}
+		if body.Description != nil {
+			*body.Description = strings.TrimSpace(*body.Description)
+			if len([]rune(*body.Description)) > 500 {
+				writeJSON(w, 400, map[string]any{"error": "介绍最多 500 字"})
+				return
+			}
+		}
+		if editor, ok := renamer.(interface {
+			EditRunDisplay(int64, string, *string) error
+		}); ok {
+			err := editor.EditRunDisplay(runID, title, body.Description)
+			if errors.Is(err, sql.ErrNoRows) {
+				writeJSON(w, 404, map[string]any{"error": "运行记录不存在"})
+				return
+			}
+			if err != nil {
+				writeJSON(w, 500, map[string]any{"error": "无法保存运行名称和介绍"})
+				return
+			}
+		} else if body.Description != nil {
+			writeJSON(w, 405, map[string]any{"error": "暂不支持编辑运行介绍"})
+			return
+		} else if !renamer.RenameTitle(runID, title) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": fmt.Sprintf("run #%d 不在册", runID)})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "run": runID, "title": title, "titleSource": "manual"})
@@ -460,6 +503,7 @@ func runRecordFromStoreRow(r runtimestore.RunRow) workflow.RunRecord {
 		rec.Agent = spec.Agent
 		rec.DeliveryStatus = spec.DeliveryStatus
 		rec.TitleSource = spec.TitleSource
+		rec.Description = spec.Description
 		rec.FanoutPlan = spec.FanoutPlan
 		rec.ReplayOf, _ = strconv.ParseInt(spec.ReplayOf, 10, 64)
 		if n, err := strconv.ParseInt(spec.ParentRun, 10, 64); err == nil {

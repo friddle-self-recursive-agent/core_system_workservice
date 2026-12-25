@@ -1,8 +1,39 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
-import { confirmModal } from './modal.js';
+import { confirmModal, toast } from './modal.js';
 
 const endpoint = 'v1/system/space-cleanup';
+
+// 最近运行仅提交运行快照版本。即使预览也列出了原始会话，这里永远不选它们。
+export async function clearEndedRuns({ api, signal }) {
+  const preview = await api.request(endpoint, { signal });
+  if (signal?.aborted) return false;
+  const plan = preview.data;
+  if (!preview.ok || !plan?.runsVersion || !Number.isInteger(plan.endedRuns)) {
+    throw new Error(preview.error || tr('读取清理预览失败'));
+  }
+  if (!plan.writable) throw new Error(tr('当前实例以只读方式提供清理预览。'));
+  if (!plan.endedRuns) {
+    toast(tr('没有已结束的运行'));
+    return false;
+  }
+  const ok = await confirmModal({
+    title: tr('清理所有已结束的运行？'),
+    body: '<p>' + esc(tr('运行记录 ') + plan.endedRuns + tr(' 条。') + tr('保留在途运行 ') + plan.activeRuns + tr(' 条。')) +
+      '</p><p>' + esc(tr('覆盖所有工作流和分页，包括失败和取消的运行。保留工作流定义、原始会话和审计记录。清理后不可恢复。')) + '</p>',
+    confirmText: tr('确认清理'), danger: true,
+  });
+  if (!ok || signal?.aborted) return false;
+  const response = await api.request(endpoint, { method: 'POST', body: { runsVersion: plan.runsVersion } });
+  if (signal?.aborted) return false;
+  if (!response.ok || !Number.isInteger(response.data?.deletedRuns)) {
+    throw new Error(response.error || tr('清理失败，请预览当前记录后重试。'));
+  }
+  const { deletedRuns, notDeletedRuns } = response.data;
+  toast(tr('已清理运行 ') + deletedRuns + tr(' 条。') +
+    (notDeletedRuns ? tr('有 ') + notDeletedRuns + tr(' 条未清理，可重新预览。') : ''), notDeletedRuns ? 'warn' : 'ok');
+  return true;
+}
 
 export function spaceCleanupHtml() {
   return '<details class="workspace-surface sys-cleanup" data-space-cleanup>' +

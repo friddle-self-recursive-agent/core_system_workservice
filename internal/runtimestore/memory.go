@@ -31,6 +31,7 @@ func runRowMatchesQ(r RunRow, qq string) bool {
 type MemoryStore struct {
 	mu          sync.Mutex
 	removedRuns map[int64]bool
+	displays    map[string]WorkflowDisplay
 	triggers    []TriggerRow
 	runs        []RunRow
 	deliver     []DeliveryRow
@@ -457,9 +458,18 @@ func (m *MemoryStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, r := range m.runs {
+		if r.Workflow == workflow && !IsTerminalRunStatus(r.Status) {
+			return out, ErrHistoryInFlight
+		}
+	}
+	if m.removedRuns == nil {
+		m.removedRuns = make(map[int64]bool)
+	}
 	keepRuns := m.runs[:0]
 	for _, r := range m.runs {
 		if r.Workflow == workflow {
+			m.removedRuns[r.Run] = true
 			out.Runs++
 			continue
 		}

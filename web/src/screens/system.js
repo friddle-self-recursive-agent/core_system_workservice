@@ -19,38 +19,14 @@ import { workspaceHeading } from './workspace-heading.js';
 import { SETTINGS_SECTIONS, settingsSectionOf } from '../core/settings-sections.js';
 import { mountCoreScheme } from './core-scheme-settings.js';
 import { confirmModal, toast } from './modal.js';
-import { explicitSubjectJson, defaultSubjectJson } from '../core/api.js';
+import { currentIsAdmin } from '../core/admin.js';
+export { currentIsAdmin, isAdminRoles, isAdminSubjectJson } from '../core/admin.js';
 import { bindSpaceCleanup, spaceCleanupHtml } from './space-cleanup.js';
 import { mountMemorySettings } from './session-policy.js';
 import { mountQuickSettings } from './quick-settings.js';
 import { CORE_SCHEME_REF, schemeButton, schemePreviewButton, showSettingsScheme } from './settings-scheme-view.js';
 
 export const SYSTEM_ROUTE = 'system';
-
-/* ---------- admin 角色判定（复用既有主体形态——与 api.js 请求头同源零双源） ---------- */
-
-/** isAdminRoles 纯函数：roles 数组含 global/admin（带 role/ 前缀形态同认）。 */
-export function isAdminRoles(roles) {
-  return (Array.isArray(roles) ? roles : []).some((r) => String(r).replace(/^role\//, '') === 'global/admin');
-}
-
-/** isAdminSubjectJson 纯函数：主体 JSON（显式注入/登录记忆/操作员缺省同形态）→ admin 判定。
- *  解析失败=非 admin（fail-closed 不猜）。 */
-export function isAdminSubjectJson(jsonStr) {
-  try {
-    const s = JSON.parse(String(jsonStr || ''));
-    return isAdminRoles(s && s.roles);
-  } catch {
-    return false;
-  }
-}
-
-/** currentIsAdmin 当前主体 admin 判定（渲染期入口可见性用）。 */
-export function currentIsAdmin() {
-  const explicit = typeof explicitSubjectJson === 'function' ? explicitSubjectJson() : '';
-  if (explicit) return isAdminSubjectJson(explicit);
-  return isAdminSubjectJson(typeof defaultSubjectJson === 'function' ? defaultSubjectJson() : '');
-}
 
 /* ---------- 调度并发面板（三值表单+注释行） ---------- */
 

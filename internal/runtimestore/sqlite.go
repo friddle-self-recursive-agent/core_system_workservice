@@ -111,6 +111,11 @@ CREATE TABLE IF NOT EXISTS rt_run_records (
 	involved         TEXT NOT NULL DEFAULT '',
 	started_at       TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS rt_workflow_display (
+    scope VARCHAR(191) NOT NULL, name VARCHAR(191) NOT NULL,
+    title TEXT NOT NULL, description TEXT NOT NULL, revision BIGINT NOT NULL,
+    PRIMARY KEY (scope, name)
+);
 CREATE TABLE IF NOT EXISTS rt_removed_runs (
 	run INTEGER PRIMARY KEY
 );
@@ -524,7 +529,7 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 		definition, brakes = "'', ''", "''"
 		// spec_json is a map of strings. Avoid transferring model prompts and
 		// replay payloads for every historical row. MariaDB uses JSON_UNQUOTE.
-		keys := []string{"workflowScope", "nodeArtifacts"}
+		keys := []string{"workflowScope", "nodeArtifacts", "titleSource", "description"}
 		if q.Slim {
 			keys = append(keys, "delivery", "relations")
 		} else {
@@ -744,6 +749,21 @@ func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 	if s == nil || s.db == nil || workflow == "" {
 		return out, nil
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	var blocked int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM rt_run_records WHERE workflow = ? AND (status IS NULL OR status NOT IN ("+TerminalStatusSQLList()+"))", workflow).Scan(&blocked); err != nil {
+		return out, err
+	}
+	if blocked > 0 {
+		return out, ErrHistoryInFlight
+	}
+	if _, err := tx.Exec("INSERT OR IGNORE INTO rt_removed_runs (run) SELECT run FROM rt_run_records WHERE workflow = ?", workflow); err != nil {
+		return out, err
+	}
 	for _, q := range []struct {
 		sql string
 		dst *int
@@ -753,13 +773,18 @@ func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, erro
 		{"DELETE FROM rt_agentcli_spawns WHERE workflow = ?", &out.Spawns},
 		{"DELETE FROM rt_dispatch_records WHERE workflow = ?", &out.Dispatches},
 	} {
-		res, err := s.db.Exec(q.sql, workflow)
+		res, err := tx.Exec(q.sql, workflow)
 		if err != nil {
-			return out, err
+			return HistoryPurge{}, err
 		}
-		if n, err := res.RowsAffected(); err == nil {
-			*q.dst = int(n)
+		n, err := res.RowsAffected()
+		if err != nil {
+			return HistoryPurge{}, err
 		}
+		*q.dst += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		return HistoryPurge{}, err
 	}
 	return out, nil
 }

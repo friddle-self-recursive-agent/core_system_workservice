@@ -239,7 +239,7 @@
 .cc-app .workspace-document { padding: 10px 14px; overflow-wrap: anywhere; }
 .cc-app .workspace-document > :first-child { margin-top: 0; }
 .cc-app .workspace-document > :last-child { margin-bottom: 0; }
-.cc-app .workspace-document .run-config-document { padding: 0; }
+.cc-app .workspace-document :is(.design-doc-prose, .object-document-content) { padding: 0; }
 .cc-app .workspace-document .md-raw { margin-top: 14px; }
 .cc-app .design-doc-toolbar, .cc-app .design-doc-ref {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;

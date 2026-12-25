@@ -36,6 +36,7 @@ RunRecord:
   subRuns: '!string'
   suspendWhy: '!string'
   titleSource: '!string'
+  description: '?string'
   traceNodes: '!string'
   verification: '!string'
   worker: '!string'

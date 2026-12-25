@@ -138,7 +138,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		if id := q.Get("run"); id != "" && id != strconv.FormatInt(run.Run, 10) {
 			return
 		}
-		if !slices.Contains(q["matchWorkflow"], run.Workflow) && !slices.Contains(q["matchStatus"], run.Status) && !pagination.Matches(q.Get("q"), strconv.FormatInt(run.Run, 10), run.Workflow, run.Title, run.Type, run.Status, run.Phase, run.EventID, run.DedupKey, run.Involved, run.Owner, run.Target, system, scope) {
+		if !slices.Contains(q["matchWorkflow"], run.Workflow) && !slices.Contains(q["matchStatus"], run.Status) && !pagination.Matches(q.Get("q"), strconv.FormatInt(run.Run, 10), run.Workflow, run.Title, run.Description, run.Type, run.Status, run.Phase, run.EventID, run.DedupKey, run.Involved, run.Owner, run.Target, system, scope) {
 			return
 		}
 		key := run.Workflow
@@ -165,7 +165,7 @@ func (d *deps) serveWorkspaceRuns(w http.ResponseWriter, r *http.Request, collap
 		run.StartedAt = started
 		timing, reasons := runTimeMetrics(run, now)
 		item := map[string]any{"run": run.Run, "workflow": run.Workflow, "scope": scope, "system": system, "status": run.Status, "replayOf": run.ReplayOf, "controls": d.runControls(run),
-			"phase": run.Phase, "title": run.Title, "involved": run.Involved, "startedAt": formatRunStartedAt(started), "triggerSeq": run.TriggerSeq, "eventId": run.EventID,
+			"phase": run.Phase, "title": run.Title, "description": run.Description, "titleSource": run.TitleSource, "involved": run.Involved, "startedAt": formatRunStartedAt(started), "triggerSeq": run.TriggerSeq, "eventId": run.EventID,
 			"type": run.Type, "target": run.Target, "owner": run.Owner, "judgeOnly": judge, "totalElapsed": timing["totalElapsed"], "suspendWhy": run.SuspendWhy, "activeExecution": active}
 		if !terminalRunStatus(run.Status) && len(reasons) > 0 {
 			item["attentionReasons"] = reasons

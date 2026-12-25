@@ -39,7 +39,8 @@ test('management loads the design introduction and links declarations to the sha
     assert.equal(rows.length, 3);
     assert.equal(rows[0].querySelector('[data-wfm-summary]').textContent, '总结归档事件。');
     assert.match(rows[1].querySelector('.workspace-row-title').getAttribute('href'), /systems%2Ftest/);
-    assert.equal(rows[2].querySelectorAll('[data-wfm-action]').length, 0);
+    assert.ok(rows[2].querySelector('[data-wfm-action="display"]'));
+    assert.equal(rows[2].querySelector('[data-wfm-action="toggle"],[data-wfm-action="delete"]'), null);
     await render(el, { ...ctx, params: { scope: 'systems/test', name: 'test-monitor' } });
     const [doc, scheme] = el.querySelectorAll('[data-wfm-body] > section');
     assert.ok(doc.hasAttribute('data-wfm-document'));
