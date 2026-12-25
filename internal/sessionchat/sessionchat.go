@@ -271,6 +271,9 @@ type Service struct {
 	// ChatTasks ChatTaskSubmitted 发布面（#451 default-task v2 chat M2 直达——nil=通道
 	// 关断，任务句式回执诚实形态不派单；装配=eventpub.Publisher.PublishAs 桥）。
 	ChatTasks ChatTaskPublisher
+	// ChatTools 会话只读工具执行面（2026-12-25 工具接线——nil=工具环关断，仅 ask 问句；
+	// 装配=cored 侧进程内读面桥。ChatMode.tools 声明 ∩ Supports 才下发 LLM）。
+	ChatTools ChatToolRunner
 	// BugReports BugReport 事件发布面（2026-12-17「chat 可以触发提交 bug」——nil=通道
 	// 关断；装配=eventpub.Publisher.PublishAs 桥，dispatch=workflows/cored-bug-report）。
 	BugReports    BugReportPublisher
@@ -1001,33 +1004,94 @@ func (s *Service) chatWith(ctx context.Context, cfg resolvedCfg, knowledge, user
 }
 
 func (s *Service) completeChat(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk) (string, error) {
+	return s.completeTurn(ctx, cfg, knowledge, user, ask, nil, nil, 0)
+}
+
+// completeTurn 一次对话回合的补全（ask 问句挂起语义不变；tools 非空且 ChatTools 已接线
+// 时走只读工具环——模型查证后再答，查证过程落 tool/call+tool/result 事件留痕）。
+func (s *Service) completeTurn(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int) (string, error) {
+	reply, err := s.completeTurnOnce(ctx, cfg, knowledge, user, ask, tools, sess, turn, "")
+	if err != errUnexecutedCall || ctx.Err() != nil {
+		return reply, err
+	}
+	// 模型请求了不可执行的调用：退文字形态重答一次（旧口径不变——调用标记永不当指令）。
+	return s.completeTurnOnce(ctx, cfg, knowledge, user, nil, nil, nil, 0,
+		"\n上一份回复请求了不可用的工具，调用没有执行。请重新用自然语言作答，勿输出调用标记或参数。")
+}
+
+func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int, notice string) (string, error) {
 	sys := brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")
 	if t := strings.TrimSpace(knowledge); t != "" {
 		sys = sys + "\n\n" + t
 	}
+	schemas := s.chatToolSchemas(tools)
+	if len(schemas) > 0 {
+		sys += chatToolInstruction()
+	}
 	// A structured question can suspend an interactive reply. A failed
 	// tool request may retry as text, but must never reroute a user turn.
-	complete := func(instructions string, target *chatAsk) (string, error) {
-		payload := map[string]any{
-			"model":       cfg.Model,
-			"messages":    []map[string]string{{"role": "system", "content": instructions}, {"role": "user", "content": user}},
-			"temperature": 0.3,
-		}
-		if target != nil {
-			payload["tools"] = []json.RawMessage{json.RawMessage(askSchema)}
-		}
-		return s.postCompletion(ctx, cfg, payload, target)
-	}
 	textOnly := sys + "\n\n本轮仅支持文字答复，不能调用工具。请直接根据已有资料回答，缺少依据就说明，不得声称已执行操作。"
 	instructions := textOnly
 	if ask != nil {
 		instructions = sys + "\n只允许用 ask_user_question 向用户澄清必要信息，等待答复。其他情况直接回答，不得声称已执行操作。"
 	}
-	reply, err := complete(instructions, ask)
-	if err != errUnexecutedCall || ctx.Err() != nil {
-		return reply, err
+
+	messages := []map[string]any{{"role": "system", "content": instructions + notice}, {"role": "user", "content": user}}
+	for round := 0; ; round++ {
+		payload := map[string]any{"model": cfg.Model, "messages": messages, "temperature": 0.3}
+		if ask != nil || len(schemas) > 0 {
+			offer := []json.RawMessage{}
+			if ask != nil {
+				offer = append(offer, json.RawMessage(askSchema))
+			}
+			offer = append(offer, schemas...)
+			payload["tools"] = offer
+		}
+		choice, err := s.postChatChoice(ctx, cfg, payload)
+		if err != nil {
+			return "", err
+		}
+		if handled, err := askCallOf(choice, ask); handled {
+			return "", err // ask 就位（nil=appendReply 落问句事件；err=形态违规，回合按失败落账）
+		}
+		if calls := parseChatToolCalls(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && s.ChatTools != nil && round < maxChatToolRounds {
+			// 只读工具环：执行→回执→续轮。调用与回执都进转录（tool/call+tool/result）。
+			if strings.TrimSpace(choice.Message.Content) != "" {
+				messages = append(messages, map[string]any{"role": "assistant", "content": choice.Message.Content})
+			}
+			results := make([]string, 0, len(calls))
+			for _, call := range calls {
+				if !s.ChatTools.Supports(call.Name) {
+					results = append(results, fmt.Sprintf(`{"error":"工具 %s 未接线（当前部署不支持）"}`, call.Name))
+					continue
+				}
+				results = append(results, s.runChatTool(ctx, sess, turn, call, cfg.Model))
+			}
+			assistantMsgs, toolMsgs := toolMessages(calls, results)
+			messages = append(messages, assistantMsgs...)
+			messages = append(messages, toolMsgs...)
+			continue
+		}
+		if choice.FinishReason == "tool_calls" || len(choice.Message.ToolCalls) > 0 || choice.Message.FunctionCall != nil {
+			return "", errUnexecutedCall
+		}
+		return choice.reply()
 	}
-	return complete(textOnly+"\n上一份回复请求了不可用的工具，调用没有执行。请重新用自然语言作答，勿输出调用标记或参数。", nil)
+}
+
+// askCallOf 问句调用检测（唯一 ask 调用→解析入 ask。就位返回 handled=true；err=nil=正常
+// 挂起（appendReply 落问句事件），err≠nil=形态违规（回合按失败落账——旧口径）。
+func askCallOf(choice completionChoice, ask *chatAsk) (bool, error) {
+	if len(choice.Message.ToolCalls) != 1 || choice.Message.FunctionCall != nil ||
+		choice.FinishReason != "" && choice.FinishReason != "tool_calls" && choice.FinishReason != "stop" {
+		return false, nil
+	}
+	var call chatToolCall
+	if json.Unmarshal(choice.Message.ToolCalls[0], &call) != nil || call.Function.Name != "ask_user_question" ||
+		call.Type != "" && call.Type != "function" {
+		return false, nil
+	}
+	return true, ask.parse(call.Function.Arguments)
 }
 
 // postChat OpenAI 兼容 POST /chat/completions（chat 与 genTitle 共用同一份传输/解析）。
@@ -1035,14 +1099,22 @@ func (s *Service) postChat(ctx context.Context, cfg resolvedCfg, payload map[str
 	return s.postCompletion(ctx, cfg, payload, nil)
 }
 
-func (s *Service) postCompletion(ctx context.Context, cfg resolvedCfg, payload map[string]any, ask *chatAsk) (string, error) {
+// postChatChoice 原始补全回执（工具环用——需要看到完整 choice 而不只是文本投影）。
+// postChatHook 测试缝继续生效：文本投影合成无调用 choice，工具环在测试缝下自然退化为纯文本。
+func (s *Service) postChatChoice(ctx context.Context, cfg resolvedCfg, payload map[string]any) (completionChoice, error) {
 	if s.postChatHook != nil {
-		return checkedReply(s.postChatHook(ctx, cfg, payload))
+		text, err := checkedReply(s.postChatHook(ctx, cfg, payload))
+		if err != nil {
+			return completionChoice{}, err
+		}
+		var choice completionChoice
+		choice.Message.Content = text
+		return choice, nil
 	}
 	buf, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.BaseURL+"/chat/completions", bytes.NewReader(buf))
 	if err != nil {
-		return "", err
+		return completionChoice{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
@@ -1058,24 +1130,33 @@ func (s *Service) postCompletion(ctx context.Context, cfg resolvedCfg, payload m
 	}
 	resp, err := cli.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("连不上模型端点——%w", err)
+		return completionChoice{}, fmt.Errorf("连不上模型端点——%w", err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("模型端点回 %d：%s", resp.StatusCode, clip(string(body), 200))
+		return completionChoice{}, fmt.Errorf("模型端点回 %d：%s", resp.StatusCode, clip(string(body), 200))
 	}
 	var out struct {
 		Choices []completionChoice `json:"choices"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || len(out.Choices) == 0 {
-		return "", fmt.Errorf("模型回包不可解析")
+		return completionChoice{}, fmt.Errorf("模型回包不可解析")
 	}
-	choice := out.Choices[0]
-	if ask != nil && len(choice.Message.ToolCalls) == 1 && choice.Message.FunctionCall == nil && (choice.FinishReason == "" || choice.FinishReason == "tool_calls" || choice.FinishReason == "stop") {
-		var call chatToolCall
-		if json.Unmarshal(choice.Message.ToolCalls[0], &call) == nil && call.Function.Name == "ask_user_question" && (call.Type == "" || call.Type == "function") {
-			return "", ask.parse(call.Function.Arguments)
+	return out.Choices[0], nil
+}
+
+func (s *Service) postCompletion(ctx context.Context, cfg resolvedCfg, payload map[string]any, ask *chatAsk) (string, error) {
+	if s.postChatHook != nil {
+		return checkedReply(s.postChatHook(ctx, cfg, payload))
+	}
+	choice, err := s.postChatChoice(ctx, cfg, payload)
+	if err != nil {
+		return "", err
+	}
+	if ask != nil {
+		if handled, perr := askCallOf(choice, ask); handled {
+			return "", perr
 		}
 	}
 	return choice.reply()

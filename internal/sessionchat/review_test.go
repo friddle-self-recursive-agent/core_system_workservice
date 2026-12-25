@@ -53,9 +53,9 @@ func TestReviewBenchmarkUsesRulesAndBlindsDSHLabels(t *testing.T) {
 	calls := 0
 	s.postChatHook = func(_ context.Context, _ resolvedCfg, payload map[string]any) (string, error) {
 		calls++
-		msg := payload["messages"].([]map[string]string)
-		if !strings.Contains(msg[1]["content"], "doc A") || strings.Contains(msg[1]["content"], "expected") ||
-			!strings.Contains(msg[0]["content"], s.sessionRules(context.Background(), "").prompt) {
+		msg := payload["messages"].([]map[string]any)
+		if !strings.Contains(msg[1]["content"].(string), "doc A") || strings.Contains(msg[1]["content"].(string), "expected") ||
+			!strings.Contains(msg[0]["content"].(string), s.sessionRules(context.Background(), "").prompt) {
 			t.Fatal("unblinded baseline or missing scoped rules")
 		}
 		if calls == 1 {

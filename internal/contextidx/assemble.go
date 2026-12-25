@@ -343,6 +343,14 @@ func AssembleRanked(ix *Index, tags, grants []string, k int, favored []string) *
 	return assemble(ix, tags, nil, nil, k, grantKeys(grants), grantKeys(favored))
 }
 
+// AssembleUnrestricted ranks the whole index with no grant set. grants=nil 语义对齐
+// FindQuery.Allowed（nil=不设限）——授权边界由调用方（会话可见性）先行收口，白名单
+// 只该承载比索引更窄的真实边界（2026-12-25 sc-20261224-142217-2830 实证：拿模式自带
+// 资料当 grant 会把领域在册资料整体挡在 pack 外，回答只剩连环反问）。
+func AssembleUnrestricted(ix *Index, tags []string, k int, favored []string) *Pack {
+	return assemble(ix, tags, nil, nil, k, nil, grantKeys(favored))
+}
+
 func assemble(ix *Index, tags, docTypes []string, memories []MemoryItem, k int, allowed, favored map[string]bool) *Pack {
 	if k <= 0 {
 		k = 8

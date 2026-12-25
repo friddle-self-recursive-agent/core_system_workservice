@@ -26,8 +26,8 @@ func TestDocumentRevisionKeepsUserTextAndRoutesEveryTurn(t *testing.T) {
 		return []WorkflowSource{{Ref: "mode", Text: "editing guide"}}, nil
 	}
 	s.postChatHook = func(_ context.Context, _ resolvedCfg, p map[string]any) (string, error) {
-		msg := p["messages"].([]map[string]string)
-		if !strings.Contains(msg[0]["content"], "editing guide") || !strings.Contains(msg[0]["content"], "document.edit") || !strings.Contains(msg[1]["content"], "submit example") {
+		msg := p["messages"].([]map[string]any)
+		if !strings.Contains(msg[0]["content"].(string), "editing guide") || !strings.Contains(msg[0]["content"].(string), "document.edit") || !strings.Contains(msg[1]["content"].(string), "submit example") {
 			t.Fatalf("bad prompt: %v", msg)
 		}
 		return "draft", nil
@@ -100,9 +100,9 @@ func TestDocumentSetOneIntentAndBoundPaths(t *testing.T) {
 	mux := http.NewServeMux()
 	s.Register(mux)
 	s.postChatHook = func(_ context.Context, _ resolvedCfg, p map[string]any) (string, error) {
-		msg := p["messages"].([]map[string]string)
-		if !strings.Contains(msg[0]["content"], "doc-edits") || strings.Contains(msg[0]["content"], revisionInstructions) ||
-			!strings.Contains(msg[1]["content"], "goal.md") || !strings.Contains(msg[1]["content"], "goal base") {
+		msg := p["messages"].([]map[string]any)
+		if !strings.Contains(msg[0]["content"].(string), "doc-edits") || strings.Contains(msg[0]["content"].(string), revisionInstructions) ||
+			!strings.Contains(msg[1]["content"].(string), "goal.md") || !strings.Contains(msg[1]["content"].(string), "goal base") {
 			t.Fatalf("bad prompt: %v", msg)
 		}
 		return "批量建议", nil

@@ -45,11 +45,11 @@ func TestChatMemoryToggleInModelRequest(t *testing.T) {
 	s.sessions()[session.ID].Title = "test"
 	var got string
 	s.postChatHook = func(ctx context.Context, c resolvedCfg, input map[string]any) (string, error) {
-		messages := input["messages"].([]map[string]string)
-		if strings.Contains(messages[0]["content"], "orange-73") {
+		messages := input["messages"].([]map[string]any)
+		if strings.Contains(messages[0]["content"].(string), "orange-73") {
 			t.Error("history sent as system message")
 		}
-		got = messages[1]["content"]
+		got, _ = messages[1]["content"].(string)
 		return "ok", nil
 	}
 	path := "/" + session.ID + "/messages"

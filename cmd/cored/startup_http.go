@@ -211,6 +211,9 @@ func (boot *coredStartup) configureChat() error {
 		chatSvc.DefaultAgentRef = boot.http.setupSvc.DefaultAgentRef
 	}
 	chatSvc.Index = boot.stores.ctxIndex
+	// 只读工具执行面（2026-12-25 接线）：ChatMode.tools 声明 ∩ 进程内读面支持才下发 LLM
+	//（context.find/run.read/event.read/provider.read/secret.status——chat 档零执行不变）。
+	chatSvc.ChatTools = assembleChatTools(boot.stores)
 	chatSvc.JudgeMode = chatModeSystemOne(boot.core.systemOne, boot.stores.secrets)
 	if boot.apply.designDocs != nil && store2 != nil {
 		chatSvc.ReferenceReply = jevReferenceReply(store2, boot.apply.designDocs)

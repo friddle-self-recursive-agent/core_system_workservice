@@ -24,6 +24,7 @@ const askSchema = `{"type":"function","function":{
 
 type chatToolCall struct {
 	Type     string `json:"type"`
+	ID       string `json:"id"`
 	Function struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`

@@ -106,7 +106,15 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 					k = 50
 				}
 			}
-			pack := contextidx.AssembleRanked(ix, append(contextidx.DeriveTags(query), tags...), allowed, k, favored)
+			queryTags := append(contextidx.DeriveTags(query), tags...)
+			// allowed=nil = 不设限（FindQuery.Allowed 同语义）；显式白名单只承载
+			// 比索引更窄的真实边界（空串/模式资料充数=零候选，不猜测放行）。
+			var pack *contextidx.Pack
+			if allowed == nil {
+				pack = contextidx.AssembleUnrestricted(ix, queryTags, k, favored)
+			} else {
+				pack = contextidx.AssembleRanked(ix, queryTags, allowed, k, favored)
+			}
 			u.Cache = pack.CacheWhy
 			if pack.GeneratedAt.Before(cutoff) {
 				u.Cache = "expired"

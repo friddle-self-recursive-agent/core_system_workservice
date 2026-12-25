@@ -366,7 +366,7 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 	var llmErr error
 	var ask chatAsk
 	if reply == "" {
-		reply, llmErr = s.generateReply(ctx, t, cfg, sources, memoryText, &ask)
+		reply, llmErr = s.generateReply(ctx, t, cfg, sources, memoryText, &ask, turn)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -455,9 +455,15 @@ func (s *Service) turnMemory(ctx context.Context, t *messageTurn, selectedSource
 		}
 		history = prefix + history
 	}
+	// CtxCache 的授权边界=会话可见性（creator+DocumentScope），不是模式自带资料——
+	// 2026-12-25 sc-20261224-142217-2830 实证：拿模式 5 份 cored-builtin 资料当 grant，
+	// drama-novel 相关在册资料整体进不了 pack（chars=32/cache miss），模型只能连环反问。
+	// 文档编辑会话维持既有窄边界（资料只围绕目标文档）。
 	var allowed []string
-	for _, item := range selectedSources {
-		allowed = append(allowed, item.Ref)
+	if sess.DocumentScope != "" {
+		for _, item := range selectedSources {
+			allowed = append(allowed, item.Ref)
+		}
 	}
 	return policy.Recall(ctx, s.Objects, s.Index, "", text, history, allowed, s.now())
 }
@@ -504,7 +510,7 @@ func (s *Service) startReply(t *messageTurn, selectedSources []WorkflowSource, m
 	return turn, userSeq, provisional
 }
 
-func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolvedCfg, selectedSources []WorkflowSource, memoryText string, ask *chatAsk) (string, error) {
+func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolvedCfg, selectedSources []WorkflowSource, memoryText string, ask *chatAsk, turn int) (string, error) {
 	sess, text, mode, suggestion := t.sess, t.text, t.mode, t.suggestion
 	knowledge := mode.prompt()
 	if suggestion {
@@ -535,5 +541,25 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	if suggestion || t.revision != nil {
 		ask = nil
 	}
-	return s.completeChat(ctx, cfg, knowledge, text, ask)
+	// 只读工具环：模式声明 ∩ 执行面支持才下发（ask 问句照旧随行；建议/改稿回合不进环）。
+	tools := declaredChatTools(activeMode(mode, t.decision))
+	if suggestion || t.revision != nil {
+		tools = nil
+	}
+	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn)
+}
+
+// activeMode 本回合实际生效的模式（决策缺席=talk 兜底——与 turnSources 同判据）。
+func activeMode(route ModeRoute, decision *ModeDecision) Mode {
+	name := route.Fixed
+	if decision != nil && decision.Mode != "" {
+		name = decision.Mode
+	}
+	if mode, ok := route.Active(name); ok {
+		return mode
+	}
+	if mode, ok := route.Active(ModeTalk); ok {
+		return mode
+	}
+	return Mode{}
 }

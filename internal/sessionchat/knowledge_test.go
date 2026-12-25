@@ -80,11 +80,11 @@ func TestChatWithKeepsKnowledgeInSystemOnly(t *testing.T) {
 	if _, err := s.chatWith(context.Background(), resolvedCfg{Model: "m"}, "KC-BLOCK", "你好"); err != nil {
 		t.Fatalf("chatWith: %v", err)
 	}
-	msgs, _ := captured["messages"].([]map[string]string)
-	if len(msgs) != 2 || msgs[0]["role"] != "system" || !strings.Contains(msgs[0]["content"], "KC-BLOCK") {
+	msgs, _ := captured["messages"].([]map[string]any)
+	if len(msgs) != 2 || msgs[0]["role"] != "system" || !strings.Contains(msgs[0]["content"].(string), "KC-BLOCK") {
 		t.Fatalf("知识未进 system: %+v", msgs)
 	}
-	if strings.Contains(msgs[1]["content"], "KC-BLOCK") {
+	if strings.Contains(msgs[1]["content"].(string), "KC-BLOCK") {
 		t.Fatalf("知识不得混进 user 段: %+v", msgs[1])
 	}
 }
