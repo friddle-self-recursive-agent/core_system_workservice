@@ -513,7 +513,7 @@ export function runRawSessionsHtml(run, trace, tr0) {
         (sizeStr ? chip(sizeStr, 'mute') : '') +
         (rs.capturedAt ? '<span class="small mono faint">' + esc(fmtTime(rs.capturedAt)) + '</span>' : '') +
         '<span  class="kx-display-flex kx-gap-6px kx-margin-left-auto">' +
-        '<button type="button" class="btn btn-chip sm" data-raw-sess-toggle="' + esc(docName) + '" data-raw-sess-scope="' + esc(docScope) + '">' + esc(t('展开原始对话')) + '</button>' +
+        '<button type="button" class="btn btn-ghost sm" data-raw-sess-toggle="' + esc(docName) + '" data-raw-sess-scope="' + esc(docScope) + '">' + esc(t('展开原始对话')) + '</button>' +
         chipGo(t('打开文档'), 'doc/' + encodeURIComponent(docKind) + '/' + encodeURIComponent(docScope) + '/' + encodeURIComponent(docName), 'mute', true) +
         '</span></div>' +
         (rs.sourcePath ? '<div class="small mono faint mt-1">' + esc(t('源文件：') + rs.sourcePath) + '</div>' : '') +

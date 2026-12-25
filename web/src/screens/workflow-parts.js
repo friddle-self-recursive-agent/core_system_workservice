@@ -359,7 +359,7 @@ export function wfTriggerPanelHtml(wf) {
       tr('看这一类触发的完整事件清单'))).join(' ')
     : '';
   const docTags = (s.docTypes || []).slice(0, 6)
-    .map((d) => chipGo(String(d), tagRoute(String(d)), 'mute', true, tr('按 tag 过滤文档'))).join(' ');
+    .map((d) => chipGo(String(d), tagRoute(String(d)), 'topic', true, tr('按 tag 过滤文档'))).join(' ');
   const entries = (s.entryPoints || []).map((e) => {
     const ph = String(e.phase || e.node || '');
     const evs = (Array.isArray(e.events) ? e.events : []).slice(0, 3).map((x) => wfTriggerLabel(x)).join('、');
@@ -514,21 +514,22 @@ export function bindPhaseGraph(el, ctx, run) {
 }
 
 /** 编辑入口：object 源=编辑器；builtin 源=设计文档/scheme（高敏，不伪造表单）。 */
-export function wfEditChips(wf, name) {
-  // R-UX-10 二次收紧（2026-11-28）：修改默认=对话（LLM 改文档→Apply）；手改=配置详情弹窗（studio 表单/YAML）。
-  const chatFix = '<button type="button" class="btn btn-chip sm" data-wf-chatfix="' + esc(String(name)) + '" title="' +
-    esc(tr('发起对话修改（LLM 改文档→Apply——主通路）')) + '">' + esc(tr('对话修改')) + '</button> ';
-  if (wf && String(wf.specSource || '') === 'object') {
-    const scope = String(wf.scope || 'global');
-    return chatFix +
-      '<button type="button" class="btn btn-ghost sm" data-wf-config-btn title="' +
-      esc(tr('管理员手改入口（表单/YAML；常规编辑请点「编辑设计」走设计文档）')) + '">' + esc(tr('配置详情（管理员）')) + '</button> ' +
-      chipGo(tr('对象工作台'), objRoute('Workflow', scope, name), 'mute', true);
+export function wfEditActions(wf, name) {
+  const chat = { label: '对话修改', attrs: 'data-wf-chatfix="' + esc(String(name)) + '"',
+    title: tr('发起对话修改（LLM 改文档→Apply——主通路）') };
+  if (wf?.specSource === 'object') {
+    return [
+      chat,
+      { label: '配置详情（管理员）', attrs: 'data-wf-config-btn', more: true,
+        title: tr('管理员手改入口（表单/YAML；常规编辑请点「编辑设计」走设计文档）') },
+      { label: '对象工作台', route: objRoute('Workflow', wf.primaryScope || wf.scope || 'global', name), more: true },
+    ];
   }
-  return chatFix +
-    chipGo(tr('编辑定义（workflow.md）'), wfDesignRoute(), 'mute', true, tr('设计文档工作台')) + ' ' +
-    chipGo(tr('相位表（scheme）'), 'designdoc/' + encodeURIComponent('core_design') +
-      '/' + encodeURIComponent('core/scheme.yaml'), 'mute', true);
+  return [
+    chat,
+    { label: '编辑定义（workflow.md）', route: wfDesignRoute(), title: tr('设计文档工作台'), more: true },
+    { label: '相位表（scheme）', route: 'designdoc/core_design/' + encodeURIComponent('core/scheme.yaml'), more: true },
+  ];
 }
 
 /* #114 re-export（R-ENG-7；实现单点在 ./workflow-manage.js） */
@@ -617,7 +618,7 @@ export function wfRunStepsArtifactsHtml(run, nodes, links, objects, trace, store
       (durMs ? '<span class="chip tiny mute" title="' + esc(tr('本节点自耗时（history 相邻轨迹差）')) + '">' + esc(fmtDurationWords(durMs)) + '</span>' : '') +
       (docsHtml ? '<span class="d-flex flex-wrap gap-2">' + docsHtml + '</span>' : '') +
       '<span class="d-flex flex-wrap gap-2 ml-auto">' +
-      '<button type="button" class="btn btn-chip sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
+      '<button type="button" class="btn btn-ghost sm" data-rn-node="' + esc(n.key) + '">' + esc(tr('详情')) + '</button></span>' +
       '</div>';
   };
   // #373：到达/当前节点**按处理人分组排序**——组头=处理人（connectops/agent/workflow/gate/service），
@@ -744,12 +745,12 @@ export function paintPhaseTabsHtml(tabsEl, deps) {
   const T = tr || ((x) => x);
   const E = esc || ((x) => x);
   let html = '<div class="mb-1 d-flex gap-2 align-items-center flex-wrap" data-phase-tabbar>' +
-    '<button type="button" class="btn btn-chip sm' + (!phaseFilter ? ' btn-primary' : '') + '" data-phase-tab="">' +
+    '<button type="button" class="btn btn-secondary sm" aria-pressed="' + !phaseFilter + '" data-phase-tab="">' +
     E(T('全部') + '（' + String((runs || []).length) + '）') + '</button>';
   for (const name of tabNames) {
     const n = counts.get(name) || 0;
     const active = phaseFilter === name;
-    html += '<button type="button" class="btn btn-chip sm' + (active ? ' btn-primary' : (n ? '' : ' faint')) + '"' +
+    html += '<button type="button" class="btn btn-secondary sm" aria-pressed="' + active + '"' +
       (n ? '' : ' disabled') + ' data-phase-tab="' + E(name) + '">' + E(name + '（' + String(n) + '）') + '</button>';
   }
   html += '</div>';

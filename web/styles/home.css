@@ -1,25 +1,11 @@
-/* home.css —— 首页=对话（2026-11-27 用户裁决「做成 DeepSeek 的 chat 模式」）：
- * DeepSeek 新对话版型 × style.md token：居中 hero + 大圆角玻璃 composer + 真实示例 pill +
- * 圆形品牌蓝发送 + 最近会话。暗色已冻结；裸色值只许落在品牌蓝/白碱度上（沿用 token）。 */
-
+/* 首页沿用控制台画布，输入区及入口使用同一套面板令牌。 */
 .cc-app .home {
-  /* 负边距吃掉 .view 的 24/64 padding——整屏铺满，背景渐变/网格直贴视口 */
+  /* 负边距吃掉 .view 的 24/64 padding，让画布覆盖整个视口 */
   margin: -24px -24px -64px;
   min-height: calc(100vh - 48px - 1px);
   position: relative;
   display: flex; flex-direction: column;
-  background:
-    radial-gradient(900px 420px at 50% -8%, rgba(77, 107, 254, .10), transparent 62%),
-    radial-gradient(700px 380px at 10% 105%, rgba(77, 107, 254, .06), transparent 60%),
-    radial-gradient(620px 320px at 88% 8%, rgba(120, 160, 255, .07), transparent 65%),
-    var(--bg);
-}
-.cc-app .home::before {
-  content: ""; position: absolute; inset: 0; pointer-events: none;
-  background-image: radial-gradient(rgba(30, 50, 90, .055) 1px, transparent 1px);
-  background-size: 20px 20px;
-  mask-image: radial-gradient(ellipse at 50% 35%, var(--palette-black) 0%, transparent 72%);
-  -webkit-mask-image: radial-gradient(ellipse at 50% 35%, var(--palette-black) 0%, transparent 72%);
+  background: var(--bg);
 }
 .cc-app .home-hero {
   position: relative; z-index: 1;
@@ -28,7 +14,7 @@
   padding: 56px 24px 40px;
 }
 .cc-app .home-title {
-  font-size: 30px; font-weight: 600; letter-spacing: -.4px;
+  font-size: var(--fs-title); font-weight: 600;
   text-align: center; color: var(--text);
 }
 .cc-app .home-sub {
@@ -39,21 +25,21 @@
 /* ---------- 大 composer（DeepSeek 新对话卡） ---------- */
 .cc-app .home-box {
   width: 100%; margin: 16px auto 0;
-  background: rgba(255, 255, 255, .88);
-  border: 1px solid var(--border-2); border-radius: 26px;
-  box-shadow: 0 18px 50px rgba(30, 50, 90, .10), 0 2px 8px rgba(0, 0, 0, .04);
+  background: var(--panel);
+  border: 1px solid var(--border-2); border-radius: var(--ds-rad-card);
+  box-shadow: var(--shadow);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   padding: 18px 20px 14px;
   transition: border-color .15s, box-shadow .15s;
 }
 .cc-app .home-box:focus-within {
   border-color: var(--ds-accent-border);
-  box-shadow: 0 20px 60px rgba(30, 50, 90, .14), 0 0 0 4px var(--ds-accent-ring-soft);
+  box-shadow: var(--shadow), 0 0 0 4px var(--ds-accent-ring-soft);
 }
 .cc-app .home-text {
   display: block; width: 100%; min-height: 84px; max-height: 204px;
   border: 0; background: transparent; resize: none; outline: none;
-  color: var(--text); font: inherit; font-size: 17px; line-height: 1.6;
+  color: var(--text); font: inherit; font-size: var(--fs-body); line-height: 1.6;
 }
 .cc-app .home-text::placeholder { color: var(--text-3); }
 .cc-app .home-bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
@@ -104,8 +90,8 @@
 .cc-app .home-recent-list { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .cc-app .home-recent-chip {
   display: inline-flex; align-items: center; gap: 8px; max-width: 300px;
-  height: 34px; padding: 0 14px; border: 1px solid var(--border);
-  border-radius: var(--rad-pill); background: rgba(255, 255, 255, .62);
+  height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--border);
+  border-radius: var(--rad-pill); background: var(--panel);
   color: var(--text-2); font-family: var(--sans); font-size: var(--fs-small);
   cursor: pointer; transition: background .12s, border-color .12s, color .12s;
 }
@@ -118,8 +104,7 @@
 
 @media (max-width: 700px) {
   .cc-app .home-hero { padding: 36px 16px 28px; }
-  .cc-app .home-title { font-size: 24px; }
-  .cc-app .home-box { margin-top: 22px; border-radius: 22px; padding: 14px 14px 12px; }
+  .cc-app .home-box { margin-top: 22px; border-radius: var(--ds-rad-card); padding: var(--sp-4); }
   .cc-app .home-tool { padding-inline: 10px; white-space: normal; overflow-wrap: anywhere; }
 }
 
@@ -132,12 +117,12 @@
 .cc-app .home-entry {
   display: flex; align-items: center; gap: 12px; min-height: 68px;
   padding: 12px 16px; border: 1px solid var(--border-2); border-radius: 16px;
-  background: rgba(255, 255, 255, .82); color: var(--text);
+  background: var(--panel); color: var(--text);
   cursor: pointer; text-align: left;
   transition: border-color .12s, background .12s, transform .12s;
 }
 .cc-app .home-entry:hover, .cc-app .home-entry:focus-visible {
-  border-color: var(--ds-accent-border); background: var(--panel); transform: translateY(-1px); outline: none;
+  border-color: var(--ds-accent-border); background: var(--panel); transform: translateY(-1px);
 }
 .cc-app .home-entry-ico {
   flex: none; width: 34px; height: 34px; border-radius: var(--rad-round);
@@ -158,10 +143,9 @@
 .cc-app .home-glow {
   position: absolute; top: -120px; left: 50%; transform: translateX(-50%);
   width: 640px; height: 320px; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(77, 107, 254, .18), transparent 70%);
+  background: radial-gradient(closest-side, var(--ds-accent-ring), transparent 70%);
   filter: blur(10px);
 }
-.cc-app .home-console .home-title { font-size: 34px; letter-spacing: -.8px; }
 .cc-app .home-console .home-sub { margin-top: 8px; }
 
 /* 入口下沉：从 hero 中心挪到首屏下方，卡片更紧凑 */
@@ -175,20 +159,20 @@
 }
 .cc-app .home-console .home-entries { margin: 0; }
 .cc-app .home-console .home-entry {
-  padding: 14px 16px; border-radius: 14px;
-  background: rgba(255, 255, 255, .72);
+  padding: 14px 16px; border-radius: var(--ds-rad-card);
+  background: var(--panel);
   border: 1px solid var(--border-2);
   transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease;
 }
 .cc-app .home-console .home-entry:hover {
   transform: translateY(-1px);
   border-color: var(--ds-accent-border);
-  box-shadow: 0 10px 24px rgba(30, 50, 90, .10);
+  box-shadow: var(--shadow);
 }
 .cc-app .home-console .home-entry-ico {
   width: 34px; height: 34px; border-radius: 10px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: var(--ds-accent-ring-soft, rgba(77, 107, 254, .10));
+  background: var(--ds-accent-ring-soft);
   color: var(--ds-accent, var(--palette-brand)); font-size: 16px;
 }
 
@@ -199,9 +183,8 @@
 }
 
 .cc-app .home-welcome { margin: 0; min-height: 100%; background: var(--bg); }
-.cc-app .home-welcome::before { display: none; }
 .cc-app .home-welcome .home-hero { justify-content: center; max-width: 1088px; }
-.cc-app .home-welcome .home-title { font-size: clamp(27px, 4vw, 38px); font-weight: 670; }
+.cc-app .home-welcome .home-title { font-weight: 670; }
 .cc-app .home-welcome .home-box {
   max-width: 880px;
   background: var(--panel); border: 1px solid color-mix(in srgb, var(--text) 11%, transparent);
@@ -217,6 +200,6 @@
 .cc-app .home-echo {
   width: fit-content; max-width: 80%; max-height: 40vh; overflow: auto;
   margin: 0 0 22px auto; padding: 12px 18px; border-radius: 20px 20px 5px 20px;
-  background: var(--ds-accent-soft, rgba(77,107,254,.12)); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--accent-dim); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .cc-app .home-opening [role=status] { display: flex; gap: 10px; align-items: center; color: var(--text-3); }

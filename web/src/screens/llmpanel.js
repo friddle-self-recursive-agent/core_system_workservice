@@ -127,7 +127,7 @@ export function ctxTabHtml(s) {
   if (!s.cacheKey && !s.chunks.length && !s.tags.length && !s.rules.length && !s.concepts.length && !s.memories.length) {
     return actualInput || '<div class="small faint">' + esc(tr('本次调用未携带 contextPack（装配器缺席或旧代 run）。')) + '</div>';
   }
-  const tagChips = s.tags.map((tg) => chip(String(tg), 'mute')).join(' ');
+  const tagChips = s.tags.map((tg) => chip(String(tg), 'topic')).join(' ');
   const dtChips = s.docTypes.map((d) => chip('docType:' + d, 'acc')).join(' ');
   const anchorRows = (rows, emptyWord) => rows.length
     ? rows.map((c) => {
@@ -228,7 +228,7 @@ export function llmPanelHtml(snapshots, opts = {}) {
   const declared = Array.isArray(opts.declaredRefs) ? opts.declaredRefs : [];
   const rows = list.map((x, i) => {
     const on = i === cur;
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-llm-snap="' + i + '" aria-pressed="' + on + '" title="' +
+    return '<button type="button" class="btn btn-secondary sm" data-llm-snap="' + i + '" aria-pressed="' + on + '" title="' +
       esc(tr('第') + (i + 1) + tr(' 次调用')) + '">' + esc(trunc(x.node || ('#' + (i + 1)), 18)) +
       (x.kind ? ' · ' + esc(x.kind) : '') + '</button>';
   }).join('');
@@ -290,7 +290,6 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
     }
     panel.querySelectorAll('[data-llm-snap]').forEach((b) => {
       const on = Number(b.getAttribute('data-llm-snap')) === state.cur;
-      b.className = 'btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm';
       b.setAttribute('aria-pressed', on);
     });
     panel.querySelectorAll('[data-llm-tab]').forEach((b) => {

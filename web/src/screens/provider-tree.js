@@ -41,7 +41,7 @@ export function providerTreeHtml(rows, canManage, query = '', type = '') {
       missing.length ? '<span class="pt-error">' + esc(tr('找不到上游 ') + missing.join(', ')) + '</span>' : '',
     ].filter(Boolean).join(' · ');
     const consumers = (r.consumers || []).map(a => link('Agent', a)).join('、');
-    const line = '<div class="pt-row"><div class="pt-title"><span class="pt-kind">' + esc(r.type) + '</span>' + name +
+    const line = '<div class="pt-row"><div class="pt-title"><span class="pt-kind chip kind">' + esc(r.type) + '</span>' + name +
       (meta ? '<span class="pt-meta">' + meta + '</span>' : '') + '</div>' +
       (consumers ? '<span class="pt-usage">Agent · ' + consumers + '</span>' : '') +
       (r.managed && canManage ? '<button type="button" class="btn btn-secondary sm" data-pt-refresh="' + esc(r.name) + '">' + esc(tr('刷新订阅')) + '</button>' : '') + '</div>';

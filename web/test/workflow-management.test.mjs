@@ -37,6 +37,9 @@ test('management loads the design introduction and links declarations to the sha
     await render(el, ctx);
     const rows = el.querySelectorAll('[data-wfm-row]');
     assert.equal(rows.length, 3);
+    assert.ok(rows[0].querySelector('.kit-actions > .btn[data-obj-chat-edit]'));
+    assert.ok(rows[0].querySelector('.dropdown-menu[hidden] .kit-danger[data-wfm-action="delete"]'));
+    assert.ok(rows[0].querySelector('.dropdown-menu[hidden] [data-wfm-action="display"]'));
     assert.equal(rows[0].querySelector('[data-wfm-summary]').textContent, '总结归档事件。');
     assert.match(rows[1].querySelector('.workspace-row-title').getAttribute('href'), /systems%2Ftest/);
     assert.ok(rows[2].querySelector('[data-wfm-action="display"]'));

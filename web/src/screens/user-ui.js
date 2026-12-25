@@ -82,7 +82,7 @@ export function formAction(form, action) {
 export function renderReadError(el, reply, retry) {
   el.innerHTML = '<div class="user-inline-state">' +
     state('读取失败', String(reply.error || reply.status || '')) +
-    '<button type="button" class="btn" data-user-retry>' + tx('重试') + '</button></div>';
+    '<button type="button" class="btn btn-secondary" data-user-retry>' + tx('重试') + '</button></div>';
   el.querySelector('[data-user-retry]').addEventListener('click', retry);
 }
 

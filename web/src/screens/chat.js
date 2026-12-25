@@ -1,6 +1,6 @@
 import { enter, pendingLabel, settledLabel } from '../library/motion.js';
 import { takeOpeningDraft, openingMessage } from './home-opening.js';
-import { composerButton } from '../ui/kit.js';
+import { actionBar, composerButton } from '../ui/kit.js';
 import { filterBar, filterSearch } from '../render/list-filters.js';
 /* Chat Session and Workflow Agent Session lists share a route. Session details use /session/:id. */
 
@@ -122,13 +122,15 @@ export function chatListShellHtml(agent, q = '', state = {}) {
     '<div class="chat-top-title"><h1 class="chat-h1">' + esc(tr('会话')) +
     (a ? '<span class="chat-h1-scope mono small faint"> · ' + esc(a) + '</span>' : '') + '</h1>' +
     '<div class="dh-sub">' + esc(sub) +
-    (a ? ' <button type="button" class="btn btn-chip sm" data-go="chatlist">' + esc(tr('全部会话')) + '</button>' : '') +
+    (a ? ' <button type="button" class="btn btn-secondary sm" data-go="chatlist">' + esc(tr('全部会话')) + '</button>' : '') +
     '</div></div>' +
     (workflow ? '' : filterBar({ attrs: 'data-cc-list-search', submit: tr('搜索') },
       filterSearch({ label: tr('搜索会话'), value: q })) +
-    '<div class="chat-top-actions"><a class="btn btn-chip sm" href="#/agent-design?tab=chat">' + esc(tr('Agent 设计')) + '</a>' +
-    '<button class="btn btn-chip sm" data-cc-provider title="' + esc(tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）')) + '">Provider</button>' +
-    '<button class="btn btn-primary sm" data-cc-new>' + esc(tr('新会话')) + '</button></div>') + '</div>' +
+    '<div class="chat-top-actions">' + actionBar('session-list-actions', [
+      { label: 'Agent 设计', route: 'agent-design?tab=chat' },
+      { label: 'Provider', attrs: 'data-cc-provider', title: tr('配置 OpenAIProvider（api-key 引用 / base 地址 / 模型分级）') },
+      { label: '新会话', variant: 'primary', attrs: 'data-cc-new' },
+    ]) + '</div>') + '</div>' +
     '<nav class="chat-list-tabs" aria-label="' + esc(tr('会话类型')) + '" data-cc-list-tabs>' + tabs + '</nav>' +
     (workflow ? '<div class="chat-raw-sessions-slot" data-cc-raw-sessions></div>'
       : '<div class="chat-list-body" data-cc-list><div class="chat-list-loading small faint">' +
@@ -331,14 +333,15 @@ function screenShell(can, readOnly, editTarget, sessionId) {
     '<button type="button" class="chat-crumb link" data-cc-back-list>← ' + esc(tr('会话列表')) + '</button></div>' +
     '<div class="chat-meta" data-cc-meta></div></div>' +
     '<div class="chat-top-actions">' +
-    '<details class="chat-more"><summary class="btn btn-chip sm">' + esc(tr('更多')) + '</summary><div class="chat-more-actions">' +
-    (sessionId ? copyLinkBtn('session/' + encodeURIComponent(sessionId)) : '') +
-    (sessionId ? '<button class="btn btn-chip sm" type="button" data-cc-visual-check>' + esc(tr('页面自检')) + '</button>' : '') +
-    '<button class="btn btn-chip sm" data-cc-provider>' + esc(tr('模型接入')) + '</button>' +
     (edit ? editPaneButtonsHtml() : '') +
-    '</div></details><button class="btn btn-secondary sm" data-cc-new>' + esc(tr('新会话')) + '</button>' +
-    '<button type="button" class="chat-context-toggle" data-cc-context-toggle aria-controls="chat-context-panel" aria-expanded="false">' +
+    '<button type="button" class="btn btn-secondary sm" data-cc-context-toggle aria-controls="chat-context-panel" aria-expanded="false">' +
     esc(tr('上下文')) + ' <span data-cc-context-count></span><span class="chat-context-chevron" aria-hidden="true"></span></button>' +
+    actionBar('chat-session-actions', [
+      { label: '新会话', attrs: 'data-cc-new' },
+      sessionId && { label: '复制链接', more: true, attrs: 'data-copy-link="session/' + esc(encodeURIComponent(sessionId)) + '"' },
+      sessionId && { label: '页面自检', more: true, attrs: 'data-cc-visual-check' },
+      { label: '模型接入', more: true, attrs: 'data-cc-provider' },
+    ]) +
     '</div></div><div class="chat-state-bar" data-cc-state></div>' +
     (can ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +

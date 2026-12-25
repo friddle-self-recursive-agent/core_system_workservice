@@ -234,7 +234,7 @@ function shardsHtml(m) {
       }).join(' · ')
       : '';
     return '<div class="mini-row" data-obj-mem-card><div class="mr-main"><div>' +
-      esc(tr('记忆：')) + chipGo(s.tagKey, tagRoute(s.tagKey), 'mute', true, tr('看同标签的记忆')) + ' ' +
+      esc(tr('记忆：')) + chipGo(s.tagKey, tagRoute(s.tagKey), 'topic', true, tr('看同标签的记忆')) + ' ' +
       (s.stale ? chip(tr('已过期待重建'), 'warn') : chip(tr('缓存新鲜'), 'ok')) + '</div>' +
       tr('<div class="mr-sub small">系统替你记住了 ') + esc(fmtNum(s.docs)) + tr(' 份相关内容') +
       (topHtml ? tr(' · 最近用到：') + topHtml : '') + '</div></div></div>';
@@ -304,7 +304,7 @@ export function renderSessionCtx(m) {
     '<div class="mt-25">' + kv([
       [tr('本会话取用预算'), '<b class="mono">' + esc(fmtNum(m.takeBudget)) + tr('</b> <span class="small faint"> tokens（缺省 ') + esc(fmtNum(m.takeBudgetDefault)) + tr(' · 允许范围 ') + m.policy.minTakeBudget + '–' + m.policy.maxTakeBudget + '）</span>'],
       [tr('记忆标签'), m.tags.length
-        ? m.tags.map((t) => chipGo(t, tagRoute(t), 'mute', true, tr('看同标签的记忆'))).join(' ')
+        ? m.tags.map((t) => chipGo(t, tagRoute(t), 'topic', true, tr('看同标签的记忆'))).join(' ')
         : tr('<span class="faint small">未装配——系统还没给本会话记标签。</span>')],
       [tr('记忆缓存'), m.stats ? memStatsLine(m) : '<span class="faint">—</span>'],
       // #261：ContextPack 注入段同源——停用 skill 后此行立即消失（不再注入 agent）。

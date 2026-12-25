@@ -27,12 +27,6 @@ export function referenceRoute(filters, parent) {
   return listRoute('fork', {docType:'ReferenceDoc',...target});
 }
 
-export function newReferenceLink(filters, parent) {
-  const route = referenceRoute(filters, parent);
-  return '<a class="lk dd-new-reference" href="#/' + esc(route) + '">' +
-    text(parent ? '新增下级资料' : '新建参考资料') + '</a>';
-}
-
 export function familyDisclosure() {
   return '<details data-dd-family><summary>' + text('文档层级') + '</summary><nav class="dd-family"></nav></details>';
 }

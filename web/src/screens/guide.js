@@ -61,7 +61,7 @@ export function findLesson(text) {
 
 export const guideMark = '<span class="fg-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z"/></svg></span>';
 export const bubble = (value, user=false) => `<div class="fg-bubble${user?' fg-mine':''}">${user?'':guideMark}<div>${esc(value)}</div></div>`;
-export const composer = (placeholder) => `<form class="fg-compose"><input name="text" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="620" required autocomplete="off">${btn('↑',{type:'submit',variant:'primary',attrs:'aria-label="发送"'})}</form>`;
+export const composer = (placeholder) => `<form class="fg-compose"><input class="inp" name="text" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="620" required autocomplete="off">${btn('↑',{type:'submit',variant:'primary',sm:false,attrs:'aria-label="发送"'})}</form>`;
 
 export function render(el,ctx) {
   el.innerHTML = `<section class="fg-page">
@@ -72,7 +72,7 @@ export function render(el,ctx) {
   const form=el.querySelector('form');
   const input=form.elements.text;
   let last='', busy=false;
-  const choices=(ids, initial=false) => `<div class="fg-topics${initial?' fg-initial':''}">${ids.map(id=>`<button type="button" data-lesson="${id}"><span>${lessons[id].title}${initial?`<small>${lessons[id].hint}</small>`:''}</span><span aria-hidden="true">↗</span></button>`).join('')}</div>`;
+  const choices=(ids, initial=false) => `<div class="fg-topics${initial?' fg-initial':''}">${ids.map(id=>`<button type="button" class="btn btn-secondary" data-lesson="${id}"><span>${lessons[id].title}${initial?`<small>${lessons[id].hint}</small>`:''}</span><span aria-hidden="true">↗</span></button>`).join('')}</div>`;
   function showNext(ids){
     feed.insertAdjacentHTML('beforeend',choices([...new Set([...ids, ...first])].filter(id=>id!==last).slice(0,3)));
     feed.scrollTop=feed.scrollHeight;

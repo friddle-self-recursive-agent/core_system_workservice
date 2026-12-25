@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { esc } from './format.js';
 import { t as tr } from './i18n.js';
 
@@ -48,9 +49,7 @@ export function pageLinks(route, filters, response, cursorKey = 'cursor') {
 export function listPagerHtml(route, filters, response, cursorKey) {
   const links = pageLinks(route, filters, response, cursorKey);
   if (!links.previous && !links.next) return '';
-  const link = (to, label, attr) => to
-    ? '<a class="btn btn-chip sm" href="#/' + esc(to) + '" ' + attr + '>' + esc(label) + '</a>'
-    : '<button class="btn btn-chip sm" type="button" disabled>' + esc(label) + '</button>';
+  const link = (to, label, attr) => btn(label, to ? { route: to, attrs: attr } : { attrs: 'disabled' });
   return '<nav class="obj-pager" aria-label="' + esc(tr('列表分页')) + '" data-list-pager>' +
     link(links.previous, links.previousLabel, 'data-list-previous') + ' ' +
     link(links.next, tr('下一页'), 'data-list-next') + '</nav>';

@@ -11,7 +11,7 @@ import { designDocRoute } from './design-navigation.js';
 import { request, endpoint, builtinRef, schemeName, ruleText, changesOf, pickFact, saveProject, reviewAlignment, applyAlignment } from './doc-alignment-actions.js';
 
 const t = key => esc(tr(key));
-const link = (url, label) => `<a class="btn btn-chip sm" href="#/${esc(url)}">${t(label)}</a>`;
+const link = (url, label) => `<a class="btn btn-secondary sm" href="#/${esc(url)}">${t(label)}</a>`;
 const button = (action, label, primary = false) => `<button type="button" class="btn sm ${primary ? 'btn-primary' : 'btn-secondary'}" data-align="${action}">${t(label)}</button>`;
 const yamlText = spec => yaml.dump(spec, {lineWidth:-1, noRefs:true});
 const option = key => `<option value="${esc(key)}">${esc(key)}</option>`;

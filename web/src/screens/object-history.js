@@ -9,7 +9,7 @@ export function docHistoryRowsHtml(rows) {
     return '<div class="mini-row"><div class="mr-main"><div><b class="mono">r' + esc(rev ?? '?') + '</b> ' +
       chip(fieldManager || '—', 'mute') + ' ' + chip(bytes == null ? '—' : bytes + ' B', 'mute') + '</div>' +
       (time ? '<time class="mr-sub small faint" datetime="' + esc(time) + '">' + esc(relAge(time)) + '</time>' : '') +
-      '</div><button type="button" class="btn btn-chip sm" data-rev-peek="' + esc(rev) + '">' +
+      '</div><button type="button" class="btn btn-ghost sm" data-rev-peek="' + esc(rev) + '">' +
       esc(tr('查看快照')) + '</button></div>';
   }).join('');
 }

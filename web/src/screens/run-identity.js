@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* run-identity.js —— #91 run 详情「身份校验 + 挂起分流」单点模块（纯函数/零 DOM）。
  *
  * 背景（2026-11-29 Chrome 巡检）：#/wf/gh-issue-trigger/r/252 曾渲染 #255（store 窗口
@@ -70,7 +71,7 @@ export function runMissingHtml({ name = '', no = '', reason = 'missing' } = {}) 
     ? chipGo(tr('回 ' + wf), 'wf/' + encodeURIComponent(wf), 'mute', false)
     : chipGo(tr('回流程运行'), 'workflows', 'mute', false);
   return '<div class="view-inner">' +
-    '<div class="run-hero"><div class="rh-top">' + chipGo(tr('← 流程运行'), 'workflows', 'mute', false) + '</div>' +
+    '<div class="run-hero"><div class="rh-top">' + btnGo(tr('← 流程运行'), 'workflows', { variant: 'ghost' }) + '</div>' +
     '<div class="rh-title">' + esc(wf || tr('运行')) + ' ' + heroNoHtml(no) + chip(tr('运行记录不在册'), 'mute', false) + '</div></div>' +
     emptyBox(tr('运行记录不在册'), sub, back) + '</div>';
 }

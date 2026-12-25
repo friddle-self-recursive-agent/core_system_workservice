@@ -51,7 +51,7 @@ export async function renderCredentials(el, ctx, config, requested = '') {
         targetSlot.innerHTML = '<div class="user-token-result" role="status"><strong>' +
           tx(reply.data.sessionsRevoked ? 'Token 已更新' : 'Token 已更新，其他会话的退出尚未确认') +
           '</strong><p>' + tx('请现在保存新 Token。离开页面后将无法再次查看。') + '</p>' +
-          '<output data-user-token-result></output><div class="user-actions"><button class="btn" type="button" data-copy-token>' +
+          '<output data-user-token-result></output><div class="user-actions"><button class="btn btn-secondary" type="button" data-copy-token>' +
           tx('复制 Token') + '</button>' + (target === data.account ? loginLink : '') + '</div>' + feedback() + '</div>';
         const output = targetSlot.querySelector('output');
         output.textContent = String(reply.data.token || '');

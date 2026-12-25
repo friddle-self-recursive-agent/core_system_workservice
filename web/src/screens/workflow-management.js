@@ -1,9 +1,10 @@
+import { actionBar, btn } from '../ui/kit.js';
 import { editDisplay } from './workflow-display.js';
 import { wireWorkflowBindings, workflowBindingsHtml } from './workflow-bindings.js';
 import { chatFaces } from '../core/core-faces.js';
 import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
-import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
+import { editEntryAction, wireChatEditEntry } from './settings-scheme-view.js';
 import { listRoute } from '../core/paged-list.js';
 import { chip, emptyBox, objRoute } from '../render/chips.js';
 import { dumpYaml, loadYaml, rawDisclosure, splitFrontmatter, yamlLayeredHtml } from '../render/md.js';
@@ -15,8 +16,8 @@ import { workspaceHeading } from './workspace-heading.js';
 const route = 'workflow-design';
 const detailRoute = ({ scope, name }) => route + '/' + [scope, name].map(encodeURIComponent).join('/');
 const runRoute = (row) => 'wf/' + encodeURIComponent(row.name);
-function link(to, label, primary = false) {
-  return '<a class="btn ' + (primary ? 'btn-secondary' : 'btn-chip') + ' sm" href="#/' + esc(to) + '">' + esc(tr(label)) + '</a>';
+function link(route, label, primary = false) {
+  return btn(label, { route, variant: primary ? 'primary' : 'secondary' });
 }
 
 export function workflowManagementRows(data) {
@@ -52,20 +53,18 @@ function stateChip(row) {
   return chip(row.enabled ? tr('已启用') : tr('已停用'), row.enabled ? 'ok' : 'mute', true);
 }
 
-function actions(row, from, index) {
-  const display = '<button type="button" class="btn btn-chip sm" data-wfm-action="display" data-wfm-index="' + index + '">' +
-    esc(tr('编辑名称和介绍')) + '</button>';
-  if (!row.stored) {
-    // 内置声明未落对象库时仍保留 Scheme 编辑入口（只读的是文档/代码，Scheme 可编辑设置动态性）。
-    return display + editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false);
-  }
-  const canDelete = wfDeleteGuardOf(row).deletable;
-  const versions = row.undeletable && row.scope === 'global' ? link('builtins?ref=' + encodeURIComponent('Workflow/global/' + row.name), '版本与还原') : '';
-  return display + versions + editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false) +
-    '<button type="button" class="btn btn-chip sm" data-wfm-action="toggle" data-wfm-index="' + index + '">' +
-    esc(tr(row.enabled ? '停用' : '启用')) + '</button>' +
-    (canDelete ? '<button type="button" class="btn btn-danger sm workspace-delete" data-wfm-action="delete" data-wfm-index="' +
-      index + '">' + esc(tr('删除')) + '</button>' : '');
+function actions(row, index, detail = false) {
+  const command = name => `data-wfm-action="${name}" data-wfm-index="${index}"`;
+  const edit = editEntryAction({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', detail);
+  return actionBar('workflow-actions-' + index, [
+    edit,
+    row.stored && { label: row.enabled ? '停用' : '启用', attrs: command('toggle') },
+    { label: '编辑名称和介绍', attrs: command('display'), more: !detail },
+    row.stored && row.undeletable && row.scope === 'global' && {
+      label: '版本与还原', route: 'builtins?ref=' + encodeURIComponent('Workflow/global/' + row.name), more: true,
+    },
+    row.stored && wfDeleteGuardOf(row).deletable && { label: '删除', variant: 'danger', attrs: command('delete') },
+  ]);
 }
 
 function rowHtml(row, index) {
@@ -73,7 +72,7 @@ function rowHtml(row, index) {
     '<a class="workspace-row-title" href="#/' + esc(detailRoute(row)) + '">' + esc(row.title || row.name) + '</a>' +
     stateChip(row) + '</div><p data-wfm-summary>' + esc(description(row, row.doc)) + '</p><div class="small faint">' +
     esc(row.scope === 'global' ? tr('全局') : row.scope) + (row.stored ? '' : ' · ' + esc(tr('内置'))) + '</div></div>' +
-    '<div class="workspace-row-actions">' + actions(row, route, index) + '</div></li>';
+    '<div class="workspace-row-actions">' + actions(row, index) + '</div></li>';
 }
 
 async function confirmDelete(row) {
@@ -153,7 +152,7 @@ function bindActions(host, ctx, rows, updated) {
 }
 
 function retry(host, title, again) {
-  host.innerHTML = emptyBox(tr(title), '', '<button type="button" class="btn btn-chip sm" data-wfm-retry>' + esc(tr('重试')) + '</button>');
+  host.innerHTML = emptyBox(tr(title), '', '<button type="button" class="btn btn-secondary sm" data-wfm-retry>' + esc(tr('重试')) + '</button>');
   host.querySelector('[data-wfm-retry]').addEventListener('click', again);
 }
 
@@ -360,7 +359,7 @@ async function renderDetail(el, host, ctx, scope, name) {
       (docRoute ? link(docRoute, '打开文档') + (doc.readOnly === false && builtin ? link('builtins?ref=' + encodeURIComponent('DesignDoc/' + doc.repo + '/' + doc.path), '编辑文档与版本') : !doc.readOnly && !builtin ? link(docRoute + '/edit', '编辑文档') : '') : '') +
       '</div></div><div class="workspace-document">' + designPreviewHtml(doc) + '</div></section>' +
       '<section class="workspace-surface" data-wfm-scheme><div class="workspace-section-heading"><div class="workspace-row-line"><h2>Scheme</h2>' +
-      stateChip(row) + '</div><div class="workspace-row-actions">' + actions(row, detailRoute(row), 0) +
+      stateChip(row) + '</div><div class="workspace-row-actions">' + actions(row, 0, true) +
       '</div></div><div class="workspace-document">' + (raw
         ? yamlLayeredHtml(raw, { dropKeys: ['apiVersion', 'kind', 'metadata', 'status'] })
         : '<p class="small faint">' + esc(tr('内置声明随 cored 发布')) + '</p>') + '</div></section>';

@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 import { collectionCard, collectionLayout, collectionLink } from '../library/collection.js';
 import { dashboard, refreshRuns } from './task-dashboard.js';
 import { icon } from '../library/icons.js';
@@ -640,7 +641,7 @@ async function tasksScreen(el, ctx) {
     mount.textContent = tr('任务暂不可读');
     const retry = document.createElement('button');
     retry.type = 'button';
-    retry.className = 'btn btn-chip sm';
+    retry.className = 'btn btn-secondary sm';
     retry.textContent = tr('重试');
     retry.onclick = () => {
       if (result?.status === 400 && cursor) ctx.go(listRoute('tasks', { q, phase }));
@@ -874,7 +875,7 @@ function taskDetailScreen(el, ctx, id, fetched, timeline) {
     : '';
   const from = String(listStateOf().from || '');
   const back = /^tasks(?:\?|$)/.test(from) ? from : 'tasks';
-  const head = screenHead(t ? taskTitle(t) : tr('任务详情'), t ? tr('任务详情') : String(id), contBtn + chipGo(tr('← 任务中心'), back, 'mute', false));
+  const head = screenHead(t ? taskTitle(t) : tr('任务详情'), t ? tr('任务详情') : String(id), contBtn + btnGo(tr('← 任务中心'), back, { variant: 'ghost' }));
   if (!t) {
     el.innerHTML = '<div class="view-inner workspace-page">' + head + emptyBox(tr('任务不在册'), tr('暂无此任务（可能已完成归档或 id 有误）。')) + '</div>';
     return;

@@ -1,4 +1,4 @@
-.agent-terminal-tab {
+.cc-app .agent-terminal-tab {
   position: fixed;
   inset: 0;
   display: grid;
@@ -7,7 +7,7 @@
   color: var(--palette-terminal-text);
 }
 
-.agent-terminal-tab > header {
+.cc-app .agent-terminal-tab > header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -16,21 +16,21 @@
   border-bottom: 1px solid var(--palette-terminal-line);
 }
 
-.agent-terminal-tab h1 {
+.cc-app .agent-terminal-tab h1 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--fs-title);
 }
 
-.agent-terminal-tab [role="status"] {
+.cc-app .agent-terminal-tab [role="status"] {
   color: var(--palette-terminal-dim);
 }
 
-.agent-terminal-tab a {
+.cc-app .agent-terminal-tab a {
   margin-left: auto;
   color: var(--palette-terminal-link);
 }
 
-.agent-terminal-tab-screen {
+.cc-app .agent-terminal-tab-screen {
   min-width: 0;
   min-height: 0;
   padding: 6px 8px;

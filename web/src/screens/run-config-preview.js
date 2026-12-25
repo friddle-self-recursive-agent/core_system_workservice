@@ -7,7 +7,7 @@ import { llmModelSummary } from './llmpanel.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
 
 export function runConfigButton(label, anchor) {
-  return '<button class="btn btn-chip sm" type="button" data-run-config="' +
+  return '<button class="btn btn-ghost sm" type="button" data-run-config="' +
     esc(JSON.stringify(anchor)) + '">' + esc(label) + '</button>';
 }
 

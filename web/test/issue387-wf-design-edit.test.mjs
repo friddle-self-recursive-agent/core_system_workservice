@@ -77,7 +77,7 @@ test('#387 ③YAML 展示面收敛：对象页=指针、定义页=唯一只读�
 });
 
 test('#387 ④接线锚：定义页/对象页同按钮 + 绑定层确认后深链 + 既有通路零翻转', () => {
-  assert.match(WF_SRC, /wfDesignEditBtnHtml\(usedName, wfDesignRef, wfSpec\)/, '定义页 hero 按钮在位');
+  assert.match(WF_SRC, /wfDesignEditAction\(usedName, wfDesignRef, wfSpec\)/, '定义页 hero 按钮在位');
   assert.match(WF_SRC, /bindWfDesignEdit\(el, ctx,/, '定义页绑定设计锚现读');
   assert.match(WF_SRC, /wfSchemeDeclHtml\(wf\.rawYaml\)/, '定义页唯一 scheme 声明只读块');
   assert.doesNotMatch(WF_SRC, /data-wf-yaml-btn2/, '定义页第二个 YAML 按钮退场（展示收敛）');

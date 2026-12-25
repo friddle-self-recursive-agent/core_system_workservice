@@ -22,7 +22,7 @@ const status = {pending:'等待中',running:'安装中',failed:'失败',done:'�
 const options=(entries,value)=>Object.entries(entries).map(([id,label])=>`<option value="${id}"${value===id?' selected':''}>${esc(Array.isArray(label)?label[0]:label)}</option>`).join('');
 const button=(action,label,primary=false)=>btn(label,{variant:primary?'primary':'secondary',sm:false,attrs:`data-do="${esc(action)}"`});
 const next=(label,attrs='')=>btn(label,{type:'submit',variant:'primary',sm:false,attrs});
-const password=(name='apiKey')=>`<label>API Key<input name="${name}" type="password" required autocomplete="new-password" placeholder="输入 API Key"></label>`;
+const password=(name='apiKey')=>`<label>API Key<input class="inp" name="${name}" type="password" required autocomplete="new-password" placeholder="输入 API Key"></label>`;
 const notice='<p class="fg-notice" role="alert" hidden></p>';
 const fresh=(providers)=>({channel:'deepseek',baseUrl:providers.deepseek[1],model:providers.deepseek[2],apiKey:'',kind:'aliyun',address:'',key:'',models:[]});
 
@@ -86,15 +86,15 @@ export function render(el,ctx) {
   }
   function providerFields(){
     const channels=state.model?{saved:'沿用当前模型 · '+state.model,...providers}:providers;
-    const selector=`<label>模型提供商<select name="channel">${options(channels,existing?'saved':config.channel)}</select></label>`;
+    const selector=`<label>模型提供商<select class="inp" name="channel">${options(channels,existing?'saved':config.channel)}</select></label>`;
     if(existing)return selector+'<small>已保存 API Key，无需重复填写。选择其他提供商可重新配置。</small>';
     return `${selector}
       ${password()}
       ${profileList(state.modelProfiles)}
-      ${['custom','glm','magpie'].includes(config.channel)?`<label>Host 地址<input type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>`:''}
-      <label>对话模型<div class="fg-inline"><input name="model" list="fg-models" value="${esc(config.model)}" placeholder="选择或手动输入模型名称" autocomplete="off">${button('models','获取模型')}</div></label>
+      ${['custom','glm','magpie'].includes(config.channel)?`<label>Host 地址<input class="inp" type="url" name="baseUrl" placeholder="https://example.com/v1" value="${esc(config.baseUrl)}" required></label>`:''}
+      <label>对话模型<div class="fg-inline"><input class="inp" name="model" list="fg-models" value="${esc(config.model)}" placeholder="选择或手动输入模型名称" autocomplete="off">${button('models','获取模型')}</div></label>
       <datalist id="fg-models">${config.models.map(m=>`<option value="${esc(m)}"></option>`).join('')}</datalist>
-      ${config.models.length?`<label>可用模型 · ${config.models.length} 个<select name="pick"><option value="">从列表选择</option>${config.models.map(m=>`<option${config.model===m?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}
+      ${config.models.length?`<label>可用模型 · ${config.models.length} 个<select class="inp" name="pick"><option value="">从列表选择</option>${config.models.map(m=>`<option${config.model===m?' selected':''}>${esc(m)}</option>`).join('')}</select></label>`:''}
       `;
   }
   function agentFields(){
@@ -111,8 +111,8 @@ export function render(el,ctx) {
   }
   function drawDialog(){
     const body=step===0?providerFields():step===1?agentFields():step===2?`
-        <label>JEV 决策服务<select name="kind">${options(decisions,config.kind)}</select></label>
-        <label>完整 API 地址<input type="url" name="address" required value="${esc(config.address)}" placeholder="${config.kind==='aliyun'?'https://工作空间.地域.maas.aliyuncs.com/compatible-mode/v1/systemone':'https://example.com/systemone'}"></label>
+        <label>JEV 决策服务<select class="inp" name="kind">${options(decisions,config.kind)}</select></label>
+        <label>完整 API 地址<input class="inp" type="url" name="address" required value="${esc(config.address)}" placeholder="${config.kind==='aliyun'?'https://工作空间.地域.maas.aliyuncs.com/compatible-mode/v1/systemone':'https://example.com/systemone'}"></label>
         ${password('key')}`:`<dl class="fg-summary">
           <dt>对话模型</dt><dd>${esc(existing?state.model:config.model)}</dd>
           <dt>提供商</dt><dd>${existing?'沿用当前配置':esc(providers[config.channel][0])}</dd>
@@ -121,7 +121,7 @@ export function render(el,ctx) {
           <dt>Scheme</dt><dd>保留已有文件，缺失时创建</dd></dl>`;
     const hints=['选择提供商，填写 API Key，然后获取或输入模型名称。','新会话默认绑定此 Agent。CLI 执行需要独立授权，已有会话和显式绑定不变。','可选。JEV 帮助识别意图，自动选择会话模式。','确认后保存全局配置，进入安装对话。此时还不会安装组件。'];
     dialog.innerHTML=`<form class="fg-form">
-      <div class="fg-step"><span>初始设置　${step+1} / 4</span><button type="button" data-do="close" aria-label="关闭设置">×</button></div>
+      <div class="fg-step"><span>初始设置　${step+1} / 4</span>${btn('×',{variant:'ghost',attrs:'data-do="close" aria-label="关闭设置"'})}</div>
       <div class="fg-meter" aria-hidden="true">${steps.map((_,i)=>`<i class="${i<=step?'on':''}"></i>`).join('')}</div>
       <h2 id="fg-dialog-title" tabindex="-1">${steps[step]}</h2><p>${hints[step]}</p>
       <div class="fg-fields">${body}</div>${notice}
@@ -190,7 +190,7 @@ export function render(el,ctx) {
   function reset(){
     plan={};stage='goal';goal='';scale='';chosen=new Set();drawChat();
   }
-  const replies = xs=>`<div class="fg-topics">${xs.map(s=>`<button type="button" data-reply="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
+  const replies = xs=>`<div class="fg-topics">${xs.map(s=>`<button type="button" class="btn btn-secondary" data-reply="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
   function selection(){
     return Object.entries(roles).map(([type,title])=>{
       const rows=plan.items.filter(i=>i.type===type);
@@ -226,7 +226,7 @@ export function render(el,ctx) {
           if(stage==='plan'||stage==='failed'){
             const fields=selected.filter(i=>i.status!=='done').flatMap(i=>i.fields||[]);
             html+=`<form id="fg-install" class="fg-fields">${fields.length?'<p>以下信息仅用于所选插件，不会提交到对话。</p>':''}
-              ${fields.map(f=>`<label>${esc(f.title)}<input required name="${esc(f.id)}" type="${f.secret?'password':f.id==='user'?'email':'text'}" autocomplete="off"></label>`).join('')}</form>`;
+              ${fields.map(f=>`<label>${esc(f.title)}<input class="inp" required name="${esc(f.id)}" type="${f.secret?'password':f.id==='user'?'email':'text'}" autocomplete="off"></label>`).join('')}</form>`;
             actions=`<div class="fg-actions">${stage==='plan'?button('edit','修改选择'):button('reset','重新规划')}${next(stage==='failed'?'重试未完成项':'确认并自动安装','form="fg-install"')}</div>`;
           }else if(stage==='done'){
             html+=bubble('安装完成。可以查看 Workflow，或继续了解如何运行。');

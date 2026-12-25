@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runGrantedInLedger, pendingItems } from '../src/screens/approvals.js';
+import { btn } from '../src/ui/kit.js';
 import { setLocale } from '../src/core/i18n.js';
 
 setLocale('zh');
@@ -42,12 +43,13 @@ test('#146 审批待审清单：已批 run 同轮出队；未批仍在账', () =
 test('#146 已批准时运行详情显示等待续行并隐藏审批动作', () => {
   const src = read('screens/workflows.js');
   const body = src.slice(src.indexOf('  function approvalActions()'), src.indexOf('  function paint()'));
-  const approvalActions = (granted) => new Function('run', 'ctx', 'runNo', 'tr', 'esc', 'chipGo', 'isApprovalGate', 'runGrantedInLedger',
-    body + '\nreturn approvalActions();')(run, { store: {} }, run.run, (x) => x, (x) => x, (x) => x, () => true, () => granted);
+  const approvalActions = (granted) => new Function('run', 'ctx', 'runNo', 'tr', 'esc', 'btn', 'isApprovalGate', 'runGrantedInLedger',
+    body + '\nreturn approvalActions();')(run, { store: {} }, run.run, (x) => x, (x) => x, btn, () => true, () => granted);
   const granted = approvalActions(true);
   assert.match(granted, /已批准，等待引擎继续执行/);
   assert.doesNotMatch(granted, /data-gate-act/);
   assert.match(approvalActions(false), /data-gate-act="grant"/);
+  assert.match(approvalActions(false), /href="#\/approvals\/\d+" class="btn btn-secondary sm"/);
 });
 
 

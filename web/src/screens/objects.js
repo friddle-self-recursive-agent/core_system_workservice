@@ -1,3 +1,4 @@
+import { actionBar } from '../ui/kit.js';
 import { bindObjectReferences } from './design-relations.js';
 import { mountProviderHealth, mountConnectorHealth } from './provider-health.js';
 import { documentRefRenderer } from '../render/document-refs.js';
@@ -22,7 +23,7 @@ export { sessionTargetOf }; // #16 会话形态路由共享入口（tasks.js 同
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
 import { paintMetaHeader, isGitAddressedRef } from '../render/meta-header.js';
 import { htmlModal, confirmModal, toast } from './modal.js';
-import { editEntryHtml, wireChatEditEntry } from './settings-scheme-view.js';
+import { editEntryAction, wireChatEditEntry } from './settings-scheme-view.js';
 import { chatFaces } from '../core/core-faces.js';
 import { openDocChat, extractYamlBlock, extractDocBlock, buildEditPrompt, buildDocEditPrompt, transcriptRows, rowsHtmlOf as chatRowsHtml } from './doc-chat.js';
 import { diffLines, renderDiff, hunksOf } from '../render/diff.js';
@@ -266,15 +267,15 @@ function objWriteOpenOf(ctx) {
 }
 
 /** #185 删除按钮（danger 形；写面关断=置灰 + title 注记，与后端 405 同源形态）。 */
-export function objDeleteBtnHtml(ref, ctx) {
-  if (ref.builtin) return '<a class="btn btn-chip sm" href="#/builtins?ref=' +
-    encodeURIComponent([ref.kind, ref.scope, ref.name].join('/')) + '">' + esc(tr('版本与还原')) + '</a>';
+export function objDeleteAction(ref, ctx) {
+  if (ref.builtin) return {
+    label: '版本与还原', route: 'builtins?ref=' + encodeURIComponent([ref.kind, ref.scope, ref.name].join('/')), more: true,
+  };
   const open = objWriteOpenOf(ctx);
   const title = open
     ? tr('删除本对象（需输入对象名二次确认）')
     : tr('写面关断（--allow-apply 未开启）——删除不可用（与后端 405 同源）。');
-  return '<button type="button" class="btn btn-ghost btn-danger sm" data-obj-delete' +
-    (open ? '' : ' disabled') + ' title="' + esc(title) + '">' + esc(tr('删除')) + '</button>';
+  return { label: '删除', variant: 'danger', attrs: 'data-obj-delete' + (open ? '' : ' disabled'), title };
 }
 
 
@@ -430,7 +431,7 @@ export function chainPanelHtml(report) {
         esc(tr('链断裂：') + x.field + tr(' 查无对象')) + '</span>'
       : (x.present
         ? chip(tr('已登记'), 'ok') + (x.content
-          ? '<button type="button" class="btn btn-chip sm" data-chain-open="' + x.i + '" title="' +
+          ? '<button type="button" class="btn btn-ghost sm" data-chain-open="' + x.i + '" title="' +
             esc(tr('点开这份上游文档')) + '">' + esc(tr('打开')) + '</button>'
           : '')
         : chip(tr('判不了（' + tr('目标格式无法解析或缺少根目录') + '）'), 'mute'));
@@ -657,7 +658,7 @@ function tagPanel(groups) {
   }
   return groups.map((g) =>
     '<div class="ob-tagrow">' + chip(g.type, 'mute') + ' ' +
-    g.tags.map((t) => chipGo('#' + t, tagRoute(t), 'mute', true, tr('看同 tag 文档'))).join(' ') + '</div>'
+    g.tags.map((t) => chipGo('#' + t, tagRoute(t), 'topic', true, tr('看同 tag 文档'))).join(' ') + '</div>'
   ).join('');
 }
 
@@ -759,7 +760,7 @@ export function contentPanel(kind, name, content, ref) {
   // #456：Agent 对象页首屏挂权限模式四态卡（mode/authLevel，编辑走对话 Apply）。
   const permCard = String(kind) === 'Agent' ? permissionCardHtml(content) : '';
   return permCard + yamlTextView(content, tr('YAML 声明（纯文本全文）')) +
-    '<div class="ob-detail-row"><button type="button" class="btn btn-chip sm" data-obj-detail>' +
+    '<div class="ob-detail-row"><button type="button" class="btn btn-ghost sm" data-obj-detail>' +
     esc(tr('详情 / 字段卡')) + '</button></div>';
 }
 
@@ -858,11 +859,11 @@ function humanScorePanel(ref, content) {
   return '<section class="card mb-3"  data-obj-score-panel><div class="card-h"><span class="h-title">' +
     esc(tr('这份内容有用吗')) + '</span><span class="h-right">' + chip(label, hs == null ? 'mute' : 'acc') +
     '</span></div><div class="card-b"><div class="ob-ctx">' +
-    '<button type="button" class="btn btn-chip sm" data-hs-up title="' + esc(tr('有用——把这份内容的重要度调高')) + '">' + esc(tr('有用')) + '</button> ' +
-    '<button type="button" class="btn btn-chip sm" data-hs-down title="' + esc(tr('无用——把这份内容的重要度调低')) + '">' + esc(tr('无用')) + '</button> ' +
+    '<button type="button" class="btn btn-secondary sm" data-hs-up title="' + esc(tr('有用——把这份内容的重要度调高')) + '">' + esc(tr('有用')) + '</button> ' +
+    '<button type="button" class="btn btn-secondary sm" data-hs-down title="' + esc(tr('无用——把这份内容的重要度调低')) + '">' + esc(tr('无用')) + '</button> ' +
     '<input class="inp mono kx-width-74px" data-hs-input type="number" min="0" max="100" step="1" value="' + esc(String(hs == null ? 80 : hs)) +
     '"  title="' + esc(tr('按 0–100 给出明确评分')) + '" /> ' +
-    '<button type="button" class="btn btn-chip sm" data-hs-custom>' + esc(tr('保存评分')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-hs-custom>' + esc(tr('保存评分')) + '</button>' +
     '<span class="small faint" data-hs-msg>' + esc(tr('评分会保存在这份内容里，并参与重要度计算（可随时改）。')) + '</span>' +
     '</div></div></section>';
 }
@@ -1272,14 +1273,14 @@ function renderScreen(el, ctx, ref) {
   el.innerHTML = '<div class="view-inner">' +
     screenHead(ref.name, tr('这份文件的内容和相关信息：正文、相关任务与会话，点开即看'),
       kindBadge(ref.kind) + ' ' + chip('r' + String(ref.rv || 0), 'mute') +
-      ' <button type="button" class="btn btn-chip sm" data-obj-chatfix>' + esc(tr('对话修改')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
-      ' <button type="button" class="btn btn-chip sm" data-obj-create-form title="' + esc(tr('表单手填新建')) + '">' + esc(tr('表单新建')) + '</button>' +
+      ' <button type="button" class="btn btn-secondary sm" data-obj-chatfix>' + esc(tr('对话修改')) + '</button>' +
+      ' <button type="button" class="btn btn-secondary sm" data-obj-scheme title="' + esc(tr('查看分类定义')) + '">' + esc(tr('分类定义')) + '</button>' +
+      ' <button type="button" class="btn btn-secondary sm" data-obj-create title="' + esc(tr('对话新建：描述需求 → AI 起草 → 确认 Apply（默认入口）')) + '">+ ' + esc(tr('新建')) + '</button>' +
+      ' <button type="button" class="btn btn-secondary sm" data-obj-create-form title="' + esc(tr('表单手填新建')) + '">' + esc(tr('表单新建')) + '</button>' +
       (wfSpec ? ' ' + wfDesignEditBtnHtml(ref.name, wfSpec.designRef, wfSpec) + ' ' + wfDesignGateChipHtml(wfSpec) : '') +
-      ' ' + objDeleteBtnHtml(ref, ctx)) +
+      ' ' + actionBar('object-delete', [objDeleteAction(ref, ctx)])) +
     (pkHtml ? '<div class="mb-25">' + pkHtml +
-      (ref.kind === 'Provider' ? '<a class="lk" href="#/system/providers">Provider 树</a><button type="button" class="btn btn-chip sm ml-2" data-add-provider  title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
+      (ref.kind === 'Provider' ? '<a class="lk" href="#/system/providers">Provider 树</a><button type="button" class="btn btn-secondary sm ml-2" data-add-provider  title="' + esc(tr('新建 Provider（表单手填=降级通路——默认对话修改）')) + '">+ ' + esc(tr('添加 Provider')) + '</button>' : '') +
       '</div>' : '') +
     '<div data-obj-crud-msg>' + crudNoticeHtml() + '</div>' +
     '<div data-provider-create></div>' +
@@ -1710,7 +1711,7 @@ function pickerResultsHtml(el, ctx, ref) {
   const body = pg.rows.map((o) => {
     const key = o.kind + '/' + (o.scope || 'global') + '/' + o.name;
     const cur = ref && key === ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name;
-    return '<button type="button" class="btn btn-chip sm obj-pick-row' + (cur ? ' is-active' : '') + '" data-go="' +
+    return '<button type="button" class="btn btn-secondary sm obj-pick-row' + (cur ? ' is-active' : '') + '" data-go="' +
       esc(objRoute(o.kind, o.scope || 'global', o.name)) + '">' + esc(o.kind + ' · ' + o.name) +
       '<span class="small faint"> ' + esc((o.scope || 'global') + ' · ' + svcOf(o)) + '</span></button>';
   }).join(' ');
@@ -1718,7 +1719,7 @@ function pickerResultsHtml(el, ctx, ref) {
     esc(tr('显示 ') + pg.rows.length + tr(' / 匹配 ') + pg.total + tr(' / 在册 ') + objs.length) +
     (pg.hidden > 0 ? ' · ' + esc(tr('还有 ') + pg.hidden + tr(' 个未显示——用过滤缩小范围或点「加载更多」。')) : '') +
     (pg.capped && pg.next == null ? ' · ' + esc(tr('本页最多显示 ') + PICKER_CAP + tr(' 个——请用过滤缩小范围。')) : '') +
-    '</div>' + (pg.next != null ? '<button type="button" class="btn btn-chip sm" data-pk-more>' +
+    '</div>' + (pg.next != null ? '<button type="button" class="btn btn-secondary sm" data-pk-more>' +
       esc(tr('加载更多（还有 ') + pg.hidden + tr(' 个）')) + '</button>' : '');
   return body + foot;
 }
@@ -1738,7 +1739,7 @@ function pickerHtml(el, ctx, ref) {
   const scopes = uniq(objs.map((o) => o.scope || 'global'));
   const services = uniq(objs.map((o) => serviceOfRef(o, ctx)));
   return '<div class="obj-picker" data-obj-picker-panel>' +
-    '<button type="button" class="btn btn-chip sm" data-pk-toggle title="' + esc(tr('按类型/作用域/归属/名称定位对象')) + '">' +
+    '<button type="button" class="btn btn-secondary sm" data-pk-toggle title="' + esc(tr('按类型/作用域/归属/名称定位对象')) + '">' +
     esc(tr('切换对象（') + objs.length + tr(' 在册）')) + (pickerState.open ? ' ▴' : ' ▾') + '</button>' +
     '<span class="small faint ml-2">' + esc(tr('当前：') + (ref ? ref.kind + '/' + ref.name : tr('未选'))) + '</span>' +
     '<div class="mt-2" data-pk-body ' + (pickerState.open ? '' : ' hidden') + '>' +
@@ -2097,20 +2098,20 @@ export function objlistScreenHtml(view, filters) {
       '<div class="objlist-result-name"><a class="lk" href="#/' + esc(target) + '" data-go="' + esc(target) + '">' +
       esc(r.ref.title || r.ref.name) + '</a> ' + editBadge +
       (r.ref.summary ? '<p class="obj-result-summary">' + esc(trunc(r.ref.summary, 150)) + '</p>' : '') +
-      (r.tags.length ? '<div class="mr-sub small">' + r.tags.map((t) => chip('#' + t, 'mute')).join(' ') + '</div>' : '') +
+      (r.tags.length ? '<div class="mr-sub small">' + r.tags.map((t) => chip('#' + t, 'topic')).join(' ') + '</div>' : '') +
       '</div><code>' + esc(r.ref.kind) + '</code><span class="small faint">' + esc(r.ref.scope || 'global') +
       '</span><span class="w-ev-time">' + chip('r' + String(r.ref.rv || 0), 'mute') + ' ' +
       copyLinkBtn(objRoute(r.ref.kind, r.ref.scope || 'global', r.ref.name)) + '</span></div>';
   }).join('') || '<div class="ob-empty" data-objs-empty>' + esc(v.message || tr('当前过滤无命中')) +
-    (v.retry ? ' <button type="button" class="btn btn-chip sm" data-objs-retry>' + esc(tr('重试')) + '</button>' : '') + '</div>';
+    (v.retry ? ' <button type="button" class="btn btn-secondary sm" data-objs-retry>' + esc(tr('重试')) + '</button>' : '') + '</div>';
   const kinds = [...new Set([f.kind, ...(v.kinds || []).map((row) => row.value)].filter((kind) => kind && !separateObjectKind(kind)))];
   const services = [...new Set([f.service, ...(v.services || []).map((row) => row.value)].filter(Boolean))];
   const scopeVals = (f.scopeValues && f.scopeValues.length) ? f.scopeValues : (v.scopes || []);
   // #123：分页=上一页/下一页 + 计数形态；裸「1/16」清零；在册计数全屏只出这一处。
   const pager = v.server ? (v.pager + '<p class="small faint">' + esc(tr('在册 ') + v.registered +
     tr(' 个 · 匹配 ') + (v.total ?? '…') + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</p>') : ('<div class="obj-pager">' +
-    '<button type="button" class="btn btn-chip sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-objs-page="next"' + (v.page >= v.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-objs-page="prev"' + (v.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-objs-page="next"' + (v.page >= v.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('第 ') + v.page + tr(' 页 · 共 ') + v.pages + tr(' 页 · 在册 ') + v.registered +
       tr(' 个 · 匹配 ') + v.total + tr(' · 本页 ') + v.rows.length + tr(' 条')) + '</span></div>');
   const browse = f.editableOnly === false;
@@ -2128,7 +2129,7 @@ export function objlistScreenHtml(view, filters) {
     v.server ? filterSearch({ label: tr('标签过滤'), placeholder: tr('标签'), name: 'tag', attrs: 'data-objs-tag', value: f.tag })
       : filterSelect({ label: tr('标签'), attrs: 'data-objs-tag', value: f.tag, options: f.tagValues, all: tr('全部标签') }),
     filterSearch({ label: tr('搜索对象'), attrs: 'data-objs-q', value: f.q }),
-    '<button type="button" class="btn btn-chip sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button>') +
+    '<button type="button" class="btn btn-secondary sm" data-objs-filter>' + esc(tr('应用过滤')) + '</button>') +
     '<section class="card objlist-results" data-objs-results><div class="objlist-result objlist-result-head" aria-hidden="true">' +
     ['名称', '类型', '作用域', '版本'].map((label) => '<span>' + esc(tr(label)) + '</span>').join('') + '</div>' +
     body + '<div class="objlist-page">' + pager + '</div></section>';
@@ -2170,7 +2171,7 @@ export function draftWithEnabledToggled(content) {
 }
 
 /** Detail has one edit entry. Only the field editor offers paste and AI drafting. */
-export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml, delBtnHtml = '', returnTo = 'objlist', viewing = false, editFrom = '') {
+export function objEditScreenHtml(ref, content, edit, session, relatedHtml, briefHtml, extraAction = null, returnTo = 'objlist', viewing = false, editFrom = '') {
   const o = ref || {};
   const agent = o.kind === "Agent";
   const editing = edit.editable && !viewing;
@@ -2181,16 +2182,17 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
   const design = ['Workflow', 'ChatMode', 'NodeExecuteOps'].includes(o.kind);
   const scheme = design || isLayeredDocument(doc);
   const structured = editing || scheme;
-  const editActions = viewing
-    ? '<a class="btn btn-primary sm" data-of-direct href="#/' + esc(editHref) + '">' + esc(tr('编辑')) + '</a>'
-    : editEntryHtml(o, 'AI 起草', false) +
-      '<button type="button" class="btn btn-secondary sm" data-of-open>' + esc(tr('粘贴并应用')) + '</button>' + delBtnHtml;
-  const actions = (viewing && o.builtin ? delBtnHtml : '') +
-    (o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default'
-    ? chipGo(tr('出厂 Scheme'), 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md', 'acc', true) : '') +
-    (viewing && (/^[A-Za-z]+Scheme$/.test(o.kind) || o.kind === 'Workflow')
-      ? '<a class="lk" href="#/' + esc(listRoute('fork', {ref:[o.kind,o.scope,o.name].join('/')})) + '">Fork</a>' : '') +
-    (edit.editable ? editActions : '');
+  const actions = actionBar('object-actions', [
+    !agent && { label: backLabel, variant: 'ghost', route: returnTo },
+    viewing && edit.editable && { label: '编辑', variant: 'primary', route: editHref, attrs: 'data-of-direct' },
+    !viewing && edit.editable && editEntryAction(o, 'AI 起草', false),
+    !viewing && edit.editable && { label: '粘贴并应用', attrs: 'data-of-open' },
+    o.kind === 'Scheme' && o.scope === 'builtin' && o.name === 'default' &&
+      { label: '出厂 Scheme', route: 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md' },
+    viewing && (/^[A-Za-z]+Scheme$/.test(o.kind) || o.kind === 'Workflow') &&
+      { label: 'Fork', route: listRoute('fork', { ref: [o.kind, o.scope, o.name].join('/') }) },
+    (viewing ? o.builtin : edit.editable) && extraAction,
+  ]);
   const body = (design ? designSection() : '') + (scheme
     ? sourceSection(content, !editing || !/^[A-Za-z]+Scheme$/.test(o.kind)) +
       '<details class="workspace-surface of-panel object-document of-doc" data-object-document open>' +
@@ -2211,8 +2213,7 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
     ? '<p class="small faint">' + esc([edit.word, edit.reason].filter(Boolean).join(' · ')) + '</p>' : '';
   const summary = agent
     ? agentOverviewHtml(o, content, actions, returnTo, restriction + body)
-    : workspaceHeading(title, '<a class="btn btn-ghost sm" href="#/' + esc(returnTo) + '">' + esc(tr(backLabel)) +
-      '</a>' + actions, [o.kind, o.scope, title === o.name ? '' : o.name, o.rv ? 'r' + o.rv : ''].filter(Boolean).join(' · ')) +
+    : workspaceHeading(title, actions, [o.kind, o.scope, title === o.name ? '' : o.name, o.rv ? 'r' + o.rv : ''].filter(Boolean).join(' · ')) +
       restriction + (viewing && o.kind === 'Provider'
         ? '<section class="workspace-surface" data-provider-health aria-live="polite"></section>' : '') +
       (viewing && o.kind === 'ConnectorOps' && o.scope === 'global'
@@ -2242,7 +2243,7 @@ function chatMessages(rows) {
 function sessionDraftHtml(s) {
   if (!s.drafts.length) return '';
   const chips = s.drafts.map((d, i) =>
-    '<button type="button" class="btn btn-chip sm' + (i === s.active ? ' active' : '') + '" data-objs-draft="' + i + '">' + esc(tr('草稿 ') + (i + 1)) + '</button>').join(' ');
+    '<button type="button" class="btn btn-secondary sm' + (i === s.active ? ' active' : '') + '" aria-pressed="' + (i === s.active) + '" data-objs-draft="' + i + '">' + esc(tr('草稿 ') + (i + 1)) + '</button>').join(' ');
   return '<span class="draft-count small faint" data-objs-draft-n>' + esc(s.drafts.length + tr(' 条草稿')) +
     '</span>' + chips + (s.changed ? '<div class="mt-2 mh-220 kit-scroll">' + renderDiff(s.lines, 40) + '</div>' : '');
 }
@@ -2297,7 +2298,7 @@ export function renderList(el, ctx, opts) {
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('对象工作台'),
     '<button type="button" class="btn btn-primary sm" data-obj-create title="' +
     esc(tr('新建对象：描述需求 → AI 起草 → 确认 Apply（默认对话入口）')) + '">' + esc(tr('+ 新建')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-obj-create-form title="' +
+    '<button type="button" class="btn btn-secondary sm" data-obj-create-form title="' +
     esc(tr('表单手填新建（默认请用对话新建）')) + '">' + esc(tr('表单新建')) + '</button>') +
     objlistScreenHtml(view, listState) + '</div>';
   bindList(el, rowCtx, listState, tagIndex, view.server);
@@ -2667,9 +2668,9 @@ function renderObjectEditor(el, ctx, model, { read, draftRead, current }) {
   const related = managedObjectStatusHtml(doc.runtime) + extras.drafts +
     '<div data-obj-trace></div><div data-obj-chain></div>' + extras.cards;
   el.innerHTML = viewing
-    ? objEditScreenHtml(ref, display, edit, session, related, brief, ref.builtin ? objDeleteBtnHtml(ref, ctx) : '', back, true, legacyRoute)
+    ? objEditScreenHtml(ref, display, edit, session, related, brief, ref.builtin ? objDeleteAction(ref, ctx) : '', back, true, legacyRoute)
     : objEditScreenHtml(ref, display, edit, session, related, brief,
-      read.ok && edit.editable ? objDeleteBtnHtml(ref, ctx) : '', editBack);
+      read.ok && edit.editable ? objDeleteAction(ref, ctx) : '', editBack);
   bindObjectFields(el, ctx, model, viewing, review, current);
   extras.mount?.();
   bindObjectDetails(el, ctx, model, viewing, current);
@@ -2959,7 +2960,7 @@ async function hydrateProviderCreate(el, ctx) {
       prow('go', '', tr('Go module proxy')) +
       prow('apt', '', tr('apt mirror')) +
       '</div><div class="mt-25 d-flex gap-2 align-items-center">' +
-      '<button type="button" class="btn btn-chip sm" data-prov-create>' + esc(tr('创建 Provider')) + '</button>' +
+      '<button type="button" class="btn btn-secondary sm" data-prov-create>' + esc(tr('创建 Provider')) + '</button>' +
       '<span class="small faint" data-prov-create-msg></span></div>';
     const profile = form.querySelector('[data-prov-new="profile"]');
     if (ctx.api.modelProfiles) void ctx.api.modelProfiles().then(r => {
@@ -3058,7 +3059,7 @@ async function hydrateAgentProviderBinding(el, ctx, ref) {
   const provs = (ctx.store.objects() || []).filter((o) => o.kind === 'Provider');
   // 默认只读行（当前绑定值+修改按钮——表单不占页面）
   slot.innerHTML = '<div class="ob-ctx">' + chip(tr('默认 Provider: ') + cur, 'ok') + ' ' +
-    '<button type="button" class="btn btn-chip sm" data-bind-open>' + esc(tr('修改绑定')) + '</button> ' +
+    '<button type="button" class="btn btn-secondary sm" data-bind-open>' + esc(tr('修改绑定')) + '</button> ' +
     '<span class="small faint">rv=' + esc(String(rv)) + '</span></div>';
   const openBtn = slot.querySelector('[data-bind-open]');
   if (!openBtn) return;
@@ -3069,7 +3070,7 @@ async function hydrateAgentProviderBinding(el, ctx, ref) {
       '<span class="small faint">' + esc(tr('spec.defaultProvider（缺省 openai-default；不同 Agent 可绑不同 Provider）')) + ':</span>' +
       '<select class="inp kx-max-width-220px" data-bind-pick ><option value="">' + esc(tr('— 选择在册 Provider（') + provs.length + tr(' 在册）')) + ' —</option>' + opts + '</select>' +
       '<input class="inp mono w-170" data-bind-free  placeholder="' + esc(tr('或手填 provider 名')) + '" />' +
-      '<button type="button" class="btn btn-chip sm" data-bind-save>' + esc(tr('保存绑定')) + '</button>' +
+      '<button type="button" class="btn btn-secondary sm" data-bind-save>' + esc(tr('保存绑定')) + '</button>' +
       '<span class="small faint" data-bind-msg></span></div>';
     const pick = form.querySelector('[data-bind-pick]');
     const free = form.querySelector('[data-bind-free]');

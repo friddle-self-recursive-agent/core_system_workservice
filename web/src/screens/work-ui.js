@@ -21,7 +21,7 @@ export function workFilters(values, facets = {}, keys = ['scope','system','tag']
 
 export function workLabels(row) {
   return `<span class="work-labels" aria-label="${esc([row.scope,row.system,...(row.tags||[])].filter(Boolean).join(' · '))}"><span>Scope · ${esc(row.scope || '—')}</span>
-    <span>${t('系统')} · ${esc(row.system || tr('未标注'))}</span>${(row.tags||[]).map(tag=>`<span class="chip tiny mute">${esc(tag)}</span>`).join('')}</span>`;
+    <span>${t('系统')} · ${esc(row.system || tr('未标注'))}</span>${(row.tags||[]).map(tag=>`<span class="chip tiny topic">${esc(tag)}</span>`).join('')}</span>`;
 }
 
 export function runLink(row) {

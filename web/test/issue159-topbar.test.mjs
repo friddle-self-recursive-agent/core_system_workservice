@@ -87,7 +87,10 @@ test('#159 深色覆盖：容器 token + 整页背景 + 首页硬白卡收口', 
   assert.match(THEME_CSS, /--bg: #16181d/, '页面底色 token 覆盖');
   assert.match(THEME_CSS, /--panel: #1f2128/, '卡片底色 token 覆盖');
   /* #385：.home-build 随首页版本行退役退场——版本唯一展示=侧栏底角 side-foot 版本钮。 */
+  const home = SRC('../styles/home.css');
   for (const sel of ['.home-box', '.home-recent-chip', '.home-entry']) {
-    assert.ok(THEME_CSS.includes(sel), sel + ' 硬编码浅底已收口');
+    const start = home.indexOf(sel + ' {');
+    assert.ok(start >= 0, sel);
+    assert.match(home.slice(start, home.indexOf('}', start)), /background: var\(--panel\)/, sel);
   }
 });

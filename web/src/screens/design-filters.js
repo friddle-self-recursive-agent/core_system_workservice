@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { designListRoute, saveTagRailCollapsed, tagRailCollapsed } from './design-navigation.js';
@@ -64,7 +65,7 @@ export function designFiltersHtml(data, filters) {
     <form data-dd-search role="search">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
       <input type="search" name="q" aria-label="${esc(tr('搜索设计文档'))}" placeholder="${esc(tr('搜索名称、简述或标签'))}" value="${esc(filters.q || '')}">
-      <button type="submit">${esc(tr('搜索'))}</button>
+      ${btn('搜索', { type: 'submit', variant: 'primary' })}
     </form>
     ${picker('scope', tr('作用域'), tr('搜索作用域'), data.scopeCounts, filters)}
     ${filters.system_group || Object.keys(data.groupCounts || {}).some(k => k !== 'ungrouped')

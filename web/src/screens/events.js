@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 import { filterBar, filterSearch, filterSelect } from '../render/list-filters.js';
 /* events.js —— 事件管控（#209 一级 tab：发事件 + 事件流）+ 事件详情。列表按归档游标分页，过滤候选补读已有快照；
  * 详情=GET /v1/events/{id} 全文现读 + involved 可点链路 + 关联 run/session/loop 链路条
@@ -549,8 +550,8 @@ export function eventPageResultsHtml(result, state) {
   if (!result?.ok) {
     return emptyBox(tr('事件暂不可读'), result?.status === 400 ? tr('请重新打开事件列表。') : '',
       result?.status === 400 && state.cursor
-        ? chipGo(tr('回到第一页'), eventListRoute({ ...state, cursor: '' }), 'acc')
-        : '<button type="button" class="btn btn-chip sm" data-ev-retry>' + esc(tr('重试')) + '</button>');
+        ? btnGo(tr('回到第一页'), eventListRoute({ ...state, cursor: '' }), { variant: 'secondary' })
+        : '<button type="button" class="btn btn-secondary sm" data-ev-retry>' + esc(tr('重试')) + '</button>');
   }
   const rows = Array.isArray(result.data?.events) ? result.data.events : [];
   const hasFilter = !!(state.type || state.source || state.scope || state.level || state.q || state.object);
@@ -739,7 +740,7 @@ async function detailScreen(el, ctx, id) {
   const backRoute = lastListRoute || eventListRoute(parseEventQuery(stamp));
   el.innerHTML = '<div class="view-inner workspace-page">' + screenHead(tr('事件详情'), 'id=' + id) +
     '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('事件详情')) + '</span></div><div class="card-b">' + kv([[tr('状态'), chip(tr('现读中…'), 'mute')]]) + '</div></div>' +
-    '<div class="dh-actions mt-25">' + chipGo(tr('← 回事件管控'), backRoute, 'mute', false) + '</div></div>';
+    '<div class="dh-actions mt-25">' + btnGo(tr('← 回事件管控'), backRoute, { variant: 'ghost' }) + '</div></div>';
 
   const r = await ctx.api.event(id);
   if (!el.isConnected || hashOf() !== stamp) return; // 路由已变=丢弃

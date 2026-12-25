@@ -175,7 +175,7 @@ export function briefStateHtml(state) {
   if (s.failed) {
     return '<div class="obj-brief" data-obj-brief data-brief-state="failed">' +
       '<span class="small">' + esc(tr('简介生成失败（LLM 通道未出结果）——')) + '</span>' +
-      '<button type="button" class="btn btn-chip sm" data-obj-brief-retry>' + esc(tr('重试')) + '</button></div>';
+      '<button type="button" class="btn btn-secondary sm" data-obj-brief-retry>' + esc(tr('重试')) + '</button></div>';
   }
   const b = String(s.brief || '').trim();
   if (!b) {

@@ -1,5 +1,10 @@
 /* Console tokens for the Bootstrap components, shared by all screens and themes. */
 .cc-app {
+  --tag-ink: var(--palette-teal-800);
+  --tag-tint: var(--palette-teal-600);
+  --ok-text: color-mix(in srgb, var(--ok) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--warn) 46%, var(--text));
+  --danger-text: color-mix(in srgb, var(--danger) 64%, var(--text));
   --bs-body-color: var(--text);
   --bs-body-bg: var(--panel);
   --bs-secondary-color: var(--text-2);
@@ -70,7 +75,7 @@
   --bs-btn-hover-bg: var(--danger-dim);
   --bs-btn-hover-border-color: transparent;
 }
-.cc-app :is(.btn-chip, .btn-ghost.active, .btn-ghost.tag-type-on, .fchip.on) {
+.cc-app :is(.btn-chip, .btn-ghost.active, .btn-ghost[aria-current="page"], .btn-ghost.tag-type-on, .fchip.on) {
   --bs-btn-color: var(--ds-accent-text);
   --bs-btn-bg: var(--accent-dim);
   --bs-btn-border-color: var(--ds-accent-border);
@@ -82,9 +87,16 @@
   --bs-btn-border-radius: var(--rad-pill);
   --bs-btn-font-size: var(--fs-small);
   --bs-btn-padding-x: var(--sp-3);
-  min-height: 34px;
 }
 .cc-app .fchip { min-height: 28px; }
+.cc-app .btn-secondary:is(.active, .is-active, [aria-pressed="true"]) {
+  --bs-btn-color: var(--ds-accent-text);
+  --bs-btn-bg: var(--accent-dim);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-active-color: var(--ds-accent-text);
+  --bs-btn-active-bg: var(--accent-dim);
+  --bs-btn-active-border-color: var(--accent);
+}
 .cc-app .btn:is(.sm, .tiny, .btn-sm) {
   --bs-btn-padding-x: var(--sp-3);
   --bs-btn-font-size: var(--fs-small);
@@ -107,11 +119,13 @@
   --bs-dropdown-item-padding-x: var(--sp-3);
   --bs-dropdown-item-padding-y: var(--sp-2);
   top: calc(100% + var(--sp-1)); inset-inline-end: 0;
-  padding: var(--sp-1); box-shadow: var(--shadow); max-height: 60dvh; overflow-y: auto;
+  padding: var(--sp-1); box-shadow: var(--shadow); max-height: min(45dvh, 400px); overflow-y: auto;
+  max-width: calc(100vw - 32px);
 }
+.cc-app .kit-actions .dropdown-menu.kit-above { top: auto; bottom: calc(100% + var(--sp-1)); }
 .cc-app .kit-actions .dropdown-menu.kit-align-start { inset-inline: 0 auto; }
 .cc-app .kit-actions .dropdown-item {
-  border-radius: var(--rad-sm); font: inherit; min-height: 36px; text-decoration: none;
+  border-radius: var(--rad-sm); font: inherit; min-height: 36px; text-decoration: none; white-space: normal; overflow-wrap: anywhere;
 }
 .cc-app .kit-actions .dropdown-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .cc-app .kit-actions .kit-danger { color: var(--danger); }
@@ -134,16 +148,44 @@
 }
 .cc-app .chip { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .cc-app .chip.small { --bs-badge-font-size: var(--fs-small); --bs-badge-padding-x: var(--sp-3); }
-.cc-app .chip.kind, .cc-app .tag { font-family: var(--mono); }
-.cc-app .tag { --bs-badge-border-radius: var(--rad-sm); }
+.cc-app .chip.kind { font-family: var(--mono); }
 .cc-app :is(.chip, .tag).click { cursor: pointer; }
-.cc-app :is(.chip, .tag).click:hover { border-color: var(--accent); color: var(--accent); }
-.cc-app .chip.ok { background: var(--ok-dim); border-color: var(--ok-border); }
-.cc-app .chip.warn { background: var(--warn-dim); border-color: var(--warn-border); }
-.cc-app .chip.danger, .cc-app .nav-badge { background: var(--danger-dim); border-color: var(--danger-border); }
-.cc-app .chip.esc { background: var(--esc-dim); border-color: var(--esc-border); }
-.cc-app .chip.llm { background: var(--llm-dim); border-color: var(--llm-border); }
-.cc-app .chip.acc { background: var(--accent-dim); border-color: var(--ds-accent-border); --bs-badge-color: var(--ds-accent-text); }
+.cc-app .chip.click:not(.topic, .kind, .llm):hover { border-color: var(--accent); color: var(--ds-accent-text); }
+.cc-app .chip.ok { background: var(--ok-dim); border-color: var(--ok-border); --bs-badge-color: var(--ok-text); }
+.cc-app .chip.warn { background: var(--warn-dim); border-color: var(--warn-border); --bs-badge-color: var(--warn-text); }
+.cc-app :is(.chip.danger, .chip.bad, .nav-badge) {
+  background: var(--danger-dim); border-color: var(--danger-border); --bs-badge-color: var(--danger-text);
+}
+.cc-app .chip.esc { background: var(--esc-dim); border-color: var(--esc-border); --bs-badge-color: color-mix(in srgb, var(--esc) 55%, var(--text)); }
+
+/* Topic, resource and model labels share a quiet hue. Heat indicates relevance, never a status or selection. */
+.cc-app[data-theme="dark"] {
+  --tag-ink: var(--palette-teal-200);
+  --tag-tint: var(--palette-teal-400);
+}
+.cc-app :is(.metadata-tag, .doc-heat [data-heat], .ddedit-rel-score, .tag, .chip.topic, .chip.kind, .chip.llm) {
+  --tag-fill: 6%;
+  display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1);
+  max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-decoration: none;
+  font-size: var(--fs-micro); font-weight: 500; line-height: 18px;
+  padding: 2px var(--sp-2); border-radius: var(--rad-pill);
+  color: var(--tag-ink);
+  background: color-mix(in srgb, var(--tag-tint) var(--tag-fill), var(--panel));
+  border: 1px solid color-mix(in srgb, var(--tag-tint) calc(var(--tag-fill) + 9%), var(--panel));
+}
+.cc-app :is(.metadata-tag, .doc-heat [data-heat], .ddedit-rel-score)[data-heat="1"] { --tag-fill: 9%; }
+.cc-app :is(.metadata-tag, .doc-heat [data-heat], .ddedit-rel-score)[data-heat="2"] { --tag-fill: 12%; }
+.cc-app :is(.metadata-tag, .doc-heat [data-heat], .ddedit-rel-score)[data-heat="3"] { --tag-fill: 15%; }
+.cc-app :is(.metadata-tag, .doc-heat [data-heat], .ddedit-rel-score)[data-heat="4"] { --tag-fill: 18%; }
+.cc-app .metadata-tag small { font-size: inherit; }
+.cc-app :is(a.metadata-tag, .doc-heat a, .tag.click, .chip.click:is(.topic, .kind, .llm)):hover {
+  color: var(--tag-ink); border-color: var(--tag-tint); text-decoration: underline; text-underline-offset: 3px;
+}
+.cc-app :is(.metadata-tag, .doc-heat a, .chip.click, .tag.click):focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+
+.cc-app .chip.self, .cc-app .chip.acc { background: var(--accent-dim); border-color: var(--ds-accent-border); --bs-badge-color: var(--ds-accent-text); }
 
 .cc-app :is(.card, .setup-card) {
   --bs-card-spacer-x: var(--sp-4);
@@ -192,13 +234,6 @@
 }
 .cc-app .collection-card .h-right { min-width: 0; max-width: 100%; }
 .cc-app .collection-empty { padding: var(--sp-4); }
-.cc-app .collection-card .chip:is(.warn, .ok, .acc, .esc) {
-  --bs-badge-color: color-mix(in srgb, var(--tone) 66%, var(--text));
-}
-.cc-app .collection-card .chip.warn { --tone: var(--warn); }
-.cc-app .collection-card .chip.ok { --tone: var(--ok); }
-.cc-app .collection-card .chip.acc { --tone: var(--accent); }
-.cc-app .collection-card .chip.esc { --tone: var(--esc); }
 .cc-app .card-h { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .cc-app .setup-card { padding: 24px; }
 
@@ -301,7 +336,7 @@
   .cc-app .placeholder-glow .placeholder, .cc-app .skel-row .skel { animation: none; }
 }
 .cc-app .chat-modal-acts { display: flex; gap: var(--sp-1); flex: none; }
-.cc-app :is(button, input, select, textarea)[hidden] { display: none; }
+.cc-app :is(button, input, select, textarea, .nav-badge, .chip, .tag, .badge)[hidden] { display: none; }
 
 /* Separate navigation choices from actions. Only the current view is tinted. */
 .cc-app :is(.settings-tabs, .object-catalogue-tabs, .chat-list-tabs, .wf-cleanup-tabs) .btn-chip:not(.active, [aria-current="page"], [aria-selected="true"]) {
@@ -318,9 +353,6 @@
 .cc-app :is(.ap-tab, .nav-item).active { color: var(--ds-accent-text); }
 .cc-app a.nav-item { border-radius: var(--rad); }
 .cc-app .chip.click:hover { text-decoration: underline; text-underline-offset: 3px; }
-.cc-app .chip.ok { --bs-badge-color: color-mix(in srgb, var(--ok) 55%, var(--text)); }
-.cc-app .chip.warn { --bs-badge-color: color-mix(in srgb, var(--warn) 55%, var(--text)); }
-.cc-app :is(.chip.esc, .chip.danger, .nav-badge) { --bs-badge-color: color-mix(in srgb, var(--danger) 72%, var(--text)); }
 .cc-app :is(.chip, .nav-badge, .ap-tab-n, .filter-count) { font-variant-numeric: tabular-nums; }
 .cc-app .filter-count { font-size: var(--fs-micro); color: var(--text-2); }
 .cc-app .ap-tabs { flex-wrap: nowrap; overflow-x: auto; }

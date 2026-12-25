@@ -118,7 +118,7 @@ export function listScreen(el, ctx) {
       (allRuns && currentIsAdmin() && !state.err && !state.loading && total ?
         '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-clear-ended' +
           (state.clearingEnded ? ' disabled' : '') + '>' + esc(tr('清理已结束')) + '</button>' : '') +
-      '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
+      '<button type="button" class="btn btn-secondary sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
       '<div class="wf-runs-split">' +
       '<div class="wf-runs-side">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf, name => state.titles?.get(name) || workflowLabel({name}) || name) + '</div>' +
       '<div class="wf-runs-main">' + activityPanel(state.systems, state.system) + dimensions +
@@ -130,7 +130,7 @@ export function listScreen(el, ctx) {
             (judgeHidden ? tr('（已收起 ') + judgeHidden + tr(' 条仅判定）') : '') +
             (state.filter ? tr('（已过滤）') : ''), 'mute')) +
       (judgeHidden
-        ? '<button type="button" class="btn btn-chip sm" data-wf-show-judge title="' +
+        ? '<button type="button" class="btn btn-secondary sm" data-wf-show-judge title="' +
           esc(tr('仅判定运行=judge 判「不动手」即收敛的事件父运行')) + '">' +
           esc(state.showJudgeOnly ? tr('收起仅判定运行') : tr('显示仅判定运行（') + judgeHidden + tr(' 条）')) + '</button>'
         : '') +
@@ -312,7 +312,6 @@ export function listScreen(el, ctx) {
     el.querySelectorAll('[data-wf-ctab]').forEach((b) => {
       const on = String(b.getAttribute('data-wf-ctab')) === state.tab;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
-      b.style.fontWeight = on ? '700' : '400';
     });
     el.querySelector('[data-wf-runs]').hidden = state.tab !== 'runs';
     el.querySelector('[data-wf-definition]').hidden = state.tab !== 'list';
@@ -485,7 +484,7 @@ export function listScreen(el, ctx) {
       chip(rows.length + tr(' 条在册'), 'acc') + ' ' +
       (state.cleanup.hist.length
         ? chip(state.cleanup.hist.length + tr(' 个历史名'), 'mute') + ' ' +
-          '<button type="button" class="btn btn-chip sm" data-wf-goto-cleanup>' + esc(tr('去清理 →')) + '</button>'
+          '<button type="button" class="btn btn-secondary sm" data-wf-goto-cleanup>' + esc(tr('去清理 →')) + '</button>'
         : '') + ' ' +
       '<table class="tbl mt-2"><thead><tr><th>' + esc(tr('工作流')) + '</th><th>' +
         esc(tr('启停')) + '</th><th>' + esc(tr('最近运行')) + '</th><th>' + esc(tr('运行结果')) +

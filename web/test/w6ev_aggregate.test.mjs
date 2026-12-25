@@ -69,6 +69,6 @@ test('w6ev ⑤：每页继续折叠同因事件，明细和下一页均可访问
   assert.match(html, /<details class="ev-group"/)
   assert.match(html, /×15/)
   assert.equal((html.match(/data-go="event\/evt-/g) || []).length, 15)
-  assert.match(html, /cursor=second-page" data-list-next/)
+  assert.match(html, /cursor=second-page"[^>]* data-list-next/)
   assert.match(detailBodyHtml({ type: 'Escalate', involved }), /<div class="ev-head">Escalate/)
 })

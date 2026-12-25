@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 /* workflow-actions.js —— workflow 手动触发按钮 + 设计文档展示（后端 POST /v1/workflows/{name}/runs 已就绪，
  * run 类型=ManualRun、source 由后端标 ManualRun，前端只出「触发源=手动」形态）。
  * 两条行为分支（用户裁决）：
@@ -35,11 +36,18 @@ export function wfRunRouteOf(name, run) {
 /* ── 按钮/面板/结果 HTML（纯函数——机械直测口径） ── */
 
 /** 手动触发按钮 + 结果槽（结果槽就地回显 runId/深链/状态 chip——不弹走）。 */
-export function wfManualRunBtnHtml(wf) {
+export function wfManualRunAction(wf) {
   const ev = wfHasEventTriggers(wf);
-  return '<button type="button" class="btn btn-chip sm" data-wf-manual-run' + (ev ? ' data-wf-manual-run-event="1"' : '') +
-    ' data-nogo="1" title="' + esc(ev ? tr('选择触发事件并填参后手动触发一次 run') : tr('立即手动触发一次 run（timer 型免确认）')) + '">' +
-    esc(tr('手动触发')) + '</button><span class="ml-2" data-wf-run-result ></span>';
+  return {
+    label: '手动触发',
+    attrs: 'data-wf-manual-run' + (ev ? ' data-wf-manual-run-event="1"' : '') + ' data-nogo="1"',
+    title: ev ? tr('选择触发事件并填参后手动触发一次 run') : tr('立即手动触发一次 run（timer 型免确认）'),
+  };
+}
+
+export function wfManualRunBtnHtml(wf) {
+  const action = wfManualRunAction(wf);
+  return btn(action.label, action) + '<span class="ml-2" data-wf-run-result></span>';
 }
 
 /** 手动触发面板体（事件触发型）：声明事件类型勾选 + 可选 involved/level/dedupKey。 */
@@ -168,14 +176,12 @@ export function wfDesignDocsHtml(name, designRows = [], repoDocRows = []) {
     .map((o) => chipGo(String((o && o.path) || '').split('/').pop(),
       'designdoc/' + encodeURIComponent(String((o && o.repo) || 'core_design')) + '/' + encodeURIComponent(String((o && o.path) || '')),
       'acc', true, tr('该 workflow 的独立设计文档（WorkflowDesign）')));
-  return '<h2 class="sec-title">' + esc(tr('设计文档')) + '</h2>' +
-    '<div class="card wf-design-docs" data-wf-design-docs="1"><div class="card-h"><span class="h-title">' + esc(tr('设计文档')) + '</span></div><div class="card-b">' +
+  return '<div class="card wf-design-docs" data-wf-design-docs="1"><div class="card-h"><h2 class="h-title">' + esc(tr('设计文档')) + '</h2></div><div class="card-b">' +
     '<div class="d-flex flex-wrap gap-2 mb-2">' +
     chipGo(tr('concepts/workflow.md（canonical）'), wfDesignDocRoute(), 'acc', true, tr('workflow 设计文档（canonical）')) +
     (rows.length ? ' ' + rows.join(' ') : '') +
     (repoRows.length ? ' ' + repoRows.join(' ') : '') +
     '</div>' +
-    '<div class="small faint">' + esc(tr('修改 workflow = 修改 workflow 文档 → scheme 投影 → 代码接线（Apply 驱动，不在页面上发明第二真相）。')) + ' ' +
-    chipGo(tr('看三段式说明'), wfDesignDocRoute(), 'mute', true, tr('去设计文档看三段式 edit path')) + '</div>' +
+    '<div class="small faint">' + esc(tr('修改 workflow = 修改 workflow 文档 → scheme 投影 → 代码接线（Apply 驱动，不在页面上发明第二真相）。')) + '</div>' +
     '</div></div>';
 }

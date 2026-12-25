@@ -61,16 +61,6 @@ html[data-cc-theme="dark"] body {
   color-scheme: dark;
 }
 
-/* ---------- 硬编码浅底收口（home.css 的白卡/白 chip 改走 token） ---------- */
-.cc-app[data-theme="dark"] .home-box {
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-.cc-app[data-theme="dark"] .home-recent-chip,
-.cc-app[data-theme="dark"] .home-entry {
-  background: var(--panel);
-}
-
 .cc-app .doc-ov-card {
   background: var(--panel);
   border-color: var(--border);

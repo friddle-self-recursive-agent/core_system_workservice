@@ -32,7 +32,7 @@ export function directory(rows, entry, unavailable) {
     <label>${esc(t('系统组'))}<select class="inp" data-filter="system_group"><option value="">${esc(t('全部系统组'))}</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
     <label>系统状态<select class="inp" data-filter="state"><option value="">全部状态</option>${options([...rows.map(s=>s.state),f.state],f.state)}</select></label>
     <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
-    <button class="btn" data-clear-filters>清空筛选</button>
+    <button class="btn btn-secondary" data-clear-filters>清空筛选</button>
     <span data-count aria-live="polite"></span></div>
     ${unavailable ? '<p class="note">系统分组读取失败，可刷新重试。</p>' : ''}
     <div class="sm-list" data-directory></div>`;
@@ -86,7 +86,7 @@ export function systemDetail(s, entry, rules, plan) {
     ['关联对象',['providers','agents','aliases','pools','secrets']],
     ['运行时',['reports','events','workReports','approvals','sessions']]];
   const navigation = sections.map(([label,keys])=>'<section><h3>'+esc(t(label))+'</h3>'+keys.map(k=>
-    '<a class="btn" href="'+route(k)+'"'+(tab===k?' aria-current="page"':'')+'>'+icon(tabs[k][1])+esc(t(tabs[k][0]))+'</a>'
+    '<a class="btn btn-ghost" href="'+route(k)+'"'+(tab===k?' aria-current="page"':'')+'>'+icon(tabs[k][1])+esc(t(tabs[k][0]))+'</a>'
   ).join('')+'</section>').join('');
   return `<a class="lk" href="${url(filters(entry))}">‹ 返回系统管理</a>
     <section class="sm-summary">
@@ -106,7 +106,7 @@ export function systemDetail(s, entry, rules, plan) {
       <p>请先核实本次执行机日志、进程已退出、工作区已解锁且未交付。未产生会话时填 launchFailure。已有失败回执但缺执行机观察时填 sessionFailure 和原 session。两种证据只能选一种。</p>
       <p>请提供本次尝试的标识、执行机、观察时间和锁状态。证据中填写退出时间 finishedAt 和原始日志摘要 logSHA256。无法确认时请保留现场。提交后由 SystemLoop 发起恢复询问。</p>
       <label>执行机观察记录（JSON）<textarea class="inp" rows="6" data-launch-report maxlength="8192" placeholder="仅填写结构化观察和日志摘要值，请勿粘贴日志正文或凭据"></textarea></label>
-      <button type="button" class="btn" data-launch-submit>提交失败证据</button>
+      <button type="button" class="btn btn-secondary" data-launch-submit>提交失败证据</button>
       <p role="status" data-launch-feedback></p></details>` : ''}
     </section>
     <div class="sm-dimensions"><nav class="sm-tabs" aria-label="系统详情">${navigation}</nav>
@@ -134,7 +134,7 @@ function workflowPanel(data,s) {
       const parts=ref.split('/');
       return `<div class="sm-row"><a class="lk" href="#/obj/${parts.map(encodeURIComponent).join('/')}">${esc(ref)}</a>
         ${shared.has(ref) ? `<span class="faint">${esc(t('系统组默认')+' · '+shared.get(ref).join('、'))}</span>` : ''}
-        <a class="btn sm" href="#/workflows?system=${encodeURIComponent(s.name)}&amp;wf=${encodeURIComponent(parts.at(-1))}">查看运行</a></div>`;
+        <a class="btn btn-secondary sm" href="#/workflows?system=${encodeURIComponent(s.name)}&amp;wf=${encodeURIComponent(parts.at(-1))}">查看运行</a></div>`;
     }).join('') || '<p>暂无关联的工作流。</p>');
 }
 
@@ -146,9 +146,9 @@ async function reports(panel, api, s, page=1) {
   panel.innerHTML=`<div class="cg-bar"><h3>运行与报告</h3><a class="lk" href="#/work-traces?system=${encodeURIComponent(s.name)}">查看系统工作报告 ↗</a></div>`+(runs.filter(x=>x.system===s.name).map(run=>{
     const path=`#/wf/${encodeURIComponent(run.workflow)}/r/${Number(run.run)}`;
     return `<div class="sm-row"><a class="lk" href="${path}">#${Number(run.run)}　${esc(run.workflow)}</a>
-      <span>${esc(runStatusWord(run))}</span><a class="btn sm" href="${path}">执行详情</a>
-      ${run.involved?.startsWith('ChangePlan/') ? `<a class="btn sm" href="${path}?tab=acceptance">查看验收报告</a>` : ''}</div>`;
-  }).join('') || '<p>暂无相关运行。</p>')+ (pages>1 ? `<div class="cg-bar"><button class="btn" data-prev ${page===1?'disabled':''}>上一页</button>${page} / ${pages}<button class="btn" data-next ${page>=pages?'disabled':''}>下一页</button></div>`:'');
+      <span>${esc(runStatusWord(run))}</span><a class="btn btn-secondary sm" href="${path}">执行详情</a>
+      ${run.involved?.startsWith('ChangePlan/') ? `<a class="btn btn-secondary sm" href="${path}?tab=acceptance">查看验收报告</a>` : ''}</div>`;
+  }).join('') || '<p>暂无相关运行。</p>')+ (pages>1 ? `<div class="cg-bar"><button class="btn btn-secondary" data-prev ${page===1?'disabled':''}>上一页</button>${page} / ${pages}<button class="btn btn-secondary" data-next ${page>=pages?'disabled':''}>下一页</button></div>`:'');
   if(pages>1) for(const [sel,num] of [['[data-prev]',page-1],['[data-next]',page+1]]) panel.querySelector(sel).onclick=()=>reports(panel,api,s,num);
 }
 
@@ -188,7 +188,7 @@ export async function bindDetail(root,api,data,s,entry) {
   const scopes=sortedNames([...instances.map(i=>i.scope),...metrics.map(m=>m.scope)]);
   const current=scopes.includes(entry.scope) ? entry.scope : '';
   panel.innerHTML=`<div class="cg-bar"><h3>运行状态</h3><span></span><label>指标 Scope
-    <select class="inp" data-metric-scope><option value="">全部 Scope</option>${options(scopes,current)}</select></label><button class="btn sm" data-refresh-observations>刷新状态</button></div>
+    <select class="inp" data-metric-scope><option value="">全部 Scope</option>${options(scopes,current)}</select></label><button class="btn btn-secondary sm" data-refresh-observations>刷新状态</button></div>
     <div data-observations aria-live="polite"></div>`;
   const select=panel.querySelector('select');
   const draw=()=>{

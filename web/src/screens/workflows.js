@@ -1,4 +1,4 @@
-import { actionBar } from '../ui/kit.js';
+import { actionBar, btn } from '../ui/kit.js';
 import { createNodeInspector } from './workflow-node-inspector.js';
 import { renderAssistant } from './workflow-receipt.js';
 import { editDisplay } from './workflow-display.js';
@@ -92,7 +92,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const shell = el.querySelector('[data-run-detail]');
   const inspector = createNodeInspector(shell, stamp, hydrateSection);
   const current = () => shell.isConnected && hashOf() === stamp;
-  const back = chipGo(tr('返回工作流'), 'wf/' + encodeURIComponent(name), 'mute');
+  const back = btn('返回工作流', { route: 'wf/' + encodeURIComponent(name), variant: 'ghost' });
   shell.addEventListener('click', event => {
     if (!event.target.closest('[data-run-display]')) return;
     void editDisplay(ctx, run, 'run', change => {
@@ -104,7 +104,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   function showUnavailable(error) {
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '</div>' +
       emptyBox(tr('运行详情'), error) +
-      '<button type="button" class="btn" data-run-refresh>' + esc(tr('重试')) + '</button>';
+      '<button type="button" class="btn btn-secondary sm" data-run-refresh>' + esc(tr('重试')) + '</button>';
   }
 
   function approvalActions() {
@@ -113,7 +113,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       return '<p class="small faint">' + esc(tr('已批准，等待引擎继续执行')) + '</p>';
     }
     return '<div class="run-node-actions">' +
-      chipGo(tr('查看审批详情'), 'approvals/' + encodeURIComponent(runNo), 'warn') +
+      btn('查看审批详情', { route: 'approvals/' + encodeURIComponent(runNo) }) +
       '<button type="button" class="btn btn-primary sm" data-gate-act="grant">' + esc(tr('批准继续')) + '</button>' +
       '<button type="button" class="btn btn-ghost btn-danger sm" data-gate-act="reject">' + esc(tr('驳回终止')) + '</button></div>';
   }
@@ -137,7 +137,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
         esc(tr('返回运行')) + ' #' + runNo + '</a></div>' + (planReportHtml(planReport, true) ||
         (planReport === undefined ? esc(tr('正在读取验收报告…')) :
-          '<p>' + esc(tr('未找到与本次运行匹配的验收计划')) + '</p><button class="btn" data-run-refresh>' +
+          '<p>' + esc(tr('未找到与本次运行匹配的验收计划')) + '</p><button class="btn btn-secondary" data-run-refresh>' +
           esc(tr('重试')) + '</button>'));
       if (open.has('plan-checks')) shell.querySelector('[data-run-section="plan-checks"]')?.setAttribute('open', '');
       const locate = shell.querySelector('[data-report-locate]');

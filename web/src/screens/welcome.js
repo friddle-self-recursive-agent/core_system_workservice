@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* welcome.js —— 总览大屏（2026-11-26 用户裁决：总览=大屏；§19.3 就地批闸+点火接通路）：
  *   统计条 + 当前循环卡 + 三大区（正在跑的 Workflows / 最近需要的审批 / 核心 Agent）。
  *   #/service/:name 复用同布局投影 ServiceDesc 视角（后续 ServiceAgent 登录即此视图）。
@@ -285,7 +286,7 @@ function pendingRunRowHtml(x, infoHtml = '') {
      * 人批准前看不到 run 全貌）。#160：run 类行仍只去运行详情，不进审批详情页。 */
     (runRoute
       ? '<button class="btn btn-ghost sm" data-go="' + esc(runRoute) + '">' + esc(tr('运行详情')) + '</button>' : '') +
-    '<button class="btn btn-chip sm"' + btnAttrs('grant') + '>' + esc(tr('批准继续')) + '</button>' +
+    '<button class="btn btn-secondary sm"' + btnAttrs('grant') + '>' + esc(tr('批准继续')) + '</button>' +
     '<button class="btn btn-ghost btn-danger sm"' + btnAttrs('reject') + '>' + esc(tr('驳回终止')) + '</button>' +
     '</div></div>';
 }
@@ -566,7 +567,7 @@ function dashLayout(ctx, opts) {
       runningWorkflowsHtml(ctx, scope) + '</div>' +
       '<div class="dash-zone" data-wf-metrics-box>' + zoneHead(tr('运行指标'), 'metrics/workflows') +
         '<div class="card" data-wf-metrics-card><div class="card-b">' +
-        chipGo(tr('查看工作流耗时与用量'), 'metrics/workflows', 'acc', false) + '</div></div></div>' +
+        btnGo(tr('查看工作流耗时与用量'), 'metrics/workflows', { variant: 'secondary' }) + '</div></div></div>' +
     '</div>' +
     '<div class="dash-zone">' + zoneHead(tr('核心 Agent'), 'tree') + agentsHtml(ctx, opts.coreAgents) + '</div>' +
     (opts.foot || '') +

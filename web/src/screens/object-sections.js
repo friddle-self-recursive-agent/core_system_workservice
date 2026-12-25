@@ -54,7 +54,7 @@ export function sourceSection(source, scheme) {
   const title = esc(tr(scheme ? 'Scheme 原文' : '查看原文'));
   const options = Array.from({ length: total }, (_, i) =>
     `<option value="${i}">${i + 1} / ${total}</option>`).join('');
-  return `<details class="workspace-surface of-panel of-original"${scheme ? ' open' : ''}>
+  return `<details class="workspace-surface of-panel of-original">
     <summary>${title}<small>${esc(tr('共 ') + lines.length + tr(' 行'))}</small></summary>
     <div class="of-tools">
       ${total > 1 ? `<div data-of-pager hidden>

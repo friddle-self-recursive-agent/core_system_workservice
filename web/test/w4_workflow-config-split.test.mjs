@@ -65,7 +65,7 @@ test('拆分模块导出各自职责面，且依赖单向、无循环', async ()
     'WF_ALIASES', 'wfApiRows', 'wfApiRuns', 'wfApiTasks', 'wfTaskIndex',
     'wfTaskKey', 'wfSessionAnchor', 'wfRealSession', 'wfHeadlessChip', 'wfSessionChip',
     'wfNodeStats', 'wfNodeGraphHtml', 'bindWfNodeGraph', 'wfExecState',
-    'wfFlowNodesHtml', 'wfRunNodesHtml', 'wfTasksHtml', 'wfRunsHtml', 'wfEditChips',
+    'wfFlowNodesHtml', 'wfRunNodesHtml', 'wfTasksHtml', 'wfRunsHtml', 'wfEditActions',
   ]) assert.notEqual(parts[key], undefined, `workflow-parts 缺少 ${key}`);
 
   assert.doesNotMatch(src('../src/screens/workflow-spec.js'), /from ['"]\.\/workflow-(studio|config)\.js['"]/, 'spec 不得反向依赖 studio/config');

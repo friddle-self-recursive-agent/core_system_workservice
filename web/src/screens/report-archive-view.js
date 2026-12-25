@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* report-archive-view.js —— #358 归档报告只读人读视图 + 会话发散入口。
  *
  * 用户裁决（2026-12-08 VLM 检查 / issue #358）：
@@ -226,7 +227,7 @@ export function reportArchiveViewHtml(model, rawYaml, opts) {
   return '<div class="view-inner workspace-page report-archive-screen" data-ra-screen>' +
     '<header class="ra-head"><div class="ra-head-top"><div class="ra-title-row">' +
     '<h1 class="ra-title">' + esc(title) + '</h1>' + chip(tr('归档产物 · 只读'), 'ok') +
-    '</div><div class="ra-actions">' + chipGo('← ' + tr('报告对象'), objectBrowseRoute({ format: 'report' }), 'mute', false, tr('返回报告对象')) + '</div></div>' +
+    '</div><div class="ra-actions">' + btnGo('← ' + tr('报告对象'), objectBrowseRoute({ format: 'report' }), { variant: 'ghost', title: tr('返回报告对象') }) + '</div></div>' +
     '<div class="ra-badges" data-ra-badges>' + badges.join(' ') + '</div></header>' +
     noticeHtml +
     '<div class="ra-grid"><main class="ra-main">' +

@@ -69,7 +69,7 @@ function controls(s) {
     case 'done':
       return pluginRows(s.plugins, false) + '<ul>' + (s.refs || []).map((r) =>
         `<li><a href="${linkObject(r)}">${esc(r)}</a></li>`).join('') + '</ul>' +
-        '<a class="btn btn-chip" href="#/tasks">返回任务</a> ' + form('restart', '', '导入另一个项目');
+        '<a class="btn btn-secondary" href="#/tasks">返回任务</a> ' + form('restart', '', '导入另一个项目');
     default:
       return '';
   }
@@ -86,7 +86,7 @@ export function render(el, ctx) {
   function draw(s) {
     current = s;
     el.innerHTML = `<section class="screen project-guide workspace-page" data-project-guide>
-      <header class="screen-head"><h1>项目导入 · Chat</h1><a class="btn btn-chip" href="#/tasks">任务</a></header>
+      <header class="screen-head"><h1>项目导入 · Chat</h1><a class="btn btn-secondary" href="#/tasks">任务</a></header>
       ${s.goal ? `<article class="card project-guide-user"><strong>你</strong><p>/goal ${esc(s.goal)}</p></article>` : ''}
       ${s.resources ? `<article class="card project-guide-user"><strong>现有资源</strong><p>${esc(s.resources)}</p></article>` : ''}
       <article class="card project-guide-message"><strong>Fio</strong>

@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 /* wf-design-edit.js —— #387 workflow 定义页/对象页「编辑设计」按钮 + YAML 展示面收口单点。
  *
  * 用户裁决（2026-12-09，workflow 定义页/gh-issue-trigger 实证）：
@@ -74,13 +75,20 @@ export function wfDesignGateOf(spec) {
 }
 
 /** 「编辑设计」按钮 HTML（两页同词位，data-nogo 防对象行点击吞事件）。 */
-export function wfDesignEditBtnHtml(name, designRef, spec) {
+export function wfDesignEditAction(name, designRef, spec) {
   const gate = wfDesignGateOf(spec);
-  return '<button type="button" class="btn btn-chip sm" data-wf-design-edit data-nogo="1" ' +
-    'data-wf-design-name="' + esc(String(name == null ? '' : name)) + '" ' +
-    'data-wf-design-ref="' + esc(String(designRef == null ? '' : designRef)) + '" ' +
-    'title="' + esc(tr('打开该 workflow 的设计文档编辑页（对话修改 → 对比 → 人审 Apply；scheme 随 design-first 投影）') +
-      ' · approvalGate: ' + gate.word) + '">' + esc(tr('编辑设计')) + '</button>';
+  return {
+    label: '编辑设计',
+    attrs: 'data-wf-design-edit data-nogo="1" data-wf-design-name="' + esc(String(name ?? '')) +
+      '" data-wf-design-ref="' + esc(String(designRef ?? '')) + '"',
+    title: tr('打开该 workflow 的设计文档编辑页（对话修改 → 对比 → 人审 Apply；scheme 随 design-first 投影）') +
+      ' · approvalGate: ' + gate.word,
+  };
+}
+
+export function wfDesignEditBtnHtml(name, designRef, spec) {
+  const action = wfDesignEditAction(name, designRef, spec);
+  return btn(action.label, action);
 }
 
 /** gate 档位展示 chip。 */
@@ -110,7 +118,7 @@ export function wfSchemeDeclHtml(rawYaml) {
       esc(tr('管理员手改 scheme（不推荐——编辑一律走设计文档）')) + '</summary>' +
       '<div class="small faint my-15">' +
       esc(tr('保存按当前版本 r 提交，版本变化报冲突；scheme 手改入口降级收起，常规编辑请点「编辑设计」。')) + '</div>' +
-      '<button type="button" class="btn btn-chip sm" data-wf-yaml-btn>' + esc(tr('打开手改入口')) + '</button></details>'
+      '<button type="button" class="btn btn-secondary sm" data-wf-yaml-btn>' + esc(tr('打开手改入口')) + '</button></details>'
     : '';
   return '<details class="wf-scheme-decl" data-wf-scheme-decl><summary class="ex-sum clickable">' +
     esc(tr('scheme 声明（只读折叠 · YAML 全文仅此一处）')) + '</summary>' + body + admin + '</details>';

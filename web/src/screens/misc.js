@@ -1,4 +1,4 @@
-import { actionBar, btn } from '../ui/kit.js';
+import { actionBar, btn, btnGo } from '../ui/kit.js';
 import { workFilters, proposalWork } from './work-ui.js';
 import { newProposal } from './new-proposal.js';
 import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
@@ -27,7 +27,7 @@ import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHt
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
   designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
-import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, referenceRoute, newReferenceLink, typeLabel } from './design-hierarchy.js';
+import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, referenceRoute, typeLabel } from './design-hierarchy.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -123,7 +123,7 @@ export function treeCatBarHtml(selected, haveCats) {
   const cats = selected == null ? ['design'] : selected;
   const btn = (c, label) => {
     const on = cats.includes(c);
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-tree-cat="' + c +
+    return '<button type="button" class="btn btn-secondary sm" data-tree-cat="' + c +
       '" aria-pressed="' + on + '">' + esc(label) + '</button>';
   };
   const note = haveCats ? '' : '<span class="tree-proj-note">' + chip(tr('分类说明暂未读到'), 'warn') +
@@ -290,8 +290,8 @@ export function treeRowHtml(item, q, docMap) {
 export function treePagerHtml(model) {
   const m = model || {};
   return '<div class="tree-pager">' +
-    '<button type="button" class="btn btn-chip sm" data-tree-page="prev"' + (m.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-tree-page="next"' + (m.page >= m.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-tree-page="prev"' + (m.page <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-tree-page="next"' + (m.page >= m.pages ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('第 ') + m.page + tr(' 页 / ') + m.pages + tr(' 页 · 命中 ') + m.total + tr(' 条')) + '</span>' +
     '</div>';
 }
@@ -501,17 +501,12 @@ export function designCatalogueHtml(data, filters) {
   });
   const filtered = filters.q || filters.scope || filters.system_group || filters.system || filters.tag || filters.docType;
   const reset = filtered
-    ? '<a class="dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
+    ? '<a class="btn btn-ghost sm dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +
     '<div class="design-catalogue-grid">' + rail + '<section class="workspace-surface"><div class="workspace-section-heading">' + expand + '<h2>' + esc(tr('文档')) +
-    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + (list.includes('data-dd-branch') ? '<button type="button" class="btn btn-ghost sm" data-dd-toggle-all>'+esc(tr('全部展开'))+'</button>' : '') + newReferenceLink(filters) + reset + '</div>' +
+    '</h2><span class="small faint">' + esc(String(data.count ?? files.length)) + '</span>' + (list.includes('data-dd-branch') ? '<button type="button" class="btn btn-ghost sm" data-dd-toggle-all>'+esc(tr('全部展开'))+'</button>' : '') + reset + '</div>' +
     (list ? '<ul class="workspace-list">' + list + '</ul>' : emptyBox(tr('没有匹配的设计文档'))) +
     listPagerHtml('designdoc', filtered ? filters : { ...filters, all: '1' }, data) + '</section></div>';
-}
-
-function alignLink(system, repo) {
-  return '<a class="btn btn-secondary sm" href="#/' + esc(listRoute('document-alignment', { system, repo })) +
-    '">' + esc(tr('文档对齐修复')) + '</a> ';
 }
 
 function designDocScreen(el, ctx) {
@@ -537,13 +532,17 @@ function designDocScreen(el, ctx) {
   }
   const filters = designFilters();
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
-    alignLink(filters.system) + chipGo(tr('cored 内置文档'), designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), 'mute')) +
+    actionBar('catalogue-actions', [
+      { label: '新建参考资料', route: referenceRoute(filters) },
+      { label: '文档对齐修复', route: listRoute('document-alignment', { system: filters.system }), more: true },
+      { label: 'cored 内置文档', route: designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), more: true },
+    ])) +
     '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
   const treeBox = el.querySelector('[data-dd-tree]');
   const showListError = (result) => {
     if (signal?.aborted || !treeBox?.isConnected) return;
     treeBox.innerHTML = designDocErrorHtml(tr('设计文档列表暂不可读'), result,
-      '<button type="button" class="btn btn-chip sm" data-dd-list-retry>' + esc(tr('重试')) + '</button>');
+      '<button type="button" class="btn btn-secondary sm" data-dd-list-retry>' + esc(tr('重试')) + '</button>');
     treeBox.querySelector('[data-dd-list-retry]')?.addEventListener('click', () => designDocScreen(el, ctx));
   };
   const load = () => ctx.api.request(designCatalogueQuery(filters), { signal }).then((response) => {
@@ -841,7 +840,7 @@ function proposalsScreen(el, ctx) {
     '</select></label> <button type="submit" class="btn btn-secondary">' + esc(tr('搜索')) + '</button>' + (shown.length ? searchReset : '') + '</form>';
   el.innerHTML = '<div class="view-inner workspace-page">' +
     screenHead(focusName ? tr('提案详情') : tr('需求提案'), '',
-      focusName ? chipGo(tr('返回提案列表'), back, 'mute', false) : '<a class="btn btn-primary sm" href="#/'+esc(create)+'">'+esc(tr('新建提案'))+'</a>') +
+      focusName ? btnGo(tr('返回提案列表'), back, { variant: 'ghost' }) : '<a class="btn btn-primary sm" href="#/'+esc(create)+'">'+esc(tr('新建提案'))+'</a>') +
     (focusName ? '' : search) +
     (shown.length ? '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr(focusName ? '提案内容' : '提案清单')) + '</span>' +
         (Number.isFinite(state.total) ? chip(state.total + tr(' 条提案'), 'mute') : '') + '</div><div class="card-b">' + cards + '</div></div>'

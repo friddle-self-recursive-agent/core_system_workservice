@@ -24,9 +24,12 @@ export function btn(label, { variant = 'secondary', type = 'button', sm = true, 
 // commands stay in the dropdown even if a primary command is unavailable.
 export function actionBar(id, actions) {
   const visible = [], more = [];
+  let hasPrimary = false;
   for (const a of actions.filter(Boolean)) {
     const menu = visible.length >= 3 || a.more || a.variant === 'danger';
-    (menu ? more : visible).push(btn(a.label, { ...a, menu }));
+    const variant = a.variant === 'primary' && hasPrimary ? 'secondary' : a.variant;
+    if (!menu && variant === 'primary') hasPrimary = true;
+    (menu ? more : visible).push(btn(a.label, { ...a, variant, menu }));
   }
   if (!visible.length && !more.length) return '';
   const popup = more.length ? '<div class="dropdown">' + btn('更多', {
@@ -45,8 +48,12 @@ export function bindActionBars(root) {
     menu.hidden = !open;
     menu.classList.toggle('show', open);
     if (open) {
-      menu.classList.remove('kit-align-start');
-      if (menu.getBoundingClientRect().left < 8) menu.classList.add('kit-align-start');
+      menu.classList.remove('kit-align-start', 'kit-above');
+      const rect = menu.getBoundingClientRect();
+      const anchor = button.getBoundingClientRect();
+      const height = button.ownerDocument.defaultView.innerHeight;
+      if (rect.left < 8) menu.classList.add('kit-align-start');
+      if (rect.bottom > height - 8 && anchor.top > height - anchor.bottom) menu.classList.add('kit-above');
     }
   };
   const dismiss = event => {

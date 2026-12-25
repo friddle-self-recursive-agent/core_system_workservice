@@ -52,7 +52,7 @@ function renderModes(panel, { chatMode: route, policy, designDocs, designErrors,
   }
   panel.innerHTML = effectiveHtml(policy) + '<p class="small faint">' + esc(tr('作用域')) + ' <code>' + esc(route.scope) + '</code></p>' +
     '<div class="chat-mode-tabs" role="group" aria-label="' + esc(tr('查看模式')) + '">' + modes.map((mode, i) =>
-      '<button type="button" class="btn btn-chip sm" data-chat-design-mode="' + i + '" aria-pressed="false">' +
+      '<button type="button" class="btn btn-secondary sm" data-chat-design-mode="' + i + '" aria-pressed="false">' +
       esc(mode.title || tr(modeLabels.get(mode.name) || mode.name)) + '</button>').join('') + '</div>' +
     '<div class="chat-mode-detail"></div>';
   const buttons = [...panel.querySelectorAll('[data-chat-design-mode]')];

@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 import { filterBar, filterSearch, filterSelect } from '../render/list-filters.js';
 /* tags.js —— 标签屏（#/tags，2026-11-29 #75/#76 两栏化；2026-11-30 #162 点开即清单）：
  *   #/tags            左栏 tagType（scheme metadata.tagTypes 词表）/右栏该类型的 tag（命中数）；
@@ -457,10 +458,10 @@ export function tagListHtml(rows, vocab, state = {}, note = '', face = {}, meta 
   const list = (present.get(cur) || []).slice().sort((a, b) => (Number(b.n) || 0) - (Number(a.n) || 0));
   const right = list.length
     ? '<div class="d-flex gap-2 flex-wrap">' + list.map((r) => chipGo('#' + r.tag + ' · ' + r.n,
-        detailRouteOf(r.tag, { type: cur }), r.n >= 2 ? 'acc' : 'mute', true, tr('看该标签关联的全部内容'))).join('') + '</div>'
+        detailRouteOf(r.tag, { type: cur }), 'topic', true, tr('看该标签关联的全部内容'))).join('') + '</div>'
     : tagEmptyHtml(status, 'right');
   const head = screenHead(tr('标签'), tr('内容的目录：按标签快速找到同类的东西'),
-    chipGo(tr('浏览对象'), objectBrowseRoute(), 'mute', false) + ' ' + (meta.actionsHtml || ''));
+    btnGo(tr('浏览对象'), objectBrowseRoute(), { variant: 'ghost' }) + ' ' + (meta.actionsHtml || ''));
   if (status === 'loading' && !rows.length) {
     return head + '<div role="status" class="card"><div class="card-b">' + (noteHtml || tagEmptyHtml(status)) + '</div></div>';
   }
@@ -506,14 +507,14 @@ export function filterBarHtml(state = {}, opts = {}) {
   const catTab = (val, label) => {
     const on = val === '' ? cats.length > 1 : (cats.length === 1 && cats[0] === val);
     const next = val === '' ? [DESIGN, RUNTIME] : [val];
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-doctype-tab="' +
+    return '<button type="button" class="btn btn-secondary sm" data-doctype-tab="' +
       esc(val || 'all') + '" data-go="' + esc(patch({ categories: next })) + '" aria-pressed="' + on + '">' +
       esc(label) + '</button>';
   };
   const docTabs = catTab('', tr('全部类型')) + catTab(DESIGN, tr('设计')) + catTab(RUNTIME, tr('运行时'));
   const svcTab = (s, label) => {
     const on = String(state.service || '') === String(s);
-    return '<button type="button" class="btn ' + (on ? 'btn-primary' : 'btn-ghost') + ' sm" data-service-tab="' +
+    return '<button type="button" class="btn btn-secondary sm" data-service-tab="' +
       esc(s || 'all') + '" data-go="' + esc(patch({ service: s })) + '" aria-pressed="' + on + '">' +
       esc(label) + '</button>';
   };
@@ -569,7 +570,7 @@ export function tagDetailHtml(state, rows, opts = {}, meta = {}) {
   const noteHtml = meta.noteHtml != null ? meta.noteHtml
     : (meta.note ? '<div class="small faint mb-2">' + esc(meta.note) + '</div>' : '');
   const head = screenHead('#' + String(state.tag || ''), tr('该标签关联的全部内容'),
-    chipGo(tr('返回标签'), listRouteOf(state.type), 'mute', false) + ' ' + extraActions);
+    btnGo(tr('返回标签'), listRouteOf(state.type), { variant: 'ghost' }) + ' ' + extraActions);
   const prefix = head + '<div data-doc-crud-msg></div>' + filterBarHtml(state, opts);
   if (!rows.length && status === 'loading' && noteHtml) return prefix + '<div role="status">' + noteHtml + '</div>';
   if (!rows.length && status === 'error' && noteHtml) {
@@ -683,7 +684,7 @@ export function render(el, ctx) {
 
   let generation = 0;
   // #114 屏头新建入口（通用 scheme 骨架弹窗——与对象工作台同链零旁路）。
-  const actionsHtml = '<button type="button" class="btn btn-chip sm" data-tags-create title="' +
+  const actionsHtml = '<button type="button" class="btn btn-secondary sm" data-tags-create title="' +
     tr('新建任意分类的对象（scheme 骨架 → 保存生效）') + '">+ ' + tr('新建') + '</button>';
   const bindCrud = () => {
     // 测试桩/极简容器可能不带 querySelectorAll（零 CRUD 锚=零绑定，不炸渲染）

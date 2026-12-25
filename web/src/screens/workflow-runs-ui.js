@@ -49,8 +49,8 @@ export function wfPagerHtml(page, pages, total, size, filter) {
   const pg = Math.max(1, Number(pages) || 1);
   const z = Number(size) || 25;
   return '<div class="wf-pager mt-2 d-flex gap-2 align-items-center flex-wrap">' +
-    '<button type="button" class="btn btn-chip sm" data-wf-page="prev"' + (p <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-wf-page="next"' + (p >= pg ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-wf-page="prev"' + (p <= 1 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-wf-page="next"' + (p >= pg ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button>' +
     '<span class="small faint">' + esc(tr('第 ') + p + tr(' / ') + pg + tr(' 页 · 共 ') + (Number(total) || 0) + tr(' 条') +
       (filter ? tr('（已按 ') + filter + tr(' 过滤）') : '')) + '</span>' +
     '<label class="small faint d-flex align-items-center gap-1">' + esc(tr('每页')) + '<select class="inp kx-height-26px py-0 w-auto" data-wf-size >' +

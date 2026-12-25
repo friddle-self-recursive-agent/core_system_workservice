@@ -1,5 +1,9 @@
 /* Shared colors used by the console themes and component fallbacks. */
 :root {
+  --palette-teal-200: #b0dfdd;
+  --palette-teal-400: #76bdb8;
+  --palette-teal-600: #528f92;
+  --palette-teal-800: #305e61;
   --palette-amber-200: #fde68a;
   --palette-amber-50: #fffbeb;
   --palette-amber-500: #f59e0b;

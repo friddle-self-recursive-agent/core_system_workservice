@@ -5,7 +5,7 @@
 import { esc, safeHref } from '../core/format.js';
 import { humanWord } from '../core/human-words.js';
 
-/** 状态 chip（cls: ok/warn/danger/esc/acc/llm/mute）。 */
+/** 状态与分类 chip（cls: ok/warn/danger/esc/acc/llm/kind/topic/mute）。 */
 export function chip(label, cls = 'mute', tiny = true, attrs = '') {
   return '<span class="chip ' + esc(cls) + (tiny ? ' tiny' : '') + '"' + (attrs ? ' ' + attrs : '') + '>' + esc(label) + '</span>';
 }

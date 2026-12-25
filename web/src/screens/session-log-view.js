@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* session-log-view.js —— #333 SessionLog raw 会话页重构与「会话」维度清单。
  *
  * 用户六点裁决（2026-12-07，28477 检查）：
@@ -336,7 +337,7 @@ export function sessionLogViewHtml(model, rawYaml, opts) {
     kindBadge('SessionLog') + sessionLogStatusChipHtml(m.status) +
     '</div>' +
     '<div class="sesslog-actions">' +
-    chipGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', 'mute', false, tr('回到会话入口')) +
+    btnGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', { variant: 'ghost', title: tr('回到会话入口') }) +
     lockControls +
     resume +
     '</div></div>' +
@@ -503,7 +504,7 @@ export async function renderSessionLogScreen(el, ctx, ref) {
     el.innerHTML = '<div class="view-inner">' +
       emptyBox(tr('会话记录读取失败（') + String((r && (r.error || r.status)) || tr('网络')) + '）',
         tr('请稍后重试或返回会话列表。'),
-        chipGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', 'primary', false)) + '</div>';
+        btnGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', { variant: 'ghost' })) + '</div>';
     return;
   }
   const data = r.data && typeof r.data === 'object' ? r.data : {};

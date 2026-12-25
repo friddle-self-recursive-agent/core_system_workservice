@@ -16,8 +16,8 @@ export function designFacetCardHtml(kind, name) {
   const sub = name ? ' · ' + name : '';
   return '<section class="card mb-3"  data-design-facet="1">' +
     '<div class="card-h"><span class="h-title">' + esc(kind + tr(' 设计分面') + sub) + '</span><span class="h-right">' +
-    '<button type="button" class="btn btn-chip sm" data-df-tab="design">' + esc(tr('设计态')) + '</button> ' +
-    '<button type="button" class="btn btn-chip sm" data-df-tab="runtime">' + esc(tr('运行时态')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-df-tab="design">' + esc(tr('设计态')) + '</button> ' +
+    '<button type="button" class="btn btn-secondary sm" data-df-tab="runtime">' + esc(tr('运行时态')) + '</button>' +
     '</span></div>' +
     '<div class="card-b"><div data-df-body><div class="small faint">' + esc(tr('分面现读中…')) + '</div></div></div>' +
     '</section>';
@@ -132,6 +132,7 @@ export async function bindDesignFacet(ctx, el, kind, name, scope) {
 }
 
 function paintFacet(host, tab) {
+  host.querySelectorAll('[data-df-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dfTab === tab)));
   const body = host.querySelector('[data-df-body]');
   if (body) body.innerHTML = facetBodyHtml(tab, host.__dfPayload || {});
 }

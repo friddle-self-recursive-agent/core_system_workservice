@@ -62,7 +62,7 @@ export function loginScreenHtml(errorText = '') {
     '<div class="login-brand"><span class="logo-mark">F</span><h1 class="login-title">' + esc(tr('登录')) + '</h1></div>' +
     '<div class="small faint login-sub">' + esc(tr('选择一种方式登录 Fio')) + '</div>' +
     (errorText ? '<div class="login-err" role="alert" data-login-error="1">' + esc(errorText) + '</div>' : '') +
-    '<div class="login-sso"><button type="button" class="btn acc" data-sso-login="1">' +
+    '<div class="login-sso"><button type="button" class="btn btn-primary" data-sso-login="1">' +
     esc(tr('使用 authentik 账号密码登录')) + '</button>' +
     '<div class="small faint" data-login-sso-msg></div></div>' +
     '<form data-login-token="1">' +
@@ -72,7 +72,7 @@ export function loginScreenHtml(errorText = '') {
     '<label class="small" for="login-token-value">' + esc(tr('访问令牌')) + '</label>' +
     '<input class="inp mono" id="login-token-value" type="password" required data-login-cred autocomplete="current-password" />' +
     '<div class="row gap mt-25">' +
-    '<button type="submit" class="btn acc">' + esc(tr('用访问令牌登录')) + '</button>' +
+    '<button type="submit" class="btn btn-secondary">' + esc(tr('用访问令牌登录')) + '</button>' +
     '<span class="small faint" data-login-token-msg role="status"></span></div></form>' +
     '<form data-login-password="1">' +
     '<div class="login-sep"><span>' + esc(tr('使用账号密码')) + '</span></div>' +

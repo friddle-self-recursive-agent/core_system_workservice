@@ -163,8 +163,8 @@ export function objectCreateChatHtml(state) {
     '<div class="dc-composer p-2"><textarea class="inp" data-occ-desc rows="3" placeholder="' +
     esc(tr('描述要新建的对象（用途/关键字段/验收）——AI 起草完整 YAML，确认后 Apply')) + '"></textarea>' +
     '<div class="dc-acts">' +
-    '<button type="button" class="btn btn-chip sm" data-occ-send>' + esc(tr('发送描述')) + '</button>' +
-    '<button type="button" class="btn btn-chip sm" data-occ-preview-btn>' + esc(tr('生成草稿')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-occ-send>' + esc(tr('发送描述')) + '</button>' +
+    '<button type="button" class="btn btn-secondary sm" data-occ-preview-btn>' + esc(tr('生成草稿')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-occ-stop hidden>' + esc(tr('停止')) + '</button>' +
     '<button type="button" class="btn btn-ghost sm" data-occ-form>' + esc(tr('改用表单新建')) + '</button>' +
     '<label class="small d-none" data-occ-designack-row ><input type="checkbox" data-occ-designack /> ' +

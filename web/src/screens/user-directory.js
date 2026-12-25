@@ -144,8 +144,8 @@ function renderList(el, kind, rows, users, groups) {
     })) : state('没有找到条目', matches.length || !rows.length ? '' : t('试试其他关键词或来源条件。'));
     footer.innerHTML = '<span role="status">' + (matches.length ? (page * pageSize + 1) + '–' +
       (page * pageSize + visible.length) + ' / ' + matches.length : '0') + '</span>' +
-      (matches.length > pageSize ? '<div class="user-actions"><button type="button" class="btn" data-page="-1"' +
-        (page ? '' : ' disabled') + '>' + tx('上一页') + '</button><button type="button" class="btn" data-page="1"' +
+      (matches.length > pageSize ? '<div class="user-actions"><button type="button" class="btn btn-secondary" data-page="-1"' +
+        (page ? '' : ' disabled') + '>' + tx('上一页') + '</button><button type="button" class="btn btn-secondary" data-page="1"' +
         ((page + 1) * pageSize < matches.length ? '' : ' disabled') + '>' + tx('下一页') + '</button></div>' : '');
   }
   search.addEventListener('input', () => { page = 0; draw(); });
@@ -290,7 +290,7 @@ async function bindEditor(el, ctx, kind, name, directory, refresh) {
     if (saved.ok && el.isConnected) await refresh('绑定已保存');
     if (saved.status === 409) {
       form.querySelector('[data-user-reload-binding]')?.remove();
-      form.insertAdjacentHTML('beforeend', '<button class="btn" type="button" data-user-reload-binding>' + tx('重新读取绑定') + '</button>');
+      form.insertAdjacentHTML('beforeend', '<button class="btn btn-secondary" type="button" data-user-reload-binding>' + tx('重新读取绑定') + '</button>');
       form.querySelector('[data-user-reload-binding]').addEventListener('click', () => bindEditor(el, ctx, kind, name, directory, refresh));
     }
     return saved;

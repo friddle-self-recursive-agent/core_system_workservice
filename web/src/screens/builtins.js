@@ -22,8 +22,8 @@ function itemName(ref) {
 const group = ref => ref.startsWith('DesignDoc/') ? 3 : ref.startsWith('Workflow/') ? 1 :
   ref.startsWith('NodeExecuteOps/') ? 5 : ref.startsWith('RuleScheme/') ? 4 : /^(ChatMode|SessionScheme|ChatModeScheme|AgentWorkScheme|MemoryMode|ChatScheme|MemoryScheme|WorkScheme)\//.test(ref) ? 0 : 2;
 const btn = (action, label, primary = false) => '<button type="button" class="btn sm ' +
-  (primary ? 'btn-primary' : 'btn-chip') + '" data-version-action="' + action + '">' + text(label) + '</button>';
-const link = (href,label) => '<a class="btn btn-chip sm" href="' + esc(href) + '">' + text(label) + '</a>';
+  (primary ? 'btn-primary' : 'btn-secondary') + '" data-version-action="' + action + '">' + text(label) + '</button>';
+const link = (href,label) => '<a class="btn btn-secondary sm" href="' + esc(href) + '">' + text(label) + '</a>';
 const read = result => {
   if (!result?.ok) throw new Error(result?.data?.error || result?.error || tr('读取失败'));
   return result.data;

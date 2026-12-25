@@ -24,12 +24,12 @@ test('事件列表每页请求 15 条归档，并保留条件及上页、下页�
   }));
   const html = eventPageResultsHtml({ ok: true, data: { events: rows, hasMore: true, nextCursor: 'next' } }, first);
   assert.match(html, /data-ev-page-count="15"/);
-  assert.match(html, /scope=global&amp;level=error&amp;sort=level&amp;cursor=next" data-list-next/);
+  assert.match(html, /scope=global&amp;level=error&amp;sort=level&amp;cursor=next"[^>]* data-list-next/);
   const next = parseEventQuery('#/events?scope=global&level=error&sort=level&cursor=next');
   assert.equal(new URL(eventPageQuery(next), path).searchParams.get('cursor'), 'next');
   const last = eventPageResultsHtml({ ok: true, data: { events: rows.slice(0, 2) } }, next);
   assert.match(last, /data-ev-page-count="2"/);
-  assert.match(last, /scope=global&amp;level=error&amp;sort=level" data-list-previous/);
+  assert.match(last, /scope=global&amp;level=error&amp;sort=level"[^>]* data-list-previous/);
   assert.doesNotMatch(last, /data-list-next/);
   assert.doesNotMatch(SRC, /events\(500\)/);
 });

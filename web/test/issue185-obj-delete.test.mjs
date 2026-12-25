@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   workflowDeleteImpactOf, workflowDeleteNoticeHtml, deleteNameMatches,
-  objDeleteBtnHtml, objEditScreenHtml,
+  objDeleteAction, objEditScreenHtml,
 } from '../src/screens/objects.js';
 import { createStore } from '../src/core/store.js';
 import { setLocale } from '../src/core/i18n.js';
@@ -71,7 +71,7 @@ test('#185 写面同门：snapshot.writeGate 关=按钮置灰依据；旧快照�
 
 test('#185 源码锚：danger 删除钮/逐字确认/reasonRef/objlist 保留 scope/写面闸', () => {
   const src = readFileSync(new URL('../src/screens/objects.js', import.meta.url), 'utf8');
-  assert.match(src, /class="btn btn-ghost btn-danger sm" data-obj-delete/);
+  assert.equal(objDeleteAction(ref).variant, 'danger');
   assert.match(src, /objWriteOpenOf\(ctx\)/, '按钮按写面开关判定');
   assert.match(src, /data-obj-del-input/);
   assert.match(src, /data-obj-del-reason/, 'reasonRef 选填框在场');
@@ -100,7 +100,7 @@ test('#185 i18n en 齐：删除路径形态全部有英文', () => {
 
 test('#185 删除入口挂真实路由屏：renderEditor 注入按钮并绑定删除（旧 renderScreen 死代码不算）', () => {
   const src = readFileSync(new URL('../src/screens/objects.js', import.meta.url), 'utf8');
-  assert.match(src, /objEditScreenHtml\(ref, display, edit, session, related, brief,\s*read.ok && edit.editable \? objDeleteBtnHtml\(ref, ctx\)/,
+  assert.match(src, /objEditScreenHtml\(ref, display, edit, session, related, brief,\s*read.ok && edit.editable \? objDeleteAction\(ref, ctx\)/,
     '真实编辑屏 HTML 必须收到删除按钮');
   assert.match(src, /querySelector\('\[data-obj-delete\]'\)[\s\S]{0,160}deleteCurrentObject\(el, ctx, ref\)/,
     '真实编辑屏必须绑定删除动作');
@@ -108,17 +108,17 @@ test('#185 删除入口挂真实路由屏：renderEditor 注入按钮并绑定�
 
   const closed = createStore();
   closed.init({ writeGate: { open: false, hint: '--allow-apply' } });
-  const off = objDeleteBtnHtml(ref, { store: closed });
-  assert.match(off, /data-obj-delete/, '写面关断仍出按钮（置灰）');
-  assert.match(off, / disabled/, '写面关断=置灰');
-  assert.match(off, /写面关断（--allow-apply 未开启）/, 'title 与后端 405 同源形态');
+  const off = objDeleteAction(ref, { store: closed });
+  assert.match(off.attrs, /data-obj-delete/, '写面关断仍出按钮（置灰）');
+  assert.match(off.attrs, / disabled/, '写面关断=置灰');
+  assert.match(off.title, /写面关断（--allow-apply 未开启）/, 'title 与后端 405 同源形态');
 
-  const open = objDeleteBtnHtml(ref, { store: { writeGate: () => ({ open: true }) } });
-  assert.doesNotMatch(open, / disabled/, '写面开=可点');
+  const open = objDeleteAction(ref, { store: { writeGate: () => ({ open: true }) } });
+  assert.doesNotMatch(open.attrs, / disabled/, '写面开=可点');
 
   const screen = objEditScreenHtml(ref, 'kind: Workflow\n', { editable: true, word: '可编辑', reason: '' },
     { rows: [], drafts: [], changed: false }, '', '', off);
-  assert.match(screen, /data-obj-delete/, '删除按钮出现在真实编辑屏');
+  assert.match(screen, /data-kit-more[\s\S]*class="dropdown-item kit-danger"[^>]*data-obj-delete disabled/, '删除按钮出现在真实编辑屏');
   assert.match(screen, /data-obj-crud-msg/, '失败回执槽在真实编辑屏');
   assert.doesNotMatch(objEditScreenHtml(ref, 'kind: Workflow\n', { editable: true, word: '可编辑', reason: '' },
     { rows: [], drafts: [], changed: false }, '', ''), /data-obj-delete/, '纯函数默认不硬塞删除钮');

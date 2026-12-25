@@ -25,7 +25,7 @@ test('the four independent panels keep the working fields separate from original
   const panels = [...app.querySelectorAll('.doc-main > details')];
   assert.deepEqual(panels.map(p => p.querySelector('summary').firstChild.textContent),
     ['设计文档', 'Scheme 原文', 'Scheme 编辑', '相关记录']);
-  assert.deepEqual(panels.map(p => p.open), [true, true, true, false]);
+  assert.deepEqual(panels.map(p => p.open), [true, false, true, false]);
   assert.ok(panels.every(p => !p.hasAttribute('name')));
   assert.equal(app.querySelector('[data-run-config]'), null);
   const editor = panels[2].querySelector('[data-of-editor]');
@@ -33,6 +33,7 @@ test('the four independent panels keep the working fields separate from original
   const input = editor.querySelector('[aria-label=标题]');
   input.value = 'Revised';
   input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  panels[1].open = true;
   panels[2].open = false;
   panels[3].open = true;
   panels[2].open = true;

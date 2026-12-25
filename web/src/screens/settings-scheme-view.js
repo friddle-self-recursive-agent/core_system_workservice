@@ -194,9 +194,18 @@ export function mountSchemeViewPayloads(root) {
   });
 }
 
-export function editEntryHtml(ref, label = '编辑', primary = true) {
-  if (!ref?.kind || !ref?.name) return '';
-  return '<button type="button" class="btn ' + (primary ? 'btn-primary' : 'btn-secondary') + ' sm" data-obj-chat-edit=\'' +
-    esc(JSON.stringify({ kind: ref.kind, scope: ref.scope || 'global', name: ref.name, path: ref.name, label: [ref.kind, ref.scope || 'global', ref.name].join('/') })) +
-    '\' title="' + esc(tr('通过对话修改，预览并确认后生效')) + '">' + esc(tr(label)) + '</button>';
+export function editEntryAction(ref, label = '编辑', primary = true) {
+  if (!ref?.kind || !ref?.name) return null;
+  const { kind, name, scope = 'global' } = ref;
+  const target = { kind, scope: scope || 'global', name, path: name, label: [kind, scope || 'global', name].join('/') };
+  return {
+    label, variant: primary ? 'primary' : 'secondary',
+    attrs: 'data-obj-chat-edit="' + esc(JSON.stringify(target)) + '"',
+    title: tr('通过对话修改，预览并确认后生效'),
+  };
+}
+
+export function editEntryHtml(ref, label, primary) {
+  const action = editEntryAction(ref, label, primary);
+  return action ? btn(action.label, action) : '';
 }

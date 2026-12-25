@@ -65,7 +65,7 @@ export function inspectionBodyHtml(payload) {
     body +
     '<button type="button" class="btn btn-primary sm" data-insp-land title="' +
     esc(tr('把「功能巡检」节并进正文并存草稿——人审后 Apply')) + '">' + esc(tr('写入为草稿')) + '</button> ' +
-    '<a class="btn btn-chip sm" href="#/' + esc(withDesignOrigin('designdoc/' + enc(String(p.repo || '')) + '/' + enc(String(p.path || '')) + '/edit')) + '">' +
+    '<a class="btn btn-secondary sm" href="#/' + esc(withDesignOrigin('designdoc/' + enc(String(p.repo || '')) + '/' + enc(String(p.path || '')) + '/edit')) + '">' +
     esc(tr('去编辑器审阅')) + '</a>';
 }
 

@@ -53,6 +53,6 @@ export function runAcceptanceIndexHtml(run, trace, traceError = false) {
   return '<section class="card" data-run-acceptance-index><div class="card-h"><h2>' + esc(tr('验收报告')) +
     '</h2></div><div class="card-b">' + summary + (rows.length ? '<ul>' + rows.join('') + '</ul>' : '') +
     (proofRows.length ? '<h3>' + esc(tr('验收证据')) + '</h3><ul>' + proofRows.join('') + '</ul>' : '') +
-    (info ? '<p>' + esc(info) + '</p>' : '') + (traceError ? '<button class="btn" data-run-refresh>' +
+    (info ? '<p>' + esc(info) + '</p>' : '') + (traceError ? '<button class="btn btn-secondary" data-run-refresh>' +
       esc(tr('重试')) + '</button>' : '') + '</div></section>';
 }

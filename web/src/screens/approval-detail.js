@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 import { reviewForRun, reviewSections } from './approval-review.js';
 /* approval-detail.js —— #160 审批详情页（#/approval/<id>）：
  * 待批项（草稿/挂起 run/提案/审批事件）整页展开——判据/diff/判决文档/批准驳回动作
@@ -95,8 +96,8 @@ export function inboxDetailHtml(it) {
   const talkWhat = [
     notificationOnly ? '' : '<div class="small">' + esc(tr('请先和申请人确认原因及风险。')) + '</div>',
     '<div class="d-flex gap-2 flex-wrap mt-15">' +
-      (notificationOnly ? '' : chipGo(tr('返回人机协同'), 'approvals', 'mute', true)) +
-      (kind === 'Workflow' && name ? ' ' + chipGo(tr('查看工作流'), 'wf/' + encodeURIComponent(name), 'mute', true) : '') +
+      (notificationOnly ? '' : btnGo(tr('返回人机协同'), 'approvals', { variant: 'ghost' })) +
+      (kind === 'Workflow' && name ? ' ' + btnGo(tr('查看工作流'), 'wf/' + encodeURIComponent(name), { variant: 'secondary' }) : '') +
       (kind && name ? ' ' + chipGo(tr('看对象工作台'), 'obj/' + encodeURIComponent(kind) + '/' + encodeURIComponent(scope) + '/' + encodeURIComponent(name), 'mute', true) : '') +
       '</div>',
   ].join('');

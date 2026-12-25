@@ -44,7 +44,7 @@ test('#383 版式优先级：窄条胶囊 → 审批置顶 → 在跑 Workflows/
 test('#383 总览保留指标入口，详细汇总在指标页读取', () => {
   const src = SRC('../src/screens/welcome.js');
   assert.match(src, /data-wf-metrics-box/);
-  assert.match(src, /chipGo\(tr\('查看工作流耗时与用量'\), 'metrics\/workflows'/);
+  assert.match(src, /btnGo\(tr\('查看工作流耗时与用量'\), 'metrics\/workflows', \{ variant: 'secondary'/);
   const wel = src.slice(src.indexOf('export function render('), src.indexOf('export function workflowMetricsCardHtml('));
   assert.doesNotMatch(wel, /hydrateWorkflowMetrics\(el, ctx\)/);
 });

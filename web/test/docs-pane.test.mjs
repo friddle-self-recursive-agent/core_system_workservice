@@ -61,7 +61,7 @@ test('tagHeatHtml：默认展示 + 背景色随档位 + 原因里写明命中篇
   assert.ok(html.includes('#console') && html.includes('#ux'));
   const linked = tagHeatHtml(['kind:DocumentDiff'], heat, { go: true });
   assert.match(linked, /<a[^>]+href="#\/obj\?[^"]*tag=kind%3ADocumentDiff"/);
-  assert.ok(html.includes('data-heat="4"'), '最热 tag 要有最红的背景');
+  assert.ok(html.includes('data-heat="4"'), '热度最高的标签使用最高档底色');
   assert.ok(/命中|篇/.test(html), '必须给出「为什么红」的原因');
   assert.ok(html.includes('相关度'), '标题里带相关度百分比');
   // 无 tag 时给诚实提示，不渲染空壳

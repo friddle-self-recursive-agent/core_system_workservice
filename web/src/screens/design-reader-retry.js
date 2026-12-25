@@ -15,7 +15,7 @@ const bodyRetryMs = [1000, 2500, 5000, 10000, 15000, 20000, 20000, 20000];
 
 export function showDesignReadFailure({ box, signal, current, attempt, result, reload }) {
   const delay = [0, 408, 502, 503, 504].includes(result?.status) ? bodyRetryMs[attempt] : 0;
-  const button = '<button type="button" class="btn btn-chip sm" data-dd-retry-body>' + esc(tr('重试')) + '</button>';
+  const button = '<button type="button" class="btn btn-secondary sm" data-dd-retry-body>' + esc(tr('重试')) + '</button>';
   box.innerHTML = delay
     ? '<p>' + esc(tr('文档服务暂时不可用，正在自动重试。')) + '</p>' + button
     : designDocErrorHtml(tr('正文暂不可读'), result, button);

@@ -64,7 +64,7 @@ export function recoveryGroupsHtml(workflow, groups, status) {
       const id = runRecoveryId(run);
       if (!id) return '';
       const more = status === 'failed' && (run.status || run.state) === 'failed'
-        ? '<button type="button" class="btn btn-chip sm" data-replay-run="' + id + '" data-recovery-workflow="' + esc(workflow) + '">' +
+        ? '<button type="button" class="btn btn-secondary sm" data-replay-run="' + id + '" data-recovery-workflow="' + esc(workflow) + '">' +
           esc(tr('重放')) + '</button> <a class="lk" target="_blank" rel="noopener noreferrer" href="https://github.com/friddle-self-recursive-agent/core_system_workservice/issues/new?title=' +
           esc(enc('运行失败 ' + workflow + ' #' + id)) + '&amp;body=' +
           esc(enc('工作流：' + workflow + '\n运行：#' + id)) + '">' + esc(tr('升级为 Issue')) + '</a>'
@@ -78,7 +78,7 @@ export function recoveryGroupsHtml(workflow, groups, status) {
     };
     return '<details class="mini-row"><summary>' + esc(reason) + ' ×' + runs.length + '</summary>' +
       runs.map(row).join('') + (status === 'suspended' && ids.length
-        ? '<div><button type="button" class="btn btn-chip sm" data-terminate-runs="' + ids.join(',') + '">' +
+        ? '<div><button type="button" class="btn btn-danger sm" data-terminate-runs="' + ids.join(',') + '">' +
           esc(tr('终止此组运行')) + '</button> <span data-recovery-result aria-live="polite"></span></div>' : '') +
       '</details>';
   }).join('');
@@ -92,7 +92,7 @@ export function workflowPauseHtml(workflow) {
   const scope = (override || declared.find((obj) => obj.scope === 'global'))?.scope || '';
   return '<div class="small" data-pause-scope="' + esc(scope) + '" data-pause-workflow="' + esc(workflow.name) + '">' +
     '<span data-pause-label>' + esc(tr('声明已停用自动触发')) + '</span> · <span data-pause-time>' + esc(scope ? tr('展开后查询停用时间') : tr('未记录停用时间')) + '</span> ' +
-    (scope ? '<button type="button" class="btn btn-chip sm" data-enable-workflow>' + esc(tr('提交恢复审批')) + '</button> ' : '') +
+    (scope ? '<button type="button" class="btn btn-secondary sm" data-enable-workflow>' + esc(tr('提交恢复审批')) + '</button> ' : '') +
     link(tr('查看工作流'), workflowRunRoute(workflow.name)) + '<span data-recovery-result aria-live="polite"></span></div>';
 }
 

@@ -119,7 +119,7 @@ export function stateChipsHtml(st) {
   const rulesBadge = ruleCount ? '<button type="button" class="btn btn-chip sm" data-cc-active-rules>' +
     esc(tr('当前规则') + ' · ' + ruleCount) + '</button>' : '';
   const reviewButton = st.source === 'core-sessionchat' && !running
-    ? '<button type="button" class="btn btn-chip sm" data-cc-review>' + esc(tr('需求复盘')) + '</button>' : '';
+    ? '<button type="button" class="btn btn-secondary sm" data-cc-review>' + esc(tr('需求复盘')) + '</button>' : '';
   return badge + qdBadge + modeBadge + rulesBadge + loginActions(st) + reviewButton;
 }
 

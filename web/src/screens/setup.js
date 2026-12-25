@@ -284,15 +284,15 @@ export function upgradePanelHtml(m, confirming) {
     return '<div class="setup-upgrade" data-cc-setup-upgrade="1">' +
       '<b>' + esc(tr('本系统自身已安装')) + '</b>' +
       '<p>' + esc(tr('再装一次走升级：拉新镜像 → 停旧容器（保留上一版本）→ 起新 → 健康通过后清理。数据卷不动。')) + '</p>' +
-      '<div class="setup-actions"><button class="btn" data-act="upgrade">' + esc(tr('升级本系统')) + '</button></div>' +
+      '<div class="setup-actions"><button class="btn btn-secondary" data-act="upgrade">' + esc(tr('升级本系统')) + '</button></div>' +
       '</div>';
   }
   return '<div class="setup-upgrade confirm" data-cc-setup-upgrade-confirm="1">' +
     '<b>' + esc(tr('确认停机窗口')) + '</b>' +
     '<p class="setup-upgrade-warn">' + esc(tr('升级会短暂停掉当前 cored（通常 <30 秒，页面随后自动刷新）；健康没通过会自动恢复上一版本容器。')) + '</p>' +
-    '<div class="setup-actions"><button class="btn primary" data-act="upgrade-confirm"' +
+    '<div class="setup-actions"><button class="btn btn-primary" data-act="upgrade-confirm"' +
     '>' + esc(tr('确认停机窗口并升级')) + '</button>' +
-    '<button class="btn" data-act="upgrade-cancel">' + esc(tr('取消')) + '</button></div>' +
+    '<button class="btn btn-secondary" data-act="upgrade-cancel">' + esc(tr('取消')) + '</button></div>' +
     '</div>';
 }
 
@@ -302,10 +302,10 @@ export function componentSpecEditorHtml(comps, draft) {
   return '<details class="setup-spec" data-cc-setup-spec="1">' +
     '<summary>' + esc(tr('组件参数（可就地改：镜像/端口/卷/环境变量/健康路径）')) + '</summary>' +
     '<textarea data-json="components" rows="10" spellcheck="false">' + esc(text) + '</textarea>' +
-    '<div class="setup-actions"><button class="btn" data-act="validate"' +
+    '<div class="setup-actions"><button class="btn btn-secondary" data-act="validate"' +
     (WIZ.busy === 'validate' ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'validate' ? tr('正在校验…') : tr('校验参数')) + '</button>' +
-    '<button class="btn" data-act="reset-spec">' + esc(tr('还原推荐')) + '</button></div>' +
+    '<button class="btn btn-secondary" data-act="reset-spec">' + esc(tr('还原推荐')) + '</button></div>' +
     '<p class="setup-hint">' + esc(tr('镜像不存在会标红；宿主机端口被占会自动移除并标黄。改完先校验，再提交安装。')) + '</p>' +
     '</details>';
 }
@@ -483,9 +483,9 @@ function step1Html() {
     '<label class="setup-check"><input type="checkbox" data-f="insecure"' + (p.insecure ? ' checked' : '') + '>' +
     '<span>' + esc(tr('自签/隧道端点跳过证书校验')) + '</span></label>' +
     '<div class="setup-actions">' +
-    '<button class="btn primary" data-act="test"' + (WIZ.busy === 'test' ? ' disabled' : '') + '>' +
+    '<button class="btn btn-primary" data-act="test"' + (WIZ.busy === 'test' ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'test' ? tr('正在测…') : tr('测试连通')) + '</button>' +
-    '<button class="btn" data-act="to-guide"' + ((WIZ.test && WIZ.test.ok) ? '' : ' disabled') + '>' + esc(tr('下一步')) + '</button>' +
+    '<button class="btn btn-secondary" data-act="to-guide"' + ((WIZ.test && WIZ.test.ok) ? '' : ' disabled') + '>' + esc(tr('下一步')) + '</button>' +
     '</div>' + errHtml() +
     (WIZ.test ? '<div class="setup-ok">' + esc(tr('通了')) + ' · ' + esc(String(WIZ.test.latencyMs || 0)) + 'ms · ' +
       esc(WIZ.test.reply || '') + '</div>' : '') +
@@ -497,15 +497,15 @@ function step2Html() {
   if (!g) {
     return '<section class="setup-card"><h2>' + esc(tr('用 LLM 解析安装指南')) + '</h2>' +
       '<p class="setup-hint">' + esc(tr('把内置的安装指南读成「要问你什么 + 要装什么」，避免照着长文档猜。')) + '</p>' +
-      '<div class="setup-actions"><button class="btn primary" data-act="guide"' +
+      '<div class="setup-actions"><button class="btn btn-primary" data-act="guide"' +
       (WIZ.busy === 'guide' ? ' disabled' : '') + '>' + esc(WIZ.busy === 'guide' ? tr('正在解析…') : tr('解析指南')) + '</button>' +
-      '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
+      '<button class="btn btn-secondary" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
   }
   return '<section class="setup-card"><h2>' + esc(tr('指南读完了')) + '</h2>' +
     '<p class="setup-sum">' + esc(g.summary || '') + '</p>' +
     '<ol class="setup-steps">' + (g.steps || []).map((s) => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
-    '<div class="setup-actions"><button class="btn primary" data-act="to-ask">' + esc(tr('下一步：问目标与规模')) + '</button>' +
-    '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div></section>';
+    '<div class="setup-actions"><button class="btn btn-primary" data-act="to-ask">' + esc(tr('下一步：问目标与规模')) + '</button>' +
+    '<button class="btn btn-secondary" data-act="back-1">' + esc(tr('上一步')) + '</button></div></section>';
 }
 
 function step3Html() {
@@ -518,9 +518,9 @@ function step3Html() {
   const ready = qs.every((q) => (WIZ.answers || {})[q.field]);
   return '<section class="setup-card"><h2>' + esc(tr('这套装在哪、给谁用、多大规模')) + '</h2>' +
     qs.map(card).join('') +
-    '<div class="setup-actions"><button class="btn primary" data-act="recommend"' + (ready ? '' : ' disabled') + '>' +
+    '<div class="setup-actions"><button class="btn btn-primary" data-act="recommend"' + (ready ? '' : ' disabled') + '>' +
     esc(WIZ.busy === 'recommend' ? tr('正在联网找…') : tr('下一步：推荐组件')) + '</button>' +
-    '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
+    '<button class="btn btn-secondary" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
 
 function step4Html(m) {
@@ -556,10 +556,10 @@ function step4Html(m) {
     rbOpt('by-step', tr('by-step：按步骤逐项回滚')) + '</select></label>' +
     (hits ? '<details class="setup-hits"><summary>' + esc(tr('搜索到的资料')) + '</summary><ul>' + hits + '</ul></details>' : '') +
     submitHintHtml(m) +
-    '<div class="setup-actions"><button class="btn primary" data-act="apply"' +
+    '<div class="setup-actions"><button class="btn btn-primary" data-act="apply"' +
     (WIZ.busy === 'apply' || applyHintOf(m).blocked ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'apply' ? tr('正在提交…') : tr('提交安装')) + '</button>' +
-    '<button class="btn" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
+    '<button class="btn btn-secondary" data-act="back-1">' + esc(tr('上一步')) + '</button></div>' + errHtml() + '</section>';
 }
 
 function rollbackHtml(m) {
@@ -571,7 +571,7 @@ function rollbackHtml(m) {
   return '<div class="setup-rollback' + (rb.pending ? ' pending' : '') + '">' +
     '<span>' + esc(text) + '</span>' +
     (errs ? '<ul class="setup-rollback-errs">' + errs + '</ul>' : '') +
-    (rb.pending ? '<button class="btn" data-act="rollback-now"' + (WIZ.busy === 'rollback-now' ? ' disabled' : '') + '>' +
+    (rb.pending ? '<button class="btn btn-secondary" data-act="rollback-now"' + (WIZ.busy === 'rollback-now' ? ' disabled' : '') + '>' +
       esc(WIZ.busy === 'rollback-now' ? tr('正在回滚…') : tr('确认回滚')) + '</button>' : '') +
     '</div>';
 }
@@ -582,7 +582,7 @@ function failedHtml(m) {
     '<b>' + esc(tr('安装失败')) + '</b>' +
     (m.lastError ? '<p class="setup-fail-err">' + esc(m.lastError) + '</p>' : '') +
     rollbackHtml(m) +
-    '<div class="setup-actions"><button class="btn primary" data-act="retry"' +
+    '<div class="setup-actions"><button class="btn btn-primary" data-act="retry"' +
     (WIZ.busy === 'retry' || m.running ? ' disabled' : '') + '>' +
     esc(WIZ.busy === 'retry' ? tr('正在重试…') : tr('重试这一步')) + '</button></div>' +
     '</div>';

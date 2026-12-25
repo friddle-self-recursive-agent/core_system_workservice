@@ -87,7 +87,7 @@ export function revisePaneHtml(it) {
       '<textarea class="inp w-100 mt-2" data-revise-intent rows="3"  placeholder="' +
       esc(tr('修改指令，如：把这条规则改成 X；证据段加上 Y…')) + '"></textarea>' +
       '<div class="d-flex gap-2 mt-2 flex-wrap">' +
-      '<button class="btn btn-chip" data-revise-ask>' + esc(tr('请求 LLM 修订稿')) + '</button>' +
+      '<button class="btn btn-secondary" data-revise-ask>' + esc(tr('请求 LLM 修订稿')) + '</button>' +
       '<button class="btn btn-secondary sm" data-revise-accept hidden>' + esc(tr('确认修订——写入草稿')) + '</button>' +
       '</div>' +
       '<div class="mt-25" data-revise-out ><div class="small faint">' +

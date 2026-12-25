@@ -16,7 +16,7 @@ export function render(el, ctx) {
   if (!ref) {
     el.innerHTML = '<div class="view-inner workspace-page">' + screenHead(tr('对象详情')) +
       emptyBox(tr('无法定位对象'), tr('请从对象清单选择要查看的对象。'),
-        '<a class="btn btn-chip sm" href="#/objlist">' + tr('对象清单') + '</a>') + '</div>';
+        '<a class="btn btn-secondary sm" href="#/objlist">' + tr('对象清单') + '</a>') + '</div>';
     return;
   }
   return renderEditor(el, { ...ctx, legacyObjectRoute: true }, ref);

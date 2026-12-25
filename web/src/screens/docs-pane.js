@@ -2,7 +2,7 @@ import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { tagRoute } from '../render/chips.js';
 
-/** 热力档数（0=灰 4=最红）。 */
+/** 热力档数（0=最浅 4=最深）。 */
 export const HEAT_LEVELS = 5;
 const heatIndex = n => Number.isInteger(n) && n >= 0 && n < HEAT_LEVELS ? n : 0;
 
@@ -43,7 +43,7 @@ export function heatLevelOf(share) {
   return lv < 0 ? 0 : lv;
 }
 
-/** tag 热力框 HTML（默认展示；颜色=相关度；title 里给「命中 N 篇」让人知道为什么红）。 */
+/** tag 热力框 HTML（默认展示；颜色=相关度；title 里给「命中 N 篇」说明深浅的依据）。 */
 export function tagHeatHtml(tags, heat, opts) {
   const list = Array.isArray(tags) ? tags : [];
   const map = heat instanceof Map ? heat : new Map();

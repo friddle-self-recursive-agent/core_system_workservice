@@ -42,7 +42,7 @@ test('#186 草稿计数带形态；0 草稿整行不渲染（裸 0 退役）', (
 test('详情与直接编辑不嵌入聊天，独立对话页绑定当前对象', () => {
   const detail = objEditScreenHtml(ref, base, gate, null, '', '', '', 'objlist', true);
   assert.doesNotMatch(detail, /data-obj-chat-edit|data-of-open/);
-  assert.match(detail, /data-of-direct href="#\/obj\/Goal\/global\/demo\/edit/);
+  assert.match(detail, /href="#\/obj\/Goal\/global\/demo\/edit[^>]*data-of-direct/);
   assert.doesNotMatch(detail, /data-objs-text|data-objs-send/);
   const editing = objEditScreenHtml(ref, base, gate);
   assert.match(editing, /data-of-editor/);

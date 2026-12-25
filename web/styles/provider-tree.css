@@ -15,10 +15,10 @@
 .cc-app .pt-tree details[open]>summary::before { transform:rotate(45deg) }
 .cc-app .pt-row,.cc-app .pt-title { flex:1; overflow-wrap:anywhere }
 .cc-app .pt-title { flex:1 1 260px; gap:8px }
-.cc-app .pt-kind { padding:3px 8px; min-width:68px; text-align:center; font:12px ui-monospace,monospace; background:var(--panel-3); border-radius:6px }
+.cc-app .pt-kind { min-width: 68px; justify-content: center; }
 .cc-app .pt-title>a { font-weight:600 }
-.cc-app .pt-usage,.cc-app .pt-meta,.cc-app .pt-alias { font-size:12px; color:var(--muted,var(--palette-neutral-500)) }
-.cc-app .pt-error { color:var(--warn) }
+.cc-app .pt-usage,.cc-app .pt-meta,.cc-app .pt-alias { font-size:12px; color:var(--text-2) }
+.cc-app .pt-error { color:var(--warn-text) }
 @media (max-width:600px) {
   .cc-app .pt-tools b { width:100% }
   .cc-app .pt-tree details>ul { padding-left:12px }

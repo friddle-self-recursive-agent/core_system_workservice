@@ -417,7 +417,7 @@ function setNote(el, text, isError) {
   const box = el.querySelector('[data-sys-note]');
   const state = el.querySelector('[data-sys-restart-state]');
   if (box) { box.hidden = !text; if (text) box.textContent = text; box.className = isError ? 'note error' : 'note'; }
-  if (state && text) { state.textContent = text; state.style.color = isError ? 'var(--danger)' : ''; }
+  if (state && text) { state.textContent = text; state.classList.toggle('text-error', isError); }
 }
 
 function saveErrWord(r) {

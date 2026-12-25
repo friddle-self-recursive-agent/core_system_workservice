@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* issues.js —— gh 议题展示视图（issue #213，2026-12-01 用户令「connectGhOps 支持 github
  * issue 的展示」）。
  *
@@ -157,7 +158,7 @@ export function issuesShellHtml(repo) {
   const r = issueRepoOf(repo);
   return '<div class="view-inner">' +
     screenHead(tr('议题'), tr('查看 GitHub 议题：标题、状态、标签、作者与更新时间；可进入详情回帖'),
-      chipGo(tr('刷新'), issueRoute(r), 'mute', true, tr('重新读取议题'))) +
+      btnGo(tr('刷新'), issueRoute(r), { variant: 'secondary', title: tr('重新读取议题') })) +
     '<form class="card" data-gh-repo-form><div class="card-b row gap">' +
     '<label class="small" for="issue-repo">' + esc(tr('仓库')) + '</label>' +
     '<input class="inp" id="issue-repo" name="repo" value="' + esc(r) + '" placeholder="owner/repo">' +
@@ -171,7 +172,7 @@ export function issueDetailShellHtml(repo, number) {
   const r = issueRepoOf(repo);
   return '<div class="view-inner">' +
     screenHead(tr('议题详情'), tr('查看议题正文并回帖，评论会发到 GitHub'),
-      chipGo(tr('全部议题'), issueRoute(r), 'mute', false) + ' ' + chip(r, 'mute')) +
+      btnGo(tr('全部议题'), issueRoute(r), { variant: 'ghost' }) + ' ' + chip(r, 'mute')) +
     '<div data-gh-body>' + skeletonRows(3) + '</div>' +
     '<div class="card" data-gh-comment-card hidden><div class="card-h"><span class="h-title">' + esc(tr('评论')) + '</span></div>' +
     '<div class="card-b"><form data-gh-comment>' +

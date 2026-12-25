@@ -2119,18 +2119,18 @@ async function hydrateLedger(ctx) {
   const chips = DECISIONS.map((d) => {
     const cnt = d === '' ? stats.granted + stats.rejected : stats[d];
     const on = ledgerView.decision === d;
-    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-dec="' + d + '" title="' + esc(tr('按判定状态过滤')) + '">' +
+    return '<button type="button" class="btn btn-secondary sm' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-ap-dec="' + d + '" title="' + esc(tr('按判定状态过滤')) + '">' +
       esc(labelOf[d]) + ' ' + cnt + '</button>';
   }).join(' ');
   const pager = pages > 1
-    ? '<span  class="kx-float-right"><button type="button" class="btn btn-chip sm" data-ap-page="prev"' + (ledgerView.page <= 0 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button> ' +
+    ? '<span  class="kx-float-right"><button type="button" class="btn btn-secondary sm" data-ap-page="prev"' + (ledgerView.page <= 0 ? ' disabled' : '') + '>' + esc(tr('上一页')) + '</button> ' +
       '<span class="small faint">' + (ledgerView.page + 1) + '/' + pages + '</span> ' +
-      '<button type="button" class="btn btn-chip sm" data-ap-page="next"' + (ledgerView.page >= pages - 1 ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button></span>'
+      '<button type="button" class="btn btn-secondary sm" data-ap-page="next"' + (ledgerView.page >= pages - 1 ? ' disabled' : '') + '>' + esc(tr('下一页')) + '</button></span>'
     : '';
   const wordChips = ledgerWords().map((w) => {
     const on = ledgerView.word === w;
     const cnt = w === '' ? baseRows.length : baseRows.filter((x) => ledgerWordOf(x) === w).length;
-    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-word="' + esc(w) +
+    return '<button type="button" class="btn btn-secondary sm' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-ap-word="' + esc(w) +
       '" title="' + esc(tr('按类型形态过滤已决记录')) + '">' + esc(w === '' ? tr('全部') : w) + ' ' + cnt + '</button>';
   }).join(' ');
   const whoChips = whoList.map((w) => {
@@ -2141,7 +2141,7 @@ async function hydrateLedger(ctx) {
     const tip = windowCounted
       ? esc(tr('仅统计已载 ') + all.length + tr(' 条（读面窗口）——升级服务端统计后此处=全集'))
       : esc(tr('与全集同源：各主体计数相加 = ') + whoTotal + tr('（全集）'));
-    return '<button type="button" class="btn btn-chip sm' + (on ? ' active' : '') + '" data-ap-who="' + esc(w) +
+    return '<button type="button" class="btn btn-secondary sm' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-ap-who="' + esc(w) +
       '" title="' + tip + '">' + esc(label) + ' ' + cnt + '</button>';
   }).join(' ');
   slot.innerHTML = tr('<div class="small faint mb-2">') +
@@ -2178,7 +2178,7 @@ async function hydrateLedger(ctx) {
           '<div class="small faint mono">' + (involvedRoute(x.obj) ? '<span class="lk" data-go="' + esc(involvedRoute(x.obj)) + '">' + esc(jd.obj) + '</span>' : esc(jd.obj)) + '</div></td>' +
         '<td class="mono small">' + esc(String(x.judgedBy || 'anonymous')) + '</td>' +
         '<td class="mono small">' + esc(x.rv ? 'r' + x.rv : '—') + '</td>' +
-        '<td><button type="button" class="btn btn-chip sm" data-ap-detail="' + esc(key) + '">' + esc(open ? tr('收起') : tr('详情')) + '</button></td></tr>' + detail;
+        '<td><button type="button" class="btn btn-ghost sm" data-ap-detail="' + esc(key) + '">' + esc(open ? tr('收起') : tr('详情')) + '</button></td></tr>' + detail;
     }).join('') +
     '</tbody></table></div>';
   // #515 已决提案详情：diff 区异步注水（现读提案对象→关联稿 vs 面现值 ±对照——#379 同一

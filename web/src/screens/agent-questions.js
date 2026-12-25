@@ -526,7 +526,7 @@ export function questionDetailHtml(row) {
     ? chip(row.connector || tr('连接器'), 'mute') + (row.agent ? ' ' + chip(row.agent, 'mute') : '')
     : '';
   const terminalHtml = row.source === 'connector' && row.openBrowser && row.terminalRoute
-    ? ' <a class="btn btn-chip sm" href="?' + esc(String(row.terminalRoute).replace(/^\?/, '')) + '" title="' +
+    ? ' <a class="btn btn-secondary sm" href="?' + esc(String(row.terminalRoute).replace(/^\?/, '')) + '" title="' +
       esc(tr('在浏览器打开该 agent 的终端，直接续行')) + '">' + esc(tr('打开终端续行')) + '</a>'
     : '';
   return '<div class="card aq-card" data-aq-detail="' + esc(row.key) + '">' +
@@ -570,7 +570,7 @@ export function agentQuestionsPanelHtml(state, selectedKey) {
     return emptyBox(tr('暂无等待回答的询问'), tr('智能体有问题需要你回答时，会显示在这里。'));
   }
   const sel = rows.find((r) => r.key === selectedKey) || rows[0];
-  const warning = state.reason ? '<p role="status">' + esc(state.reason) + ' <button type="button" class="btn" data-aq-retry="1">' + esc(tr('重试')) + '</button></p>' : '';
+  const warning = state.reason ? '<p role="status">' + esc(state.reason) + ' <button type="button" class="btn btn-secondary" data-aq-retry="1">' + esc(tr('重试')) + '</button></p>' : '';
   return warning + '<div class="ap-grid">' +
     '<div class="ap-list" data-aq-list>' + rows.map((r) => questionRowHtml(r, r === sel)).join('') + '</div>' +
     '<div class="ap-read" data-aq-read>' + questionDetailHtml(sel) + '</div></div>';

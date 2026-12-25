@@ -21,7 +21,7 @@
 .cc-app .settings-nav a:hover, .cc-app .settings-nav a[aria-current] { color: var(--ds-accent-text); }
 .cc-app .settings-nav a[aria-current] { border-color: currentColor; font-weight: 650; }
 .cc-app .settings-screen .settings-nav a:focus-visible { outline-offset: -2px; }
-.cc-app .settings-screen .workspace-surface { border-radius: var(--ds-rad-panel); }
+.cc-app .settings-screen .workspace-surface { border-radius: var(--ds-rad-card); }
 .cc-app .settings-screen :is(h2,h3,p,dl,ul) { margin-block: 0; }
 .cc-app .settings-screen h2 { font-size: var(--fs-h2); font-weight: 650; }
 .cc-app .settings-screen h3, .cc-app .settings-directory h2 { font-size: var(--fs-body); font-weight: 650; }
@@ -125,7 +125,6 @@
 .cc-app .settings-screen .sys-cleanup-heading { padding: 18px var(--inset); }
 .cc-app .settings-screen [data-pt-list] { padding: 4px var(--inset) 12px; overflow-wrap: anywhere; }
 .cc-app .settings-screen [data-pt-list] .pt-tree > li:first-child { border: 0; }
-.cc-app .settings-screen .pt-kind { background: var(--accent-dim); color: var(--ds-accent-text); }
 .cc-app .settings-screen[data-section=providers] p[role=status]:not(:empty) { padding: 14px var(--inset); }
 .cc-app .settings-screen .runtime-block h2 { background: var(--panel-2); padding: 15px var(--inset); font-size: var(--fs-body); }
 .cc-app .runtime-block ul { list-style: none; padding: 0; }
@@ -193,7 +192,7 @@
 @container settings (max-width: 590px) {
   .cc-app .settings-nav { margin: 10px 0 14px; gap: 2px 6px; }
   .cc-app .settings-nav a { padding-block: 7px; }
-  .cc-app .settings-screen .workspace-heading h1 { font-size: 21px; }
+  .cc-app .settings-screen .workspace-heading h1 { font-size: var(--fs-title); }
   .cc-app .settings-screen .workspace-heading { display:grid; grid-template-columns: minmax(0,1fr) auto; }
   .cc-app .settings-screen .workspace-heading > div:first-child { display: contents; }
   .cc-app .settings-screen .workspace-heading .run-detail-meta { grid-area: 2 / 1 / 3 / -1; }

@@ -1,4 +1,5 @@
-import { displayButton, editDisplay, displayDescription } from './workflow-display.js';
+import { actionBar } from '../ui/kit.js';
+import { editDisplay, displayDescription } from './workflow-display.js';
 import { esc, relAge } from '../core/format.js';
 import { chip, chipGo, kv, emptyBox, screenHead, objRoute, objectBrowseRoute } from '../render/chips.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
@@ -11,16 +12,16 @@ import { openDocChat } from './doc-chat.js';
 import {
   phaseFilteredRuns, wfPhaseRunsHtml, paintPhaseTabsHtml, runChip,
   WF_ALIASES, wfApiRows, wfApiRuns, wfApiTasks, wfTaskIndex, wfTaskKey,
-  bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfTasksHtml, wfRunsHtml, wfEditChips,
+  bindWfNodeGraph, wfExecState, wfFlowNodesHtml, wfTasksHtml, wfRunsHtml, wfEditActions,
 } from './workflow-parts.js';
 import { wfTitleMetaHtml } from './issue125-ui.js';
 import { wfEnabledOf, wfDeleteGuardOf, wfActiveRunsOf, wfApplyPayloadOf } from './workflow-manage.js';
 import { wfFlowVerticalHtml } from './workflow-flow-vertical.js';
-import { bindManualRun, wfDesignDocsHtml, wfManualRunBtnHtml } from './workflow-actions.js';
+import { bindManualRun, wfDesignDocsHtml, wfManualRunAction } from './workflow-actions.js';
 import { bindDesignFacet, designFacetCardHtml } from './design-facet.js';
 import { runConfigEditorLink } from './run-config-preview.js';
 import {
-  wfDesignEditBtnHtml, wfDesignGateChipHtml, wfSchemeDeclHtml, bindWfDesignEdit,
+  wfDesignEditAction, wfDesignGateChipHtml, wfSchemeDeclHtml, bindWfDesignEdit,
 } from './wf-design-edit.js';
 
 /** 详情：真实三源现读 → 定义卡 + 节点图 + 骨架节点 + 任务 + 运行/节点会话。 */
@@ -45,8 +46,10 @@ export function detailScreen(el, ctx, name) {
   const stamp = '#' + (++wfDetailSeq);
   el.setAttribute('data-wf-detail-stamp', stamp);
   el.innerHTML = '<div class="view-inner workspace-page">' +
-    screenHead(tr('工作流'), String(name), chipGo(tr('← 工作流'), 'workflows', 'mute', false) +
-      chipGo(tr('查看指标'), 'metrics/workflows?wf=' + encodeURIComponent(name), 'acc', false)) +
+    screenHead(tr('工作流'), String(name), actionBar('workflow-links', [
+      { label: '← 工作流', route: 'workflows', variant: 'ghost' },
+      { label: '查看指标', route: 'metrics/workflows?wf=' + encodeURIComponent(name) },
+    ])) +
     '<div data-wf-detail><div class="small faint">' + esc(tr('工作流现读中…（定义/运行/任务）')) + '</div></div></div>';
   (async () => {
     // #313 runs 读面下推：按本 workflow 名服务端过滤 + 瘦投影 + 反向分页（首屏 50 条，
@@ -124,7 +127,7 @@ export function detailScreen(el, ctx, name) {
     if (!detail) return;
     if (!wf && !runs.length && (!wfsRes?.ok || wfsRes.data?.refreshing || !runsRes?.ok)) {
       detail.innerHTML = emptyBox(tr('暂时无法读取工作流'), tr('请重新读取工作流和运行记录。'),
-        '<button type="button" class="btn btn-chip sm" data-wf-detail-retry>' + esc(tr('重试')) + '</button>');
+        '<button type="button" class="btn btn-secondary sm" data-wf-detail-retry>' + esc(tr('重试')) + '</button>');
       detail.querySelector('[data-wf-detail-retry]')?.addEventListener('click', () => detailScreen(el, ctx, name));
       return;
     }
@@ -146,20 +149,25 @@ export function detailScreen(el, ctx, name) {
     const activeRuns = wfActiveRunsOf(runs);
     const aliasNote = String(name) !== usedName
       ? chip(tr('名称兼容') + '：' + String(name) + ' → ' + usedName, 'mute') : '';
-    // #114 头部操作条：启用/停用（草稿改 spec.enabled → Apply）+ #387 编辑设计（approvalGate 鉴权）+ 删除（guard 收口）。
-    const toggleBtn = '<button type="button" class="btn btn-chip sm" data-wf-toggle enabled="' + (enabled ? '1' : '0') + '" title="' +
-      esc(tr('切换生效态：草稿改 spec.enabled → 保存（版本变化报冲突）')) + '">' +
-      esc(enabled ? tr('停用') : tr('启用')) + '</button>';
     const wfSpec = (wf.spec && typeof wf.spec === 'object') ? wf.spec : {};
     const wfDesignRef = String(wfSpec.designRef || '');
     const scope = wf.primaryScope || wf.scope || 'global';
     const schemeEdit = wf.rawYaml ? runConfigEditorLink({ kind: 'Workflow', scope, name: usedName }, tr('编辑 Workflow Scheme'), true) : '';
     const repoDocs = (ddRes && ddRes.ok && ddRes.data && Array.isArray(ddRes.data.docs)) ? ddRes.data.docs : [];
     // #387：编辑设计=设计文档编辑页（对话修改+diff+人审 Apply）；human 档 approvalGate 确认在绑定层。
-    const designEditBtn = wfDesignEditBtnHtml(usedName, wfDesignRef, wfSpec) + ' ' + wfDesignGateChipHtml(wfSpec);
-    const delBtn = guard.deletable
-      ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-delete title="' +
-        esc(tr('删除此 workflow（需输入对象名二次确认）')) + '">' + esc(tr('删除')) + '</button>'
+    const toolbar = actionBar('workflow-definition-actions', [
+      { ...wfDesignEditAction(usedName, wfDesignRef, wfSpec), variant: 'primary' },
+      wfManualRunAction(wf),
+      ...wfEditActions(wf, usedName),
+      (wf.specSource || wf.objects?.length) && {
+        label: '编辑名称和介绍', attrs: 'data-nogo="1" data-wf-display="' + esc(usedName) + '"', more: true,
+      },
+      { label: enabled ? '停用' : '启用', more: true, attrs: 'data-wf-toggle enabled="' + (enabled ? '1' : '0') + '"',
+        title: tr('切换生效态：草稿改 spec.enabled → 保存（版本变化报冲突）') },
+      guard.deletable && { label: '删除', attrs: 'data-wf-delete', variant: 'danger',
+        title: tr('删除此 workflow（需输入对象名二次确认）') },
+    ]);
+    const restriction = guard.deletable ? ''
       : '<span class="chip warn tiny" title="' + esc(guard.reason) + '">' +
         esc(guard.reason && guard.reason.indexOf(tr('历史名称')) === 0 ? tr('历史名称（只读）') : tr('内置核心工作流不可删除')) + '</span>';
     // 概览 kv（复用既有 kv 渲染）
@@ -185,10 +193,8 @@ export function detailScreen(el, ctx, name) {
       '<div class="rh-title">' + esc(wf.title || usedName) + '</div>' +
       (displayDescription(wf) ? '<p class="wf-description">' + esc(displayDescription(wf)) + '</p>' : '') +
       wfTitleMetaHtml(wf, usedName, execState, aliasNote, runs) +
-      '<div class="dh-actions mt-25">' + (wf.specSource || wf.objects?.length ? displayButton('wf', usedName) : '') + wfEditChips(wf, usedName) + ' ' +
-      designEditBtn + ' ' + toggleBtn + ' ' + delBtn + ' ' +
-      /* 手动触发（用户裁决功能）：timer 型免确认直触 / 事件型开选事件填参面板 */
-      wfManualRunBtnHtml(wf) + '</div></div>' +
+      '<div class="dh-actions mt-25">' + wfDesignGateChipHtml(wfSpec) + restriction + toolbar +
+      '<span data-wf-run-result></span></div></div>' +
       '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('定义')) + '</span><span class="h-right">' +
       schemeEdit + '</span></div><div class="card-b">' + kv(kvRows) +
       /* #387 YAML 展示唯一面：只读折叠 scheme 声明（管理员手改入口降级收起在块内）。 */
@@ -242,7 +248,7 @@ export function detailScreen(el, ctx, name) {
       const h = judgeHiddenOf();
       if (!wfJudge.collapse || !h) { strip.innerHTML = ''; return; }
       strip.innerHTML = '<div class="mb-1 d-flex gap-2 align-items-center flex-wrap">' +
-        '<button type="button" class="btn btn-chip sm" data-wf-show-judge>' +
+        '<button type="button" class="btn btn-secondary sm" data-wf-show-judge>' +
         esc(wfJudge.show ? tr('收起仅判定运行') : tr('显示仅判定运行（') + h + tr(' 条）')) + '</button>' +
         '<span class="small faint">' + esc(tr('仅判定=judge 判「不动手」即收敛的事件父运行；默认行为由 scheme runGovernance.judgeOnlyVisibility 声明。')) + '</span></div>';
       strip.querySelector('[data-wf-show-judge]').addEventListener('click', () => {

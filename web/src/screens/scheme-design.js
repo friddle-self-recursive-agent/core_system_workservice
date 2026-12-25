@@ -10,7 +10,7 @@ const tabs = new Map([['chat',['Chat 设计','ChatMode','ChatModeScheme','Chat�
   ['session',['会话共用','SessionScheme','SessionScheme','会话方案']],['work',['工作设计','AgentWorkScheme','AgentWorkScheme','AgentWork规则']],['rule',['规则设计','RuleScheme','RuleScheme','Rule规则']],['memory',['记忆系统','MemoryScheme','MemoryScheme','Memory规则']]]);
 const t = (key) => esc(tr(key));
 function link(route,label,primary=false) {
-  return '<a class="btn ' + (primary ? 'btn-primary' : 'btn-chip') + ' sm" href="#/' + esc(route) + '">' + t(label) + '</a>';
+  return '<a class="btn ' + (primary ? 'btn-primary' : 'btn-secondary') + ' sm" href="#/' + esc(route) + '">' + t(label) + '</a>';
 }
 function editor() {
   return '<details class="policy-editor"><summary>' + t('编辑方案原文') + '</summary><form><div class="text-declaration"></div>' +

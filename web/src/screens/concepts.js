@@ -125,12 +125,12 @@ function reviewRemaining(p, next) {
       (s.state === 'AwaitingApproval' && s.workflow ||
        s.state === 'SyncRequired' && s.kind === 'document' && !s.workflow))) return '';
   return `<div class="cg-review">
-    <button class="btn primary" data-review-all aria-expanded="false">全部审核通过（${rest.length} 个阶段）</button>
+    <button class="btn btn-primary" data-review-all aria-expanded="false">全部审核通过（${rest.length} 个阶段）</button>
     <div data-review-preview hidden>
       <p>仅批准 ${esc(loop.system)} 当前计划 r${Number(p.revision)} 的以下阶段。按顺序执行，失败即停，新计划需重新审核。</p>
       <ol>${rest.map(s => `<li>${esc(stages[s.kind] || s.kind)} · ${esc([s.unit, s.workflow || '同步文档'].filter(Boolean).join(' · '))}</li>`).join('')}</ol>
-      <button class="btn primary" data-approve-all data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-step="${next}">确认批准全部阶段</button>
-      <button class="btn" data-cancel-review>取消</button>
+      <button class="btn btn-primary" data-approve-all data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-step="${next}">确认批准全部阶段</button>
+      <button class="btn btn-secondary" data-cancel-review>取消</button>
       <p role="alert" data-review-error></p>
     </div></div>`;
 }
@@ -163,7 +163,7 @@ export function planHTML(p, logged = false) {
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
     ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_group/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(13) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${s.systemGroup ? esc(t('系统组') + ' ' + s.systemGroup) + ' · ' : ''}${s.systemGroup && s.workflow && !s.run ? objectLink(s.workflow) : esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
-      `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
+      `<button class="btn btn-secondary" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
 }
 
@@ -187,7 +187,7 @@ function controls(data) {
       <small>填写设计中的验收编号。返工后如需重新部署，另起一行写 redeploy: true。留空按普通同步处理。</small>
     </div>
     <label><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
-    <button class="btn primary" type="submit">生成计划</button>
+    <button class="btn btn-primary" type="submit">生成计划</button>
     <textarea class="inp" name="content" rows="6" aria-label="系统声明" placeholder="粘贴 YAML 声明，或使用已绑定的 Git 仓库" hidden></textarea>
     </form><p class="faint" data-guide></p><div data-preview aria-live="polite"></div></details>`;
 }
@@ -208,16 +208,16 @@ export async function render(el, ctx) {
     return;
   }
   el.innerHTML = `<section class="view-inner cg"><header class="cg-bar"><h2>系统管理</h2>
-    <span>${admin ? '' : '登录系统管理员账号可查看系统及变更记录。'}</span><button class="btn" data-refresh>刷新</button></header>
+    <span>${admin ? '' : '登录系统管理员账号可查看系统及变更记录。'}</span><button class="btn btn-secondary" data-refresh>刷新</button></header>
     ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states, data.plans?.find(p=>p.receipt===current.stateReceipt)) + controls(data) :
       directory(rows, entry, !!ctx.api.systemFacets && !facets?.ok)}
     ${current && entry.tab!=='plans' ? '<div data-plans></div>' : ''}
     <details class="sm-extra" ${!admin || entry.designLoop==='1' || entry.tab==='plans'&&!current ? 'open' : ''}>
     <summary>${current ? '依赖关系' : '注册概念、依赖关系与全局操作'}</summary>
     ${admin && !current ? controls(data) : ''}
-    <div class="cg-bar" data-tabs>${Object.entries(kinds).filter(([k]) => admin || k === 'registry').map(([k, v]) => `<button class="btn" data-tab="${k}">${v}</button>`).join('')}</div>
+    <div class="cg-bar" data-tabs>${Object.entries(kinds).filter(([k]) => admin || k === 'registry').map(([k, v]) => `<button class="btn btn-secondary" data-tab="${k}">${v}</button>`).join('')}</div>
     <div class="cg-grid"><aside><input class="inp" type="search" aria-label="查找" placeholder="名称、类型或作用域"><select class="inp" aria-label="按类型筛选"></select><div class="cg-list"></div></aside>
-    <main><div class="cg-bar"><span>被引用 → 当前节点 → 依赖</span><button class="btn" data-zoom="-20" aria-label="缩小">−</button><button class="btn" data-zoom="20" aria-label="放大">＋</button></div>
+    <main><div class="cg-bar"><span>被引用 → 当前节点 → 依赖</span><button class="btn btn-secondary" data-zoom="-20" aria-label="缩小">−</button><button class="btn btn-secondary" data-zoom="20" aria-label="放大">＋</button></div>
     <div class="cg-canvas"></div><small>点击节点查看文档，关闭后继续追踪依赖。每侧最多绘制 12 个节点，详情列出全部引用。</small></main>
     <aside class="cg-info"></aside></div>${current ? '' : '<div data-plans></div>'}</details></section>`;
   const root = el.querySelector('.cg'), $ = selector => root.querySelector(selector);
@@ -325,7 +325,7 @@ export async function render(el, ctx) {
         return;
       }
       preview = body.confirm || p.blockers?.length ? null : { ...body, confirm: p.digest };
-      out.innerHTML = (body.state==='disable' ? '<p>暂停将停止接收新任务，已派发的任务会继续回传结果。</p>' : '') + planHTML(p) + (preview ? '<button class="btn primary" data-confirm>确认执行此计划</button>' : '');
+      out.innerHTML = (body.state==='disable' ? '<p>暂停将停止接收新任务，已派发的任务会继续回传结果。</p>' : '') + planHTML(p) + (preview ? '<button class="btn btn-primary" data-confirm>确认执行此计划</button>' : '');
     } finally {
       pending = false;
       for (const control of form.elements) control.disabled = false;

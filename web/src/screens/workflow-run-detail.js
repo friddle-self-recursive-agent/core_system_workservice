@@ -606,7 +606,7 @@ function nodeHistoryHtml(node, { nodes, run, nKey, ec, rows, interventions }) {
 function runEventsHtml(trace, leftoverEvents) {
   let other = '';
   if (trace?.eventNextUntil) {
-    other += '<button class="btn btn-chip" type="button" data-run-more-events="' +
+    other += '<button class="btn btn-secondary" type="button" data-run-more-events="' +
       esc(trace.eventNextUntil) + '">' + esc(tr('加载更早事件')) + '</button>';
   }
   if (leftoverEvents.size) {

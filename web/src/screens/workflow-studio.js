@@ -271,7 +271,7 @@ export function workflowStudioHtml(wf, usedName) {
       </details>
 
       <div class="mt-3 d-flex gap-3 align-items-center flex-wrap">
-        <button type="button" class="btn acc" data-wf-save>${esc(tr('保存并 Apply 工作流配置'))}</button>
+        <button type="button" class="btn btn-primary" data-wf-save>${esc(tr('保存并 Apply 工作流配置'))}</button>
         <button type="button" class="btn mute" data-wf-sync-yaml>${esc(tr('从上方表单重新生成 YAML'))}</button>
         <span class="small faint" data-wf-save-msg></span>
       </div>
@@ -598,7 +598,7 @@ export async function openProviderDrawer(el, ctx, providerName = 'openai-default
         </div>
       </div>
       <div class="mt-25 d-flex gap-3 align-items-center flex-wrap">
-        <button type="button" class="btn acc" data-prov-save>${esc(tr('保存并 Apply Provider'))}</button>
+        <button type="button" class="btn btn-primary" data-prov-save>${esc(tr('保存并 Apply Provider'))}</button>
         ${chipGo(tr('在对象编辑器中查看 YAML'), docRoute('Provider', 'global', providerName), 'mute', true)}
         <span class="small faint" data-prov-msg></span>
       </div>

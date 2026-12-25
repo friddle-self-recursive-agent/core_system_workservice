@@ -7,12 +7,12 @@ export function loginActions(st) {
   const loginLinks = logins.map(entry => {
     const href = String(entry?.url || '');
     if (!/^https:\/\/(?:auth\.openai\.com|chatgpt\.com)\//i.test(href)) return '';
-    return '<a class="btn btn-chip sm" target="_blank" rel="noopener noreferrer" href="' + esc(href) + '">' +
+    return '<a class="btn btn-secondary sm" target="_blank" rel="noopener noreferrer" href="' + esc(href) + '">' +
       esc(tr('通过 OAuth 授权') + ' #' + entry.run) + '</a>';
   }).join('');
   const inputSecrets = Array.isArray(st.inputSecrets) ? st.inputSecrets : [];
   const inputButton = inputSecrets.length > 0
-    ? kitButton(logins.some(x => x.apiKey) ? '输入 Codex API key' : '录入凭据', {variant:'chip',attrs:'data-cc-input-secret'}) : '';
+    ? kitButton(logins.some(x => x.apiKey) ? '输入 Codex API key' : '录入凭据', {variant:'secondary',attrs:'data-cc-input-secret'}) : '';
   return loginLinks + inputButton;
 }
 

@@ -68,7 +68,7 @@ test('#123 ②主按钮=暖近黑（.btn-primary 唯一），其余入口非主�
   const head = OBJ_SRC.slice(OBJ_SRC.indexOf("workspaceHeading(tr('对象工作台')"), OBJ_SRC.indexOf("objlistScreenHtml(view, listState"));
   assert.match(head, /class="btn btn-primary sm" data-obj-create/, '新建主按钮暖近黑');
   assert.equal((head.match(/btn-primary/g) || []).length, 1, '页头主按钮唯一');
-  assert.match(head, /class="btn btn-chip sm" data-obj-create-form/, '降级入口=品牌帽次操作');
+  assert.match(head, /class="btn btn-secondary sm" data-obj-create-form/, '表单新建沿用次操作样式');
   const listHtml = objlistScreenHtml(
     { rows: [], total: 0, registered: 1, page: 1, pages: 1, pageSize: 20 },
     { kindValues: [], scopeValues: [], tagValues: [], q: '' }, null);

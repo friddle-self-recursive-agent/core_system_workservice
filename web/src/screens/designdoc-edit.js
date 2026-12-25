@@ -1,3 +1,4 @@
+import { btnGo } from '../ui/kit.js';
 /* designdoc-edit.js —— 「修改文档」详情页（2026-12-04 用户裁决：不再弹窗，
  * 走标准三栏 chat 界面）：左=原文件（HEAD 只读）· 中=对话 · 右=metadata / ref / 相关性。
  * 原文件和对话均可展开，展开时隐藏元信息，再点还原；只切 CSS 类，
@@ -9,7 +10,7 @@
 import { esc, trunc } from '../core/format.js';
 import { bindDocumentSet, documentSetHtml, showSavedDiff } from './document-set.js';
 import { showDesignDocumentHistory } from '../render/document-history.js';
-import { chipGo, emptyBox, screenHead, objRoute } from '../render/chips.js';
+import { emptyBox, screenHead, objRoute } from '../render/chips.js';
 import { bindDesignLinks } from '../render/design-links.js';
 import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js';
 import { paintMetaHeader } from '../render/meta-header.js';
@@ -131,7 +132,7 @@ export function shellHtml(repo, path, focus) {
   };
   return '<div class="view-inner workspace-page ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
-      chipGo(tr('← 返回设计文档'), back, 'mute', false)) +
+      btnGo(tr('← 返回设计文档'), back, { variant: 'ghost' })) +
     '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
         '<div class="ddedit-actions">' +

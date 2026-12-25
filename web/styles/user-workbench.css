@@ -18,7 +18,7 @@
   border-radius: var(--rad);
 }
 .cc-app .user-access-panel > header { padding: var(--sp-4) var(--sp-4) var(--sp-3); }
-.cc-app .user-access-panel h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.cc-app .user-access-panel h2 { margin: 0; font-size: var(--fs-h2); font-weight: 650; }
 .cc-app .user-access-panel header p { margin: 6px 0 0; color: var(--text-2); font-size: 13px; }
 .cc-app .user-access-view-scope { color: var(--accent); font-weight: 550; }
 .cc-app .user-access-empty {
@@ -139,7 +139,7 @@
 }
 .cc-app .user-directory-nav a:hover { color: var(--accent); }
 .cc-app .user-directory-nav a[aria-current] { background: var(--accent-dim); color: var(--accent); }
-.cc-app .user-directory-nav a span { font-variant-numeric: tabular-nums; font-size: 11px; }
+.cc-app .user-directory-nav a span { font-variant-numeric: tabular-nums; font-size: var(--fs-micro); }
 .cc-app .user-directory-tools, .cc-app .user-directory-pages, .cc-app .user-detail-heading {
   display: flex;
   flex-wrap: wrap;
@@ -190,7 +190,7 @@
   margin-bottom: 16px;
 }
 .cc-app .user-detail-heading > div { min-width: 0; }
-.cc-app .user-detail-heading h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+.cc-app .user-detail-heading h2 { margin: 0; font-size: var(--fs-h2); overflow-wrap: anywhere; }
 .cc-app .user-detail-heading p { margin: 4px 0 0; color: var(--text-2); }
 .cc-app .user-form, .cc-app .user-form-grid, .cc-app .user-field { display: grid; gap: 10px; min-width: 0; }
 .cc-app .user-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -201,7 +201,6 @@
 .cc-app .user-lookup-form, .cc-app .user-token-rotate { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--border); }
 .cc-app .user-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cc-app [data-directory-body] > .user-actions { margin-bottom: 10px; }
-.cc-app .user-workbench .user-actions .btn, .cc-app .user-directory-tools > .btn { min-height: 34px; }
 .cc-app .user-feedback, .cc-app .user-receipt, .cc-app .user-token-result {
   color: var(--text);
   background: var(--user-surface);

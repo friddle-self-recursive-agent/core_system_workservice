@@ -79,7 +79,7 @@ test('component and screen styles keep color literals in the palette', () => {
   const dir = fileURLToPath(new URL('../styles/', import.meta.url));
   for (const file of readdirSync(dir).filter(f => f.endsWith('.css') && !['palette.css','base.css','theme-dsh.css'].includes(f))) {
     const css = readFileSync(path.join(dir,file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, file);
+    assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i, file);
   }
 });
 
@@ -105,6 +105,8 @@ test('shared toolbar keeps three eligible actions, pins dangerous commands in Mo
   const key=k=>win.document.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true}));
   assert.deepEqual([...q('.kit-actions').querySelectorAll(':scope > .btn')].map(el=>el.textContent),['编辑','历史','导出']);
   assert.ok(menu.hidden);
+  const paired = actionBar('single', [{ label: '保存', variant: 'primary' }, { label: '预览', variant: 'primary' }]);
+  assert.equal((paired.match(/btn-primary/g) || []).length, 1);
   assert.ok(q('#other-menu .kit-danger'));
   button.focus();key('ArrowDown');
   assert.equal(win.document.activeElement.textContent,'删除');
@@ -119,4 +121,29 @@ test('shared toolbar keeps three eligible actions, pins dangerous commands in Mo
   q('p').click();assert.ok(q('#other-menu').hidden);
   button.click();q('#sample-menu button').click();assert.ok(menu.hidden);
   assert.doesNotMatch(actionBar('short',[items[0],items[1],items[3]]),/data-kit-more/);
+});
+
+test('screen styles stay scoped and inherit button and tag colors from the shared theme', () => {
+  const dir = fileURLToPath(new URL('../styles/', import.meta.url));
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.css'))) {
+    const css = readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(css, /\bfont(?:-size)?:[^;\n}]*?(?<![.\d])(?:[0-9]|1[01])(?:\.\d+)?px\b/, file);
+    assert.doesNotMatch(css, /\.btn-primary\b|\.chip\.(?:ok|bad|warn|danger|self)\s*\{[^{}]*\b(?:background|color|border-color):/, file);
+    assert.doesNotMatch(css, /(?:^|[{}])\s*\.(?!cc-app\b)[\w-]+[^{}]*\{/, file);
+    assert.doesNotMatch(css, /(?:\.metadata-tag|\.doc-heat|\[data-heat)[^{}]*\{[^{}]*\b(?:background|color|border-color):/, file);
+  }
+  const theme = readFileSync(new URL('../src/library/theme.css', import.meta.url), 'utf8');
+  const steps = [...theme.matchAll(/--tag-fill: (\d+)%;/g)].map(match => Number(match[1]));
+  assert.equal(steps.length, 5);
+  assert.ok(steps.every((n, i) => n > (steps[i - 1] || 0) && n <= 20));
+  assert.equal((theme.match(/--tag-ink: var\(--palette-/g) || []).length, 2);
+});
+
+test('screen markup declares its button variant and keeps routine commands out of association chips', () => {
+  const dir = fileURLToPath(new URL('../src/screens/', import.meta.url));
+  for (const file of readdirSync(dir).filter(f => f.endsWith('.js'))) {
+    const source = readFileSync(path.join(dir, file), 'utf8');
+    assert.doesNotMatch(source, /class="btn(?: sm| primary| acc)?"/, file);
+    assert.doesNotMatch(source, /btn-chip[^>\n]*data-[\w-]*(?:retry|page|refresh|delete|save)\b/, file);
+  }
 });
