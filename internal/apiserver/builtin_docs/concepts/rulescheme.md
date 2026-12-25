@@ -1,5 +1,7 @@
 # Rule规则 · 可导入规则
 
+`RuleScheme/global/workflow_run_policy` 可用 `spec.systemGroupLimits` 分组限制 SystemLoop 并发。每项填一个唯一的 `systemGroup` 和正整数 `maxConcurrent`。例如 `[{systemGroup: example, maxConcurrent: 5}]` 使该组最多同时执行五个阶段。未列出的组沿用现有调度规则。降低上限时已派发的工作继续，空位恢复后再受理新阶段。普通一次性任务和其他系统组不占该组名额。
+
 [规则设计](#/agent-design?tab=rule) 使用对象 `RuleScheme`（`spec.type: rule`，旧对象省略 `type` 同样兼容；人话标题「Rule规则」），把多份说明和机器可检查的约束保存为一个版本化对象。只需要解释背景时，在工作方案的 refRules 直接引用文档。需要复用限制时，通过 imports 导入规则方案，两者可以同时使用。
 
 ```yaml
