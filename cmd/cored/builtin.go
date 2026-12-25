@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 
@@ -56,6 +58,13 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			return err
 		}
 		return seedObject(ctx, db, kind, "global", name, raw)
+	}
+	// A remote screenshot bridge is opt-in. Keep its address in the service
+	// environment, never in the catalog. Docker's local probe is not applicable.
+	if spec, ok := remoteBrowserSpec(os.Getenv("CHROME_DRIVERLESS_BASE_URL")); ok {
+		if err := save(schemelib.KindConnectorOps, "chrome-driverless-ops", spec); err != nil {
+			return err
+		}
 	}
 	for _, kind := range []string{schemelib.KindMemoryScheme, schemelib.KindRuleScheme, schemelib.KindWorkScheme, schemelib.KindChatScheme, schemelib.KindSessionScheme, schemelib.KindChatModeScheme, schemelib.KindAgentWorkScheme} {
 		spec := sessionpolicy.DefaultSpec(kind)
@@ -206,4 +215,20 @@ func seedObject(ctx context.Context, db *repository.SQLiteRepo, kind, scope, nam
 		return fmt.Errorf("initialize %s: %w", ref, err)
 	}
 	return nil
+}
+
+func remoteBrowserSpec(endpoint string) (map[string]any, bool) {
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, false
+	}
+	binary, err := exec.LookPath("chrome-driverless-ops")
+	if err != nil {
+		return nil, false
+	}
+	return map[string]any{
+		"mode": "cli", "workservice": "chrome-driverless", "repo": "github.com/friddle/chrome-driverless",
+		"ops":    []string{"screenshot"},
+		"config": map[string]any{"binary": binary, "env": map[string]string{"CHROME_DRIVERLESS_BASE_URL": "env:CHROME_DRIVERLESS_BASE_URL"}},
+	}, true
 }

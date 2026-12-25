@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -190,5 +192,52 @@ func TestBuiltinSchemeVersionsAcrossRestart(t *testing.T) {
 	restored, err := sessionpolicy.DocumentRules(ctx, db, "shop")
 	if err != nil || restored.Revision != 3 || restored.Rule.DocValidate.Instructions == active.Rule.DocValidate.Instructions {
 		t.Fatal(restored, err)
+	}
+}
+
+func TestBuiltinBrowserConnectorOptInAndReadOnlyCatalog(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	const endpoint = "https://browser.example.invalid"
+	if _, ok := remoteBrowserSpec(endpoint); ok {
+		t.Fatal("binary missing")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "chrome-driverless-ops"), []byte("#!/bin/sh\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "file:///tmp/test", "https://user:pass@browser.example.invalid", endpoint + "?secret=x"} {
+		if _, ok := remoteBrowserSpec(bad); ok {
+			t.Fatal("unsafe browser endpoint accepted")
+		}
+	}
+	sch, err := scheme.Load(setup.DefaultScheme())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sch.EnableDocuments()
+	sessionpolicy.Register(sch)
+	db, err := repository.OpenSQLite(filepath.Join(dir, "db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	boot := &coredStartup{scheme: sch, stores: &coredStores{repo: db}}
+	t.Setenv("CHROME_DRIVERLESS_BASE_URL", endpoint)
+	if err := boot.seedBuiltins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := db.Get(ctx, "ConnectorOps", "global", "chrome-driverless-ops")
+	if err != nil || bytes.Contains(obj.Content, []byte(endpoint)) {
+		t.Fatalf("seed failed or leaked instance config: %v", err)
+	}
+	binding, err := parseConnectorAuthConfig(obj)
+	if err != nil || binding.cli == nil || binding.cli.Binary != filepath.Join(dir, "chrome-driverless-ops") {
+		t.Fatalf("missing CLI binding: %v", err)
+	}
+	tools := &coredChatTools{objects: db}
+	out, err := tools.Run(ctx, "ops.read", `{"connector":"chrome"}`)
+	if err != nil || !tools.Supports("ops.read") || tools.Supports("screenshot") || !strings.Contains(out, `"ops":["screenshot"]`) || strings.Contains(out, "binary") || strings.Contains(out, "env:") {
+		t.Fatalf("unsafe or missing catalog entry: %s %v", out, err)
 	}
 }

@@ -51,6 +51,17 @@ RUN git init . \
   && test "$(git rev-parse HEAD)" = "$LDAP_CLI_COMMIT" \
   && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o /out/ldap-cli ./cmd/ldap-cli
 
+FROM docker.io/library/golang:1.26-bookworm AS chrome-ops
+# The standalone CLI talks to an existing browser service. No Docker daemon
+# or browser service is started by the console.
+WORKDIR /chrome-ops
+ARG CHROME_OPS_COMMIT=bafb214509ceab08fb6ce7ebe86d5a657770bc92
+RUN git init . \
+  && git fetch --depth 1 https://github.com/friddle/chrome-driverless "$CHROME_OPS_COMMIT" \
+  && git checkout --detach FETCH_HEAD \
+  && test "$(git rev-parse HEAD)" = "$CHROME_OPS_COMMIT" \
+  && CGO_ENABLED=0 go build -buildvcs=false -trimpath -o /out/chrome-driverless-ops ./cmd/chrome-driverless-ops
+
 FROM docker.io/library/python:3.11-slim-bookworm AS monitor-tools
 COPY connectors/monitor/requirements.txt /tmp/monitor-tools.txt
 RUN pip install --no-cache-dir --only-binary=:all: --target /opt/cored/ansible -r /tmp/monitor-tools.txt
@@ -64,6 +75,7 @@ RUN mkdir -p /data/docs /data/ops /data/scheme && chown -R cored:cored /data
 COPY --from=build /out/cored /usr/local/bin/cored
 COPY --from=build /out/corectl /usr/local/bin/corectl
 COPY --from=build /out/nodeexecute-ops /usr/local/bin/nodeexecute-ops
+COPY --from=chrome-ops /out/chrome-driverless-ops /usr/local/bin/chrome-driverless-ops
 COPY --from=ldap-cli /out/ldap-cli /usr/local/bin/ldap-cli
 COPY --chmod=0755 connectors/ikuai/ikuai.py /usr/local/bin/connectops-ikuai
 COPY connectors/projecttask/delivery.py /opt/cored/projecttask/delivery.py

@@ -58,10 +58,10 @@ var chatReadOnlySchemas = map[string]string{
 	"event.read":    `{"type":"function","function":{"name":"event_read","description":"读事件归档（按类型/主体过滤），核对某件事是否发生过。","parameters":{"type":"object","required":[],"properties":{"type":{"type":"string","description":"事件类型过滤（如 ChatTaskSubmitted）"},"involved":{"type":"string","description":"主体锚过滤（kind/scope/name 形态）"},"limit":{"type":"integer","description":"条数上限，缺省 10"}}}}}`,
 	"provider.read": `{"type":"function","function":{"name":"provider_read","description":"读模型 Provider 树（池/账号/健康状态）。","parameters":{"type":"object","required":[],"properties":{}}}}`,
 	"secret.status": `{"type":"function","function":{"name":"secret_status","description":"读秘密库状态（名称与更新时刻清单；绝不返回秘密值）。核对某凭据是否在册时使用。","parameters":{"type":"object","required":[],"properties":{}}}}`,
-	// ops.read / log.read：ChatMode 有声明但本部署执行面未接线的 op——schema 照发（模型
+	// log.read：ChatMode 有声明但本部署执行面未接线的 op——schema 照发（模型
 	// 幻觉调用有处可落），执行时返回 {"error":"未接线"} 回执，不再走「不可执行调用」重试
 	//（2026-12-25 sc-20261225-040515-7591 实证：重试口径让模型否认自己刚拿到的查询结果）。
-	"ops.read": `{"type":"function","function":{"name":"ops_read","description":"读运维操作记录。","parameters":{"type":"object","required":[],"properties":{"limit":{"type":"integer","description":"条数上限"}}}}}`,
+	"ops.read": `{"type":"function","function":{"name":"ops_read","description":"查询全局 ConnectorOps 已登记的操作名。仅查目录，不能执行或证明在线。","parameters":{"type":"object","required":[],"properties":{"connector":{"type":"string","description":"连接器名称关键词"},"limit":{"type":"integer","description":"条数上限"}}}}}`,
 	"log.read": `{"type":"function","function":{"name":"log_read","description":"读运行日志。","parameters":{"type":"object","required":[],"properties":{"limit":{"type":"integer","description":"条数上限"}}}}}`,
 }
 
@@ -165,7 +165,7 @@ func declaredChatTools(mode Mode) []string {
 
 // chatToolInstruction 工具环回合的系统指令补语（只在工具环启用时追加）。
 func chatToolInstruction() string {
-	return "\n已接入只读查询工具（context.find/run.read/event.read/provider.read/secret.status 中启用的子集）。" +
+	return "\n已接入只读查询工具（context.find/run.read/event.read/ops.read/provider.read/secret.status 中启用的子集）。" +
 		"系统里已有的事实先用工具查证再回答，不要向用户反问可自行查证的信息；查不到就明说缺口，不得编造。"
 }
 

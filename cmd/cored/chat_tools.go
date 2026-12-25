@@ -17,6 +17,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
+	"gopkg.in/yaml.v3"
 )
 
 // chatToolObjects 对象清单读面（store2 读半边足够；避免拖入整个 apiserver deps）。
@@ -41,7 +42,7 @@ func (t *coredChatTools) Supports(name string) bool {
 		return t.runs != nil
 	case "event.read":
 		return t.events != nil
-	case "provider.read":
+	case "provider.read", "ops.read":
 		return t.objects != nil
 	case "secret.status":
 		return t.secrets != nil
@@ -65,6 +66,8 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 		return t.eventRead(args)
 	case "provider.read":
 		return t.providerRead(ctx)
+	case "ops.read":
+		return t.opsRead(ctx, args)
 	case "secret.status":
 		return t.secretStatus()
 	}
@@ -205,4 +208,35 @@ func stringOf(v any) string {
 func assembleChatTools(stores *coredStores) *coredChatTools {
 	return &coredChatTools{index: stores.ctxIndex, runs: stores.rtStore,
 		events: stores.store, objects: stores.store2, secrets: stores.secrets}
+}
+
+// Only advertise global operation names. A listing is not an invocation,
+// a health check or a grant to access the remote browser.
+func (t *coredChatTools) opsRead(ctx context.Context, args map[string]any) (string, error) {
+	src, err := t.objects.List(ctx, schemelib.KindConnectorOps, "global")
+	if err != nil {
+		return "", fmt.Errorf("无法读取连接器目录")
+	}
+	q := strings.ToLower(strings.TrimSpace(stringOf(args["connector"])))
+	limit := min(50, chatArgInt(args, "limit", 20))
+	rows := make([]map[string]any, 0, limit)
+	for _, obj := range src {
+		if obj == nil || obj.Scope != "global" || !strings.Contains(strings.ToLower(obj.Name), q) {
+			continue
+		}
+		var doc struct {
+			Spec struct {
+				Ops []string `yaml:"ops"`
+			} `yaml:"spec"`
+		}
+		if yaml.Unmarshal(obj.Content, &doc) != nil || len(doc.Spec.Ops) == 0 {
+			continue
+		}
+		rows = append(rows, map[string]any{"name": obj.Name, "ops": doc.Spec.Ops})
+		if len(rows) >= limit {
+			break
+		}
+	}
+	out, err := json.Marshal(map[string]any{"connectors": rows, "scope": "global", "count": len(rows), "catalogOnly": true})
+	return string(out), err
 }
