@@ -375,6 +375,8 @@ export function createApi(base = '', paths = {}) {
       const q = new URLSearchParams({ limit: String(Number(limit) || 20) });
       const pr = params || {};
       if (Number(pr.offset) > 0) q.set('offset', String(Number(pr.offset)));
+      if (pr.system) q.set('system', pr.system);
+      if (pr.q) q.set('q', pr.q);
       if (pr.decision) q.set('decision', String(pr.decision));
       if (pr.obj) q.set('obj', String(pr.obj));
       if (pr.by) q.set('by', String(pr.by));

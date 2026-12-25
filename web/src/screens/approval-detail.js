@@ -146,7 +146,7 @@ async function runById(ctx, id) {
   if (!/^\d+$/.test(String(id || ''))) return null;
   const n = Number(id);
   try {
-    const r = await ctx.api.request('v1/workflows/runs?source=store&since=' + Math.max(0, n - 1) + '&limit=3');
+    const r = await ctx.api.request('v1/workflows/runs?source=store&run=' + n + '&limit=1');
     if (!r || !r.ok) return null;
     const rows = Array.isArray(r.data && r.data.runs) ? r.data.runs : [];
     return rows.find((x) => String(x && x.run) === String(id)) || null;
@@ -303,19 +303,19 @@ export function render(el, ctx) {
   if (ref && ctx.api?.proposal) {
     const item = it || { key: id, kind: 'proposal', proposal: ref };
     el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
-      screenHead(tr('提案审批'), '', '<a href="#/approvals">' + esc(tr('回人机协同')) + '</a>') +
+      screenHead(tr('提案审批'), '', '<a href="#/approvals">' + esc(tr('返回审批事件')) + '</a>') +
       itemHtml(ctx, item, 0) + '</div>';
     void hydrateProposalReader(ctx, el, item);
     return;
   }
-  if (!it && id.startsWith('draft|') && typeof ctx.api?.draft === 'function') {
+  if ((!it || it.kind === 'attention') && id.startsWith('draft|') && typeof ctx.api?.draft === 'function') {
     el.innerHTML = screenHead(tr('审批详情'), tr('正在加载…'));
     resolveDraftLink(ctx, id).then(({ item, gone, unavailable }) => {
       if (!el.isConnected || ctx.signal?.aborted || ctx.params.id !== id) return;
       if (item) { showApprovalItem(el, ctx, item); return; }
       const message = unavailable ? tr('暂时无法读取草稿，请稍后重试。') :
         (gone ? tr('草稿已处理或已删除，请查看已决记录。') : tr('待批项不在册（可能已处理或尚未提交）'));
-      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(message, '', chipGo(tr('回人机协同'), 'approvals', 'acc', true));
+      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(message, '', chipGo(tr('返回审批事件'), 'approvals', 'acc', true));
       el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
     });
     return;
@@ -328,7 +328,7 @@ export function render(el, ctx) {
         screenHead(tr('审批详情'), tr('深链定位')) +
         emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
           tr('地址：') + '#/approval/' + esc(id),
-          chipGo(tr('回人机协同'), 'approvals', 'acc', true)) +
+          chipGo(tr('返回审批事件'), 'approvals', 'acc', true)) +
         '</div>';
       el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
       return;
@@ -341,7 +341,7 @@ export function render(el, ctx) {
       if (row) {
         el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
           screenHead(tr('审批详情'), String(row.kind || '') + ' · ' + String(row.name || ''),
-            chipGo(tr('回人机协同'), 'approvals', 'mute', true)) +
+            chipGo(tr('返回审批事件'), 'approvals', 'mute', true)) +
           inboxDetailHtml(row) + '</div>';
         el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
         return;
@@ -352,11 +352,11 @@ export function render(el, ctx) {
       if (!el.isConnected || ctx.signal?.aborted) return;
       el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
         screenHead(tr('审批详情'), run ? (tr('run #') + String(id) + ' · ' + String(run.workflow || '')) : tr('深链定位'),
-          chipGo(tr('回人机协同'), 'approvals', 'mute', true)) +
+          chipGo(tr('返回审批事件'), 'approvals', 'mute', true)) +
         (run ? runFallbackHtml(run, id)
              : emptyBox(tr('待批项不在册（可能已处理或尚未提交）'),
                  tr('地址：') + '#/approval/' + esc(id),
-                 chipGo(tr('回人机协同'), 'approvals', 'acc', true))) +
+                 chipGo(tr('返回审批事件'), 'approvals', 'acc', true))) +
         '</div>';
       el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
     }).catch(() => { if (el.isConnected) el.innerHTML = ''; });
@@ -370,7 +370,7 @@ function showApprovalItem(el, ctx, it) {
   const age = apAgeOf(it);
   el.innerHTML = '<div class="view-inner workspace-page approval-detail">' +
     screenHead(tr('审批详情'), apHumanTitleOf(it),
-      chipGo(tr('回人机协同'), 'approvals', 'mute', true)) +
+      chipGo(tr('返回审批事件'), 'approvals', 'mute', true)) +
     '<div class="card"><div class="card-h"><span class="h-title">' + esc(apKindLabelOf(it)) + '</span>' +
     // #221 用户令「复制 icon 放组件右上角，不要写什么复制详情链接」：详情页头卡与审批卡同形。
     '<span class="h-right">' + copyLinkBtn(route, '') + '</span></div><div class="card-b">' +
@@ -391,7 +391,7 @@ function showApprovalItem(el, ctx, it) {
     if (ctx.signal?.aborted || !el.isConnected) return;
     if (it.kind === 'draft') {
       el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(tr('当前草稿已不在待审清单，请核对已决记录或来源。'), '',
-        chipGo(tr('回人机协同'), 'approvals', 'acc', true));
+        chipGo(tr('返回审批事件'), 'approvals', 'acc', true));
       el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
       return;
     }

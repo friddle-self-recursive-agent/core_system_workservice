@@ -49,6 +49,7 @@ const kindsByRoute = {
 
 export function snapshotQueryOf(route, params = {}) {
   if (route === 'login' || route === 'setup') return '';
+  if (route === 'activity' && params.dimension === 'approvals') route = 'approvals';
   let extra = fieldsByRoute[route] || [];
   let kinds = kindsByRoute[route];
   if (route === 'obj' || route === 'objlist') {

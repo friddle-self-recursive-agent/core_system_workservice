@@ -19,14 +19,14 @@ const src = (p) => readFileSync(WEB + p, 'utf8');
 test('#515b 每型不同的询问：授权/提案/run 批/设计稿/判定 各自问句与后果形态', async () => {
   const m = await import('../src/screens/approvals.js');
   const auth = m.ledgerAskOf({ auth: true, judgedBy: 'agent/devops', system: 'devops', action: 'workflow:approve', workflow: 'global/dev-loop', session: 'session/abc', decision: 'granted' });
-  assert.match(auth.ask, /agent\/devops 想要 devops 的 workflow:approve 权限/);
-  assert.match(auth.ask, /因为 global\/dev-loop，session session\/abc/);
+  assert.match(auth.ask, /授权范围 · devops · workflow:approve 权限/);
+  assert.match(auth.ask, /工作流 global\/dev-loop，session session\/abc/);
   assert.match(auth.effect, /免审/);
   const prop = m.ledgerAskOf({ obj: 'Proposal/global/p1', judgedBy: 'friddle', decision: 'rejected' });
-  assert.match(prop.ask, /文档提案：friddle 提议把改动落到 p1/);
+  assert.match(prop.ask, /文档提案 · p1/);
   assert.match(prop.effect, /文档保持原样/);
   const runRej = m.ledgerAskOf({ obj: 'Workflow/global/wf1', decision: 'rejected', fieldManager: 'console:approve' });
-  assert.match(runRej.ask, /停在闸口/);
+  assert.match(runRej.ask, /工作流放行申请 · wf1/);
   assert.match(runRej.effect, /不会自动重新申请权限.*手动重新触发/);
   const runOk = m.ledgerAskOf({ obj: 'Workflow/global/wf1', decision: 'granted' });
   assert.match(runOk.effect, /继续执行/);
@@ -34,7 +34,7 @@ test('#515b 每型不同的询问：授权/提案/run 批/设计稿/判定 各�
   assert.match(dd.ask, /确认设计草稿/);
   assert.match(dd.effect, /已批准，草稿已生效/);
   const fallback = m.ledgerAskOf({ obj: 'Task/global/t', decision: 'rejected' });
-  assert.match(fallback.ask, /判定留痕/);
+  assert.match(fallback.ask, /审批对象/);
 });
 
 test('#515b 已决行渲染每型问句 + 驳回 run 批带手动重新触发深链（源面断言）', () => {
@@ -94,7 +94,7 @@ test('#515 授权行详情全字段（键/主体/scope/workflow/session/有效�
   });
   const map = new Map(fields);
   assert.match(map.get('授权键'), /dev-loop × approve/);
-  assert.equal(map.get('申请主体'), 'agent/devops');
+  assert.equal(map.get('判定主体'), 'agent/devops');
   assert.match(map.get('system / scope'), /devops/);
   assert.equal(map.get('因为 session'), 'session/abc', 'session 溯源字段在册');
   const noSession = m.ledgerDetailFields({ auth: true, workflow: 'global/w', action: 'a' });
@@ -117,11 +117,11 @@ test('#515 词分型不混排：授权词只命中 auth 行；提案词不吞授
 
 test('#515 已决提案详情挂 diff 注水槽 + 授权账并行读面（源面断言）', () => {
   const ap = src('src/screens/approvals.js');
-  assert.match(ap, /data-ap-ledger-pdiff=/, '已决提案 diff 槽在册');
+  assert.match(ap, /data-ap-ledger-pdiff/, '已决提案 diff 槽在册');
   assert.match(ap, /hydrateLedgerProposalDiff/, 'diff 注水函数在册');
   assert.match(ap, /hydrateProposalDiff\(ctx, \{ proposal: p \}/, '复用 #379 同一读法（零第二口径）');
   assert.match(ap, /ctx\.api\.authorizations\(\)/, '授权账 GET 读面已挂（并行现读）');
-  assert.match(ap, /authLedgerRowsOf\(ar && ar\.ok \? ar\.data : null\)/, '读面缺口=空集降级');
+  assert.match(ap, /authLedgerRowsOf\(ar\?\.ok \? ar\.data : null\)/, '读面缺口=空集降级');
   const api = src('src/core/api.js');
   assert.match(api, /authorizations: \(\) => request\('v1\/authorizations'\)/, 'api 读面在册');
 });

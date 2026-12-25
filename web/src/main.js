@@ -821,7 +821,7 @@ export function mount(root, opts = {}) {
       void refreshPendingInbox(ctx.api).then((ib) => {
         if (!ib) return;
         const n = pendingCountOf(ib);
-        if (n === lastBadgeCount && n === Number(root.querySelector('[data-nav=approvals] .nav-badge')?.textContent)) return;
+        if (n === lastBadgeCount && n === Number(root.querySelector('[data-go="activity/approvals"] .nav-badge')?.textContent)) return;
         lastBadgeCount = n;
         const tree = root.querySelector('[data-nav-tree]');
         if (tree) tree.innerHTML = sidebarHtml();

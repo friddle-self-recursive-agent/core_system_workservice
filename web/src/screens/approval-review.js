@@ -15,7 +15,7 @@ export function reviewSections(r) {
   const row = (label, text) => text
     ? '<div class="mt-1"><span class="small faint">' + esc(tr(label)) + '</span> ' + esc(String(text)) + '</div>'
     : '';
-  const what = row('本次申请', r.action) + row('申请流程', r.workflow) + row('目标', r.target) +
+  const what = row('本次申请', r.action) + row('申请流程', r.workflow) + row('目标', r.target) + row('审批节点', r.gate) +
     row('触发事件', r.trigger) + row('判断依据', r.evidence) + row('工单', r.ticket);
   const how = row('处置建议', r.advice) + row('风险', r.risk) + row('权限范围', r.scope);
   const decision = (r.complete

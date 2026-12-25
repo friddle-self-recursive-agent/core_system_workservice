@@ -51,7 +51,7 @@ test('#477 已决独立 tab：第三 tab + ledger 面板 + 待批面板零已决
   assert.match(ap, /data-ap-panel="ledger"/, 'ledger 独立面板在册');
   assert.ok(!/approvalPanel \+[\s\S]{0,400}data-ap-ledger[\s\S]{0,200}ap-grid/.test(ap.slice(ap.indexOf('const approvalPanel'))), '待批面板不再内嵌已决槽');
   assert.match(ap, /ledgerTotal/, '已决 tab 徽标计数（hydrateLedger 全集回填）');
-  assert.match(ap, /data-ap-word=/, '词 tab chips 在册');
+  assert.match(ap, /select\('word','全部类型'/, '已决记录可以按类型筛选');
 });
 
 test('#477 分页保持：已决面板 20/页 + 上一页/下一页', () => {

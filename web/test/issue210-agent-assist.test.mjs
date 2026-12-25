@@ -188,7 +188,7 @@ test('#210 ②：多 tab + 计数徽标 + 两面板独立（默认 0 询问落�
     const el = fakeEl();
     approvalsRender(el, ctxOf());
     const html = el.innerHTML;
-    assert.match(html, /<h1>人机协同<\/h1>/);
+    assert.match(html, /<h1>审批事件<\/h1>/);
     assert.match(html, /data-ap-tab="questions"/);
     assert.match(html, /data-ap-tab="permission"/);
     assert.match(html, /data-ap-tab="workflow"/);
@@ -201,7 +201,7 @@ test('#210 ②：多 tab + 计数徽标 + 两面板独立（默认 0 询问落�
   });
 });
 
-test('#210 ②③：宿主会话投影有待答问题→默认询问 tab，题面/选项/会话锚展示', async () => {
+test('#210 ②③：询问迟到时保持审批 tab，题面/选项/会话锚展示', async () => {
   await withDom(async () => {
     const events = [call(), pendingResult()];
     globalThis.window = { __CC: { chatFaces: {
@@ -213,7 +213,7 @@ test('#210 ②③：宿主会话投影有待答问题→默认询问 tab，题�
     approvalsRender(el, ctxOf());
     await new Promise((r) => setTimeout(r, 30));
     const html = el.innerHTML;
-    assert.match(html, /data-ap-tab="questions"[^>]*aria-selected="true"/, '有询问=默认询问 tab');
+    assert.match(html, /data-ap-tab="permission"[^>]*aria-selected="true"/, '异步读取询问不能改变审批选择');
     assert.match(html, /data-aq-sel="q\|session-1\|call-1"/);
     assert.match(html, /用哪个分支/);
     assert.match(html, /补测试/);

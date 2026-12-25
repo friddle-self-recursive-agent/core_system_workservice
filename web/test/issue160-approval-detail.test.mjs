@@ -142,5 +142,5 @@ test('#160+2026-12-04 已收口 run 兜底：不在待批清单时给 run 当前
   assert.match(html, /Verifying/, '相位可见');
   const src = readFileSync(new URL('../src/screens/approval-detail.js', import.meta.url), 'utf8');
   assert.match(src, /runById\(ctx, id\)/, '收件箱缺席后回读 run 持久投影');
-  assert.match(src, /source=store&since=/, '只拉 id 附近的持久投影，不整表拉');
+  assert.match(src, /source=store&run=/, '按 run 号精确读取，不整表拉');
 });

@@ -54,12 +54,12 @@ test('#221 ①（#307 修订）：复制入口语义走 title/aria，形态为�
   }
 });
 
-test('#221 ②③：四类审批卡=标题可点进详情 + 复制图标在右上角 h-right、零文字按钮', () => {
+test('#221 ②③：四类审批卡=详情标题留在本页 + 复制图标在右上角 h-right、零文字按钮', () => {
   for (const c of cases) {
     const html = itemHtml(ctx, c.it, 0, false, true);
     assert.doesNotMatch(html, /复制详情链接/, c.name + ' 卡零「复制详情链接」文字');
-    assert.match(html, new RegExp('<a class="h-title[^"]*" href="#approval/' + encodeURIComponent(c.it.key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '"'),
-      c.name + ' 标题可点进详情');
+    assert.doesNotMatch(html, /<a class="h-title/, c.name + ' 标题不跳出审批面板');
+    assert.ok(html.includes('data-copy-link="approval/' + encodeURIComponent(c.it.key) + '"'), '复制链接仍可直达此项');
     assert.match(html, /<span class="h-right">[\s\S]*?data-copy-link="approval\//,
       c.name + ' 复制图标在右上角 h-right');
   }
