@@ -43,6 +43,7 @@ func runRuntimeCommand(ctx context.Context, command string, args []string, input
 }
 func readRuntimeCommand(ctx context.Context, command string, args []string, input []byte, onSession func(string) error) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, command, args...)
+	isolateRuntime(cmd)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stderr = io.Discard
 	out, err := cmd.StdoutPipe()
@@ -60,7 +61,7 @@ func readRuntimeCommand(ctx context.Context, command string, args []string, inpu
 		raw, readErr = sessionwire.Read(out, channelBodyMax, onSession)
 		if readErr != nil {
 			_ = out.Close()
-			_ = cmd.Process.Kill()
+			_ = cmd.Cancel()
 			_ = cmd.Wait()
 			return nil, readErr
 		}

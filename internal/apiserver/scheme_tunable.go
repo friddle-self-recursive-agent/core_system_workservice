@@ -77,7 +77,7 @@ func tunableRunGovernanceFields() []tunableField {
 		{Path: "runGovernance.sweep.apply", Section: "runGovernance", LeafPath: "sweep.apply", Type: "bool", HotReload: true,
 			Desc: "挂起 run 超时收敛是否真写（缺省 false=dry-run 只统计——安全形态）"},
 		{Path: "runGovernance.sweep.archiveDays", Section: "runGovernance", LeafPath: "sweep.archiveDays", Type: "int", Min: &zero, HotReload: true,
-			Desc: "终态 run 归档天数（0=关闭归档；缺省 7。2026-12-17 起 env 形态作废）"},
+			Desc: "终态 Run 默认保留（0）。正数表示按启动时间清理终态 Run 及其专属任务资源的天数"},
 		{Path: "runGovernance.sweep.stuckTTL", Section: "runGovernance", LeafPath: "sweep.stuckTTL", Type: "duration", HotReload: true,
 			Desc: "running 态 run 超此时长无推进即 sweep 候选（缺省 6h；Go duration 形态。2026-12-17 起 env 形态作废）"},
 		{Path: "runGovernance.runRate.max", Section: "runGovernance", LeafPath: "runRate.max", Type: "int", Min: &zero, HotReload: true,

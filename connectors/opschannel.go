@@ -177,6 +177,9 @@ func (c *CLIChannel) invoke(ctx context.Context, op string, payload, runtime jso
 		return nil, fmt.Errorf("cli 信封编码失败: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, c.Binary, op, "--payload-file", "-")
+	if len(runtime) > 0 {
+		isolateRuntime(cmd)
+	}
 	if len(environment) > 0 {
 		cmd.Env = append(os.Environ(), environment...)
 	}

@@ -116,6 +116,10 @@ CREATE TABLE IF NOT EXISTS rt_workflow_display (
     title TEXT NOT NULL, description TEXT NOT NULL, revision BIGINT NOT NULL,
     PRIMARY KEY (scope, name)
 );
+CREATE TABLE IF NOT EXISTS rt_run_workspaces (
+    run BIGINT NOT NULL, target VARCHAR(64) NOT NULL, handle VARCHAR(24) NOT NULL,
+    binding TEXT NOT NULL, PRIMARY KEY(run, target), UNIQUE(handle)
+);
 CREATE TABLE IF NOT EXISTS rt_removed_runs (
 	run INTEGER PRIMARY KEY
 );
@@ -207,6 +211,8 @@ CREATE TABLE IF NOT EXISTS rt_agentcli_spawns (
 	login_url TEXT NOT NULL DEFAULT '',
 	at       TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS rt_agentcli_spawns_run ON rt_agentcli_spawns(run);
+CREATE INDEX IF NOT EXISTS rt_service_spawns_run ON rt_service_spawns(run);
 CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	session_id      TEXT PRIMARY KEY,
 	kind            TEXT NOT NULL DEFAULT '',
@@ -400,9 +406,14 @@ func (s *SQLiteStore) AppendWakeSession(wake int64, sessionID string) error {
 func (s *SQLiteStore) AppendServiceSpawn(r ServiceSpawnRow) error {
 	const q = `INSERT OR REPLACE INTO rt_service_spawns
 (seq, run, workflow, node, phase, service, op, agent, role, context, status, failure_edge, error, session, at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
-	_, err := s.db.Exec(q, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Service, r.Op,
-		r.Agent, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.At)
+SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM rt_removed_runs WHERE run = ?)`
+	res, err := s.db.Exec(q, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Service, r.Op,
+		r.Agent, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.At, r.Run)
+	if err == nil {
+		if n, e := res.RowsAffected(); e == nil && n == 0 {
+			return ErrRunRemoved
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("runtimestore: rt_service_spawns 追加: %w", err)
 	}
@@ -422,8 +433,14 @@ func (s *SQLiteStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
 		Scan(&old.Run, &old.Workflow, &old.Node, &old.Phase, &old.At, &old.Session, &old.Status)
 	switch err {
 	case sql.ErrNoRows:
-		const insert = "INSERT INTO rt_agentcli_spawns (seq,run,workflow,node,phase,provider,role,context,status,failure_edge,error,session,login_url,at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-		_, err = tx.Exec(insert, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Provider, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.At)
+		const insert = "INSERT INTO rt_agentcli_spawns (seq,run,workflow,node,phase,provider,role,context,status,failure_edge,error,session,login_url,at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM rt_removed_runs WHERE run = ?)"
+		var res sql.Result
+		res, err = tx.Exec(insert, r.Seq, r.Run, r.Workflow, r.Node, r.Phase, r.Provider, r.Role, r.Context, r.Status, r.FailureEdge, r.Error, r.Session, r.LoginURL, r.At, r.Run)
+		if err == nil {
+			if n, e := res.RowsAffected(); e == nil && n == 0 {
+				return ErrRunRemoved
+			}
+		}
 	case nil:
 		if !old.accepts(r) {
 			return ErrAgentCLISpawnConflict
@@ -740,88 +757,4 @@ func historyCol(s string) string {
 		return "[]"
 	}
 	return s
-}
-
-// DeleteWorkflowHistory 真删某 workflow 的历史投影（run/service-spawn/dispatch 三表）。
-// 2026-12-02 用户令「真删」：只清运行时投影，不动 event_log/apply_log 账本。
-func (s *SQLiteStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, error) {
-	var out HistoryPurge
-	if s == nil || s.db == nil || workflow == "" {
-		return out, nil
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return out, err
-	}
-	defer tx.Rollback()
-	var blocked int
-	if err := tx.QueryRow("SELECT COUNT(*) FROM rt_run_records WHERE workflow = ? AND (status IS NULL OR status NOT IN ("+TerminalStatusSQLList()+"))", workflow).Scan(&blocked); err != nil {
-		return out, err
-	}
-	if blocked > 0 {
-		return out, ErrHistoryInFlight
-	}
-	if _, err := tx.Exec("INSERT OR IGNORE INTO rt_removed_runs (run) SELECT run FROM rt_run_records WHERE workflow = ?", workflow); err != nil {
-		return out, err
-	}
-	for _, q := range []struct {
-		sql string
-		dst *int
-	}{
-		{"DELETE FROM rt_run_records WHERE workflow = ?", &out.Runs},
-		{"DELETE FROM rt_service_spawns WHERE workflow = ?", &out.Spawns},
-		{"DELETE FROM rt_agentcli_spawns WHERE workflow = ?", &out.Spawns},
-		{"DELETE FROM rt_dispatch_records WHERE workflow = ?", &out.Dispatches},
-	} {
-		res, err := tx.Exec(q.sql, workflow)
-		if err != nil {
-			return HistoryPurge{}, err
-		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return HistoryPurge{}, err
-		}
-		*q.dst += int(n)
-	}
-	if err := tx.Commit(); err != nil {
-		return HistoryPurge{}, err
-	}
-	return out, nil
-}
-
-// DeleteRun 真删单条 run 的投影行（rt_run_records + 该 run 的 rt_service_spawns）。
-// 2026-12-02 用户令「运行时也可以删除」：单条删，不动同名其余 run；账本不动。
-func (s *SQLiteStore) DeleteRun(run int64) (HistoryPurge, error) {
-	var out HistoryPurge
-	if s == nil || s.db == nil || run <= 0 {
-		return out, nil
-	}
-	for _, q := range []struct {
-		sql string
-		dst *int
-	}{
-		{"DELETE FROM rt_run_records WHERE run = ?", &out.Runs},
-		{"DELETE FROM rt_service_spawns WHERE run = ?", &out.Spawns},
-		{"DELETE FROM rt_agentcli_spawns WHERE run = ?", &out.Spawns},
-	} {
-		res, err := s.db.Exec(q.sql, run)
-		if err != nil {
-			return out, err
-		}
-		if n, err := res.RowsAffected(); err == nil {
-			*q.dst = int(n)
-		}
-	}
-	return out, nil
-}
-
-// PurgeTerminalRuns 删除终态且 started_at 早于 cutoff 的 run 行（opt-44 归档）。
-func (s *SQLiteStore) PurgeTerminalRuns(cutoff time.Time) (int, error) {
-	cut := cutoff.UTC().Format(time.RFC3339Nano)
-	res, err := s.db.Exec(`DELETE FROM rt_run_records WHERE status IN (`+TerminalStatusSQLList()+`) AND started_at < ?`, cut)
-	if err != nil {
-		return 0, fmt.Errorf("runtimestore: 归档终态 run: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	return int(n), nil
 }

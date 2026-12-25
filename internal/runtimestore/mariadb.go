@@ -93,6 +93,10 @@ CREATE TABLE IF NOT EXISTS rt_workflow_display (
     title TEXT NOT NULL, description TEXT NOT NULL, revision BIGINT NOT NULL,
     PRIMARY KEY (scope, name)
 );
+CREATE TABLE IF NOT EXISTS rt_run_workspaces (
+    run BIGINT NOT NULL, target VARCHAR(64) NOT NULL, handle VARCHAR(24) NOT NULL,
+    binding TEXT NOT NULL, PRIMARY KEY(run, target), UNIQUE(handle)
+);
 CREATE TABLE IF NOT EXISTS rt_removed_runs (
 	run BIGINT PRIMARY KEY
 );
@@ -169,6 +173,15 @@ CREATE TABLE IF NOT EXISTS rt_service_spawns (
 	session      VARCHAR(255) NOT NULL,
 	at           VARCHAR(64) NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rt_agentcli_spawns (
+    seq BIGINT NOT NULL PRIMARY KEY, run BIGINT NOT NULL DEFAULT 0,
+    workflow VARCHAR(255) NOT NULL, node VARCHAR(255) NOT NULL, phase VARCHAR(64) NOT NULL,
+    provider VARCHAR(255) NOT NULL, role VARCHAR(255) NOT NULL, context MEDIUMTEXT NOT NULL,
+    status VARCHAR(64) NOT NULL, failure_edge VARCHAR(255) NOT NULL, error MEDIUMTEXT NOT NULL,
+    session VARCHAR(255) NOT NULL, login_url MEDIUMTEXT NOT NULL, at VARCHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS rt_agentcli_spawns_run ON rt_agentcli_spawns(run);
+CREATE INDEX IF NOT EXISTS rt_service_spawns_run ON rt_service_spawns(run);
 CREATE TABLE IF NOT EXISTS rt_intake_sessions (
 	id              BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
 	session_id      VARCHAR(255) NOT NULL UNIQUE,

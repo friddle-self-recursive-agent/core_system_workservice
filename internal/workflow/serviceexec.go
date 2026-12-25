@@ -432,8 +432,11 @@ func (s *ServiceSpawnLog) Dispatch(rec ServiceSpawnRecord) ServiceSpawnRecord {
 	if s.inFlightLocked(rec.Run, rec.Node) {
 		return ServiceSpawnRecord{Seq: 0} // 已有在途启动（单飞幂等——不重复受理）
 	}
-	s.spawned++
-	return s.appendLocked(rec)
+	stored := s.appendLocked(rec)
+	if stored.Seq != 0 {
+		s.spawned++
+	}
+	return stored
 }
 
 // RecordSpawnError 直接落一条 spawn-error 投影（#247 投递前探测失败——投递根本没发生，
@@ -466,10 +469,6 @@ func (s *ServiceSpawnLog) inFlightLocked(run int64, node string) bool {
 // appendLocked 追加一条投影（环满丢最旧 + 写穿透；调用方持 s.mu 且已完成单飞判定）。
 // 返回入库后的记录拷贝（seq/at/status 归一后）。
 func (s *ServiceSpawnLog) appendLocked(rec ServiceSpawnRecord) ServiceSpawnRecord {
-	if excess := len(s.ring) + 1 - s.opts.RingSize; excess > 0 {
-		s.ring = s.ring[excess:]
-		s.dropped += int64(excess)
-	}
 	s.seq++
 	rec.Seq = s.seq
 	if rec.At.IsZero() {
@@ -478,12 +477,18 @@ func (s *ServiceSpawnLog) appendLocked(rec ServiceSpawnRecord) ServiceSpawnRecor
 	if rec.Status == "" {
 		rec.Status = SpawnSpawned
 	}
-	s.ring = append(s.ring, rec)
-	// 写穿透（R-ENG §1）：受理形态同步 Append（可演化投影 upsert——同 seq 覆写）。
 	if s.opts.Store != nil {
-		persistAppend("service 启动受理", s.opts.Store.AppendServiceSpawn(serviceSpawnToRow(s.ring[len(s.ring)-1])))
+		if err := s.opts.Store.AppendServiceSpawn(serviceSpawnToRow(rec)); err != nil {
+			persistAppend("service 启动受理", err)
+			return ServiceSpawnRecord{}
+		}
 	}
-	return s.ring[len(s.ring)-1]
+	if excess := len(s.ring) + 1 - s.opts.RingSize; excess > 0 {
+		s.ring = s.ring[excess:]
+		s.dropped += int64(excess)
+	}
+	s.ring = append(s.ring, rec)
+	return rec
 }
 
 // RetireStaleServiceSpawn 把 run+node 的在途启动投影（status=spawned）翻 SpawnStale 收口

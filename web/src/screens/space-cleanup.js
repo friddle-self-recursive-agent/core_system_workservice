@@ -20,7 +20,8 @@ export async function clearEndedRuns({ api, signal }) {
   const ok = await confirmModal({
     title: tr('清理所有已结束的运行？'),
     body: '<p>' + esc(tr('运行记录 ') + plan.endedRuns + tr(' 条。') + tr('保留在途运行 ') + plan.activeRuns + tr(' 条。')) +
-      '</p><p>' + esc(tr('覆盖所有工作流和分页，包括失败和取消的运行。保留工作流定义、原始会话和审计记录。清理后不可恢复。')) + '</p>',
+      '</p><p>' + esc(tr('覆盖所有工作流和分页，包括失败和取消的运行。保留工作流定义、原始会话和审计记录。清理后不可恢复。')) +
+      '</p><p>' + esc(tr('清理会释放所选运行的专属工作区，之后无法从原工作区续跑。')) + '</p>',
     confirmText: tr('确认清理'), danger: true,
   });
   if (!ok || signal?.aborted) return false;
@@ -96,7 +97,8 @@ export function bindSpaceCleanup(panel, api) {
       const count = (runs ? tr('运行记录 ') + plan.endedRuns + tr(' 条。') : '') +
         (raw ? tr('原始会话 ') + plan.rawSessions + tr(' 条。') : '');
       const confirmed = await confirmModal({
-        title: tr('确认空间清理'), body: esc(count + tr('清理后，这些记录会从当前工作列表移除。')),
+        title: tr('确认空间清理'), body: esc(count + tr('清理后，这些记录会从当前工作列表移除。') +
+          (runs ? tr('清理会释放所选运行的专属工作区，之后无法从原工作区续跑。') : '')),
         confirmText: tr('确认清理'), danger: true,
       });
       if (!confirmed || !panel.isConnected) return;

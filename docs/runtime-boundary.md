@@ -40,3 +40,21 @@ spec:
 调用方在标准输入信封中声明 `sessionEvents: true` 后，执行器可以先输出一条 RS 字节、仅含 sessionId 的 JSON 和换行，随后输出原有 JSON 结果。旧执行器可直接返回最终结果。会话标识只连接当前挂起的派发，不能决定通过。控制面只在收到终态后记录结果，报告与 SessionLog 可分别查看。无会话的启动或执行错误也保留错误报告。重试后拒收旧轮次的回执。
 
 执行器启用会话通知需要更新对应的启动器和容器。运行 `CORED_TEST_SSH_TARGET=user@host go test ./connectors -run TestRemoteSessionRoundTrip -count=1 -v` 可用现有 SSH 信任和远端 Python 3 验证分段回传。测试只发送合成任务。
+
+## Run 保留、复用与清理
+
+Run 默认一直保留。运行结束会停止本次计算，已登记的工作区仍可复用。重试同一运行的同一 Agent 节点时，支持工作区复用的连接器取得同一个标识。新 Run 独立分配。原生终端按派发轮次分别保存，通过原会话引用续接，避免后一次重试覆盖早先的会话。
+
+`spec.runtime.runGovernance.sweep.archiveDays` 缺省为 0。升级前未指定此项的实例从原来的 7 天改为永久保留。需要继续自动清理的实例应显式填写正整数，已有正数配置继续生效。清理按启动时间判定，只选终态运行。
+
+单条删除、空间清理、工作流历史清理和显式开启的到期清理共用一个提交边界。存储事务记录已移除的编号，同时删除运行、Agent 和服务启动记录。提交失败保留原资源。提交成功后才取消对应调用，移除内存引用和临时登录目录，并通知执行机释放专属目录。历史回执不得重新创建已删除的 Run。原始会话记录、审计、设计文档、共享缓存和其他任务的工作区独立管理。
+
+### 接入执行器
+
+先更新执行器，再更新控制端。原生 `connectops-agent` 自动接入。支持此协议的自定义 CLI 在 ConnectorOps 的 `spec.config` 设置 `runWorkspace: true`，不支持的旧程序沿用原有行为。关闭时设为 false。旧 Run 未登记归属的目录保持原样。
+
+- cored 通过私有运行信封的 `runtime.runWorkspace` 传递正整数 `run` 和随机生成的 24 位小写十六进制 `key`。持久库只记录执行目标、版本与标识。凭据和提示词不进入清理请求。
+- 管理操作 `release-run` 只接收空 payload 与同一份归属信息。执行器在挂载区外核对归属并取得独占锁，只删除自身管理的目录。路径缺失视为已完成。返回的 `result.released` 必须为 true，且 `result.runWorkspace` 必须与请求一致。
+- 删除后立即唤醒后台清理，约一秒后检查刚释放的锁。未确认的请求随持久库保留，重启和每分钟重试。连接器或机器版本变化会暂停该项释放，需核实原绑定。删除接口成功表示记录已清理，远端释放异步完成。
+
+可用 `go test ./cmd/cored ./cmd/connectops-agent ./internal/runtimestore ./connectors -run 'TestAgentWorkspace|TestAgentRunCleanup|TestOwnedWorkspace|TestRunCleanup|TestRuntimeCancellation'` 验证复用、重启、在途保护、作用域、回滚和进程取消。

@@ -36,7 +36,8 @@ type invocation struct {
 		Rows      int    `json:"rows"`
 	} `json:"payload"`
 	Runtime struct {
-		Image string `json:"image"`
+		Owner *workspaceOwner `json:"runWorkspace,omitempty"`
+		Image string          `json:"image"`
 	} `json:"runtime"`
 }
 
@@ -47,6 +48,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	go watchReply(ctx, stop)
 	if err := run(ctx, os.Args[1], os.Stdin, os.Stdout); err != nil {
 		if strings.HasSuffix(os.Args[1], "-resume") {
 			fmt.Fprintln(os.Stdout, err)
@@ -57,6 +59,9 @@ func main() {
 }
 
 func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
+	if op == "release-run" {
+		return releaseRun(in, out)
+	}
 	backend, action, _ := strings.Cut(op, "-")
 	switch backend {
 	case "opencode", "pi", "claude", "codex", "cursor":
@@ -126,7 +131,13 @@ func run(ctx context.Context, op string, in io.Reader, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, duration)
 	defer cancel()
-	root := filepath.Join(home, ".local/share/core-system/agent-sessions", key)
+	if owner := request.Runtime.Owner; owner != nil {
+		if action != "exec" && action != "prompt" || createOwnedSession(home, *owner) != nil {
+			return errors.New("could not allocate run workspace")
+		}
+		key = owner.Key
+	}
+	root := filepath.Join(sessionDirectory(home), key)
 	state := filepath.Join(root, "state")
 	workspace := filepath.Join(root, "workspace")
 	readonly := action == "prompt" || action == "models"

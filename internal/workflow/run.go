@@ -430,6 +430,10 @@ type ResumeSink interface {
 
 // RunOptions run 投影环可调项（零值可用）。
 type RunOptions struct {
+	// RunsRemoved is called after a successful commit, outside RunLog.mu.
+	// IDs are unique and never reused. The callback must not wait for workers.
+	RunsRemoved func(map[int64]bool)
+
 	SystemGuard      func(TriggerRecord, SpecView, string) string
 	ApprovalDefaults func() ApprovalPolicy
 	// RingSize run 环容量（缺省 256）：溢出丢最旧、dropped 计数可见。
@@ -1399,82 +1403,6 @@ var (
 	_ ResumeSink = (*RunLog)(nil)
 )
 
-// PurgeWorkflowHistory 真删某 workflow 的运行时历史：进程内投影环 + 持久投影行
-// （rt_run_records / rt_service_spawns / rt_dispatch_records）。
-// 2026-12-02 用户令「B：真删」——把只剩历史残留的 workflow 名从控制台彻底清掉。
-// 边界：只清运行时投影，event_log/apply_log 审计账本不在本域（删这里 ≠ 抹事件账）。
-func (r *RunLog) PurgeWorkflowHistory(workflow string, through int64) (runtimestore.HistoryPurge, error) {
-	var out runtimestore.HistoryPurge
-	if r == nil || workflow == "" {
-		return out, fmt.Errorf("工作流名称不能为空")
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// 先核对环，再由存储在同一事务核对环外记录。持久化失败时保留内存投影。
-	for _, run := range r.ring {
-		if run.Workflow != workflow {
-			continue
-		}
-		if !IsTerminalRunStatus(run.Status) {
-			return out, runtimestore.ErrHistoryInFlight
-		}
-		if through > 0 && run.Run > through {
-			return out, runtimestore.ErrHistoryChanged
-		}
-	}
-	if r.opts.Store != nil {
-		var err error
-		out, err = r.opts.Store.DeleteWorkflowHistory(workflow)
-		if err != nil {
-			return runtimestore.HistoryPurge{}, err
-		}
-	}
-	keep := r.ring[:0]
-	for _, run := range r.ring {
-		if run.Workflow != workflow {
-			keep = append(keep, run)
-		}
-	}
-	out.Runs = max(out.Runs, len(r.ring)-len(keep))
-	clear(r.ring[len(keep):])
-	r.ring = keep
-	return out, nil
-}
-
-// DeleteRun 真删单条 run 的运行时投影：进程内环 + 持久投影行（rt_run_records 该 run、
-// rt_service_spawns 同 run）。2026-12-02 用户令「运行时也可以删除」——单条删，不动同名
-// 其余 run；event_log/apply_log 审计账本不在本域（删这里 ≠ 抹事件账）。
-// 在途闸在 HTTP 面（非终态 run 409）——本方法只管入库。
-func (r *RunLog) DeleteRun(run int64) runtimestore.HistoryPurge {
-	var out runtimestore.HistoryPurge
-	if r == nil || run <= 0 {
-		return out
-	}
-	r.mu.Lock()
-	keep := r.ring[:0]
-	n := 0
-	for _, rr := range r.ring {
-		if rr.Run == run {
-			n++
-			continue
-		}
-		keep = append(keep, rr)
-	}
-	r.ring = keep
-	store := r.opts.Store
-	r.mu.Unlock()
-	out.Runs = n
-	if store != nil {
-		if p, err := store.DeleteRun(run); err == nil {
-			out.Spawns = p.Spawns
-			if p.Runs > out.Runs {
-				out.Runs = p.Runs
-			}
-		}
-	}
-	return out
-}
-
 // allowProduction 产出限速（默认 60 秒内最多 30 个 run；#270 B1 迁移——
 // runGovernance.runRate.{max,window} 声明可调，max<=0 关断；env 形态 CORE_SYSTEM_RUN_RATE_MAX /
 // _WINDOW 在兼容窗口内经 scheme.RunGovernance 兜底）。超限=拒绝受理并返回人话原因。
@@ -1506,24 +1434,6 @@ func (r *RunLog) allowProduction() (bool, string) {
 	}
 	r.prodWindow = append(r.prodWindow, now)
 	return true, ""
-}
-
-// ArchiveTerminalRuns 归档终态 run（opt-44）：删除 status∈终态 ∧ started_at 早于 now-olderThan 的行。
-// 只动运行投影（rt_run_records），event_log/apply_log 审计账不动。返回删除行数。
-func (r *RunLog) ArchiveTerminalRuns(olderThan time.Duration) (int, error) {
-	if r.opts.Store == nil {
-		return 0, nil
-	}
-	p, ok := r.opts.Store.(interface {
-		PurgeTerminalRuns(time.Time) (int, error)
-	})
-	if !ok {
-		return 0, nil
-	}
-	if olderThan <= 0 {
-		olderThan = 7 * 24 * time.Hour
-	}
-	return p.PurgeTerminalRuns(time.Now().Add(-olderThan))
 }
 
 // specSuspendWhyOf store 行 → suspendWhy（spec 侧车 JSON；解析失败=零值诚实降级）。

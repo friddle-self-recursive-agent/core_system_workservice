@@ -62,6 +62,7 @@ type agentCLIBridge struct {
 	loginTimeout time.Duration
 	loginWaits   map[string]time.Time
 	logins       map[string]*cliLogin
+	calls        map[*agentInvocation]struct{}
 }
 
 func (b *agentCLIBridge) RetireStaleAgentCLISpawn(run int64, node string) bool {
@@ -130,8 +131,18 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 	}
 	go func() {
 		defer func() { _ = recover() }() // panic 不崩引擎（缺陷可见由超时闸兜底）
+		parent, finish := b.trackInvocation(run.Run)
+		defer finish()
+		// Register first, then recheck. A removal racing the goroutine
+		// either cancels this context or has already removed the run.
+		if b.runs != nil {
+			current, ok := b.runs.RunOf(run.Run)
+			if !ok || workflow.IsTerminalRunStatus(current.Status) {
+				return
+			}
+		}
 		if node.Connector != "" {
-			b.spawnConnectorAgent(run, node, req)
+			b.spawnConnectorAgent(parent, run, node, req)
 			return
 		}
 		// #247 范式：投递前先探测宿主桥可达——不可达时**不落 started 空壳**，直接落
@@ -139,6 +150,9 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		// 兜底落终态。探测通过才 Dispatch 并 POST（单飞判据在 Dispatch 内，探测期并发
 		// 重复受理仍由 Dispatch 吞掉）。
 		if _, perr := b.probeBridge(); perr != nil {
+			if parent.Err() != nil {
+				return
+			}
 			b.spawns.RecordSpawnError(req, "spawn-error", perr.Error())
 			b.logf("agent-cli 桥探测不可达（workflow=%s run=%d node=%s）——不落 started 空壳，显式 failed: %v", req.Workflow, req.Run, req.Node, perr)
 			return
@@ -174,7 +188,7 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		if err != nil {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(body))
 		if err != nil {
@@ -184,6 +198,9 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 		httpReq.Header.Set("Content-Type", "application/json")
 		resp, err := b.hc.Do(httpReq)
 		if err != nil {
+			if parent.Err() != nil {
+				return
+			}
 			// 桥不可达：投影显式 failed（failureEdge=spawn-error）——缺口可见不静默，
 			// 挂起超时闸兜底落终态。
 			b.spawns.RecordSpawnError(req, "spawn-error", err.Error())
@@ -213,6 +230,10 @@ func (b *agentCLIBridge) SpawnAgentCLI(run workflow.RunRecord, node workflow.Nod
 			}
 			profile.run, profile.node, profile.session, profile.loginURL = rec.Run, rec.Node, sess, loginURL
 			b.mu.Lock()
+			if parent.Err() != nil {
+				b.mu.Unlock()
+				return
+			}
 			if b.logins == nil {
 				b.logins = map[string]*cliLogin{}
 			}

@@ -14,7 +14,7 @@
 // 形态（scheme.yaml runtime.runGovernance 段同源）：
 //
 //	runGovernance:
-//	  sweep:       {apply: false, archiveDays: 7, stuckTTL: 6h}   # apply=true 才真收敛挂起 run；archiveDays=0 关归档
+//	  sweep:       {apply: false, archiveDays: 0, stuckTTL: 6h}   # apply=true 才真收敛挂起 run；archiveDays=0 关归档
 //	  runRate:     {max: 30, window: 1m}                          # 产出限速滑动窗；max<=0=关断
 //	  nodeExecute: {timeout: 5m}                                  # 单节点执行预算（run 25673 实证 300s 不够全站审计）
 //	  service:     {suspendTimeout: 20m, probeInterval: 5m, budget: {default: 60m, large: 120m, largeFiles: 8, largeMinutes: 60, p75Window: 168h}}
@@ -41,7 +41,7 @@ type RunGovernanceConfig struct {
 	ManualPause, ResumeFailed, ForkRun bool
 	// SweepApply 挂起 run 超时收敛是否真写（缺省 false=dry-run 只统计——安全形态）。
 	SweepApply bool
-	// SweepArchiveDays 终态 run 归档天数（0=关闭归档；缺省 7）。
+	// SweepArchiveDays 终态 run 归档天数（缺省 0，永久保留。仅显式设为正数才清理）。
 	SweepArchiveDays int
 	// SweepStuckTTL running 态 run 超此时长无推进即 sweep 候选（缺省 6h）。
 	SweepStuckTTL time.Duration
@@ -146,7 +146,7 @@ func RunGovernanceDefaults() RunGovernanceConfig {
 	return RunGovernanceConfig{
 		ManualPause: true, ResumeFailed: true, ForkRun: true,
 		SweepApply:                false,
-		SweepArchiveDays:          7,
+		SweepArchiveDays:          0,
 		SweepStuckTTL:             6 * time.Hour,
 		RunRateMax:                30,
 		RunRateWindow:             time.Minute,

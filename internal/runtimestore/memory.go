@@ -31,6 +31,7 @@ func runRowMatchesQ(r RunRow, qq string) bool {
 type MemoryStore struct {
 	mu          sync.Mutex
 	removedRuns map[int64]bool
+	workspaces  map[string]RunWorkspace
 	displays    map[string]WorkflowDisplay
 	triggers    []TriggerRow
 	runs        []RunRow
@@ -117,15 +118,16 @@ func (m *MemoryStore) AppendTrigger(r TriggerRow) error {
 	return nil
 }
 
-// AppendRun 追加对账 run（同 run 重放 noop）。
+// AppendRun 与持久库一致，同号更新状态，已清理的编号不再接收回填。
 func (m *MemoryStore) AppendRun(r RunRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.removedRuns[r.Run] {
 		return nil
 	}
-	for _, x := range m.runs {
+	for i, x := range m.runs {
 		if x.Run == r.Run {
+			m.runs[i] = r
 			return nil
 		}
 	}
@@ -195,6 +197,9 @@ func (m *MemoryStore) AppendDispatch(r DispatchRow) error {
 func (m *MemoryStore) AppendServiceSpawn(r ServiceSpawnRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.removedRuns[r.Run] {
+		return ErrRunRemoved
+	}
 	for i := range m.spawns {
 		if m.spawns[i].Seq == r.Seq {
 			m.spawns[i] = r
@@ -210,6 +215,9 @@ func (m *MemoryStore) AppendServiceSpawn(r ServiceSpawnRow) error {
 func (m *MemoryStore) AppendAgentCLISpawn(r AgentCLISpawnRow) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.removedRuns[r.Run] {
+		return ErrRunRemoved
+	}
 	for i := range m.cliSpawns {
 		if m.cliSpawns[i].Seq == r.Seq {
 			if !m.cliSpawns[i].accepts(r) {
@@ -449,100 +457,3 @@ func (m *MemoryStore) ListIntakeSessions(limit int, since int64) ([]IntakeSessio
 	}
 	return out, nil
 }
-
-// DeleteWorkflowHistory 内存实现（同语义：按 workflow 名过滤三表）。
-func (m *MemoryStore) DeleteWorkflowHistory(workflow string) (HistoryPurge, error) {
-	var out HistoryPurge
-	if m == nil || workflow == "" {
-		return out, nil
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, r := range m.runs {
-		if r.Workflow == workflow && !IsTerminalRunStatus(r.Status) {
-			return out, ErrHistoryInFlight
-		}
-	}
-	if m.removedRuns == nil {
-		m.removedRuns = make(map[int64]bool)
-	}
-	keepRuns := m.runs[:0]
-	for _, r := range m.runs {
-		if r.Workflow == workflow {
-			m.removedRuns[r.Run] = true
-			out.Runs++
-			continue
-		}
-		keepRuns = append(keepRuns, r)
-	}
-	m.runs = keepRuns
-	keepSpawns := m.spawns[:0]
-	for _, r := range m.spawns {
-		if r.Workflow == workflow {
-			out.Spawns++
-			continue
-		}
-		keepSpawns = append(keepSpawns, r)
-	}
-	m.spawns = keepSpawns
-	keepCli := m.cliSpawns[:0]
-	for _, r := range m.cliSpawns {
-		if r.Workflow == workflow {
-			out.Spawns++
-			continue
-		}
-		keepCli = append(keepCli, r)
-	}
-	m.cliSpawns = keepCli
-	keepDispatches := m.dispatch[:0]
-	for _, r := range m.dispatch {
-		if r.Workflow == workflow {
-			out.Dispatches++
-			continue
-		}
-		keepDispatches = append(keepDispatches, r)
-	}
-	m.dispatch = keepDispatches
-	return out, nil
-}
-
-// DeleteRun 内存实现（同语义：按 run 号过滤 run 表与 service 启动表）。
-func (m *MemoryStore) DeleteRun(run int64) (HistoryPurge, error) {
-	var out HistoryPurge
-	if m == nil || run <= 0 {
-		return out, nil
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	keepRuns := m.runs[:0]
-	for _, r := range m.runs {
-		if r.Run == run {
-			out.Runs++
-			continue
-		}
-		keepRuns = append(keepRuns, r)
-	}
-	m.runs = keepRuns
-	keepSpawns := m.spawns[:0]
-	for _, r := range m.spawns {
-		if r.Run == run {
-			out.Spawns++
-			continue
-		}
-		keepSpawns = append(keepSpawns, r)
-	}
-	m.spawns = keepSpawns
-	keepCli := m.cliSpawns[:0]
-	for _, r := range m.cliSpawns {
-		if r.Run == run {
-			out.Spawns++
-			continue
-		}
-		keepCli = append(keepCli, r)
-	}
-	m.cliSpawns = keepCli
-	return out, nil
-}
-
-// PurgeTerminalRuns 内存实现：环容量有限，不做归档（返回 0）。
-func (m *MemoryStore) PurgeTerminalRuns(cutoff time.Time) (int, error) { return 0, nil }

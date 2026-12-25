@@ -354,6 +354,7 @@ export function listScreen(el, ctx) {
       title: tr('确认清理历史运行？'),
       body: '<p><b>' + targets.length + esc(tr(' 个历史名')) + ' · ' + total + esc(tr(' 条运行记录')) +
         '</b></p><p>' + esc(tr('同时删除关联的服务启动和派单记录，操作不可恢复。在册工作流、未结束的运行和审计账本会保留。')) +
+        '</p><p>' + esc(tr('清理会释放所选运行的专属工作区，之后无法从原工作区续跑。')) +
         '</p><details><summary>' + esc(tr('查看清理清单')) + '</summary><ul class="wf-cleanup-names">' +
         targets.map(item => '<li>' + esc(item.name) + ' · ' + item.count + '</li>').join('') + '</ul></details>',
       confirmText: tr('确认清理'),
@@ -602,7 +603,7 @@ export function listScreen(el, ctx) {
 }
 
 /** 删单条运行记录（2026-12-02 用户令「运行时也可以删除」）：二次确认 + 后端在途闸
- * （409 人话原样展示）+ 行数回执 toast。真删=环+rt_run_records+该 run 的 service 启动行。 */
+ * （409 人话原样展示）+ 行数回执 toast。确认框说明专属工作区也会释放。 */
 export function deleteRunFlow(runNo, ctx) {
   if (!runNo) return;
   (async () => {
@@ -611,8 +612,9 @@ export function deleteRunFlow(runNo, ctx) {
     const confirmP = confirmModal({
       initialFocus: '[data-run-del-input]',
       title: tr('删除运行记录（不可恢复）'),
-      body: esc(tr('将真删运行记录 ')) + '<b class="mono">#' + esc(runNo) + '</b>' +
-        esc(tr('（运行时投影 + 该 run 的 service 启动行）。事件账本不动；在途 run 不能删。')) +
+      body: esc(tr('将永久删除运行记录 ')) + '<b class="mono">#' + esc(runNo) + '</b>' +
+        esc(tr('及其启动记录。事件账本会保留。在途运行不能删除。')) +
+        '<p>' + esc(tr('清理会释放所选运行的专属工作区，之后无法从原工作区续跑。')) + '</p>' +
         '<div class="mt-2"><label for="run-delete-confirmation">' + esc(tr('输入运行编号')) +
         ' <b class="mono">' + esc(runNo) + '</b></label></div>' +
         '<input class="inp mono w-100 mt-2" id="run-delete-confirmation" data-run-del-input  />',

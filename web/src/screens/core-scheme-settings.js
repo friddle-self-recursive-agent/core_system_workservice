@@ -40,7 +40,7 @@ const fieldCopy = {
   'scheduler.autoAudit.dryRun': ['仅生成议题草稿', '开启后生成巡检结果供核对，不会向目标仓库提交议题。'],
   'scheduler.autoAudit.state': ['议题去重记录位置', '保存已经处理过的问题签名，用于后续巡检去重。'],
   'runGovernance.sweep.apply': ['自动处理超时运行', '开启后允许清查流程处理超时运行。关闭时只汇总候选。'],
-  'runGovernance.sweep.archiveDays': ['终态运行归档天数', '已结束的运行经过多少天后归档。设为 0 会关闭归档。'],
+  'runGovernance.sweep.archiveDays': ['终态运行清理天数', '默认 0，保留运行和专属工作区，便于复用。设为正数后，按启动时间清理超过该天数的已结束运行及其专属资源。'],
   'runGovernance.sweep.stuckTTL': ['运行无进展判定时间', '运行超过这段时间未推进时，列入清查候选。'],
   'runGovernance.runRate.max': ['每个限速窗口受理的运行数', '每个限速窗口内允许受理的运行数。设为 0 会关闭限速。'],
   'runGovernance.runRate.window': ['运行限速窗口', '用来计算已受理运行数的时间窗口。'],

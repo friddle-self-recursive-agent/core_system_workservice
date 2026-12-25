@@ -201,8 +201,7 @@ func (boot *coredStartup) startSessionWatch() {
 	}); ok {
 		sweepEvery := 10 * time.Minute
 		sweepTtl := 30 * time.Minute
-		// #270 B1：sweep.apply/archiveDays 走 scheme runGovernance 声明（每轮现读热刷新；
-		// env 形态 CORE_SYSTEM_RUN_SWEEP_APPLY/_RUN_ARCHIVE_DAYS 兼容窗口兜底）。
+		// 每轮读取最新 Scheme。只在明确配置正数天数后清理。
 		sweepApply := sch.RunGovernance().SweepApply
 		go func() {
 			time.Sleep(20 * time.Second) // 启动首扫：让部署后立刻能看到候选规模
@@ -213,14 +212,12 @@ func (boot *coredStartup) startSessionWatch() {
 			for {
 				// 注意：先扫再睡——上一版把 Sleep 放在循环开头，导致首扫要等 10 分钟（实测教训）。
 				// 先扫持久层（库里有全量 5,897 条 suspended），再扫内存环（新代 run）。
-				// opt-44：顺带归档终态 run（默认 7 天，runGovernance.sweep.archiveDays 可调，0=关闭）。
+				// opt-44：顺带归档终态 run（默认永久保留，仅显式声明正数时清理）。
 				gov := sch.RunGovernance() // 每轮现读——sch.Replace 热刷新下一轮生效（#270）
 				sweepApply = gov.SweepApply
-				if days := gov.SweepArchiveDays; days != 0 {
-					if days > 0 {
-						if n, aerr := rl.ArchiveTerminalRuns(time.Duration(days) * 24 * time.Hour); aerr == nil && n > 0 {
-							fmt.Fprintf(os.Stderr, "cored: run 归档 已删终态行=%d（早于 %d 天）\n", n, days)
-						}
+				if days := gov.SweepArchiveDays; days > 0 && days <= int((1<<63-1)/(24*time.Hour)) {
+					if n, aerr := rl.ArchiveTerminalRuns(time.Duration(days) * 24 * time.Hour); aerr == nil && n > 0 {
+						fmt.Fprintf(os.Stderr, "cored: run 归档 已删终态行=%d（早于 %d 天）\n", n, days)
 					}
 				}
 				cand, done := rl.SweepStaleSuspendedStore(sweepTtl, time.Now(), !sweepApply)
@@ -262,6 +259,9 @@ func (boot *coredStartup) startMonitoring(ctx context.Context) error {
 	// 段——轮面驱动源集合扩展，零新开关）。
 	innerDevOpsCtx, stopInnerDevOps := context.WithCancel(ctx)
 	boot.onClose(stopInnerDevOps)
+	if cli := boot.bridges.cliBridge; cli != nil {
+		go cli.local.monitorWorkspaces(innerDevOpsCtx)
+	}
 	var innerDevOpsSecrets secretResolver
 	if boot.stores.secrets != nil {
 		innerDevOpsSecrets = boot.stores.secrets

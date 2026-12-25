@@ -1,8 +1,6 @@
 package main
 
 import (
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
-
 	"context"
 	"fmt"
 	"os"
@@ -18,9 +16,11 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/nodeexecute"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/skill"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"gopkg.in/yaml.v3"
@@ -262,7 +262,9 @@ func (boot *coredStartup) configurePlanAndOpsBridges() error {
 		}
 		runOpts.ConnectorAgentSpawns = cliBridge
 		library := newWorkLibrary(repo, boot.stores.ctxIndex)
+		workspaces, _ := boot.stores.rtStore.(runtimestore.WorkspaceStore)
 		cliBridge.local = &connectorAgentRuntime{
+			workspaces: workspaces, workspaceWake: make(chan struct{}, 1),
 			library: library, drafts: boot.core.drafts, relay: &workcontext.Relay{},
 			repo: repo, ops: opsBridge, events: &eventpub.Publisher{Sch: sch, Bus: boot.core.bus}, context: boot.bridges.asm, workflowDesign: &boot.workflow.workflowDesignSource, workDocs: &boot.workflow.workDocSource, access: boot.workflow.innerRunner.AgentDocumentAccess,
 		}
@@ -270,6 +272,7 @@ func (boot *coredStartup) configurePlanAndOpsBridges() error {
 
 	boot.bridges.planBridge = planBridge
 	boot.bridges.planSpawnState = planSpawnState
+	runOpts.RunsRemoved = runResourceCleanup(cliBridge, cliSpawnLog, boot.bridges.spawnLog, boot.workflow.runMemo)
 	boot.bridges.cliSpawnLog = cliSpawnLog
 	boot.bridges.cliBridge = cliBridge
 	boot.bridges.cliSpawnState = cliSpawnState

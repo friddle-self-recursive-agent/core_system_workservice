@@ -18,6 +18,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
@@ -27,6 +28,8 @@ import (
 )
 
 type connectorAgentRuntime struct {
+	workspaces     runtimestore.WorkspaceStore
+	workspaceWake  chan struct{}
 	library        *workcontext.Library
 	drafts         *draft.Store
 	relay          *workcontext.Relay
@@ -111,7 +114,7 @@ func (r connectorAgentReceipt) applyRuntimeModel(snapshot *workflow.LLMSnapshot)
 	}
 }
 
-func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workflow.NodeView, req workflow.AgentCLISpawnRecord) {
+func (b *agentCLIBridge) spawnConnectorAgent(parent context.Context, run workflow.RunRecord, node workflow.NodeView, req workflow.AgentCLISpawnRecord) {
 	rec := b.spawns.Dispatch(req)
 	if rec.Seq == 0 {
 		return
@@ -122,7 +125,7 @@ func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workfl
 		b.failConnectorAgent(run, node, event, "ConnectorOps Agent 执行器未启用")
 		return
 	}
-	ctx := context.WithValue(context.Background(), sessionNoticeKey{}, func(id string) error {
+	ctx := context.WithValue(parent, sessionNoticeKey{}, func(id string) error {
 		if !b.runs.AttachAttemptSession(run, id) {
 			return fmt.Errorf("远程会话已不属于当前派发")
 		}
@@ -130,6 +133,9 @@ func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workfl
 		return nil
 	})
 	session, decision, err := b.local.invokeContext(ctx, run, node)
+	if parent.Err() != nil {
+		return
+	}
 	if err != nil {
 		b.failConnectorAgent(run, node, event, err.Error())
 		return
@@ -386,7 +392,14 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 			return nil
 		})
 	}
+	privateConfig, err = r.bindWorkspace(ctx, run, node, config, privateConfig)
+	if err != nil {
+		return "", "", err
+	}
 	reply, err := invokeConnectorRuntime(ctx, r.repo, r.ops.secrets, config, node.Op, params, privateConfig)
+	if parent.Err() != nil {
+		return "", "", parent.Err()
+	}
 	var reads []string
 	if finish != nil {
 		reads = finish()

@@ -267,11 +267,13 @@ type BlockedRow struct {
 	Count    int64  // 累计次数（含被去重收敛的重复）
 }
 
+var ErrRunRemoved = errors.New("run 已清理，拒绝迟到的启动记录")
 var ErrHistoryInFlight = errors.New("该工作流仍有未结束的运行，已跳过")
 var ErrHistoryChanged = errors.New("运行记录已变化，请刷新后重试")
 
 // HistoryPurge 历史清理结果（各类删除行数——页面上如实显示，不装「全清」）。
 type HistoryPurge struct {
+	RunIDs     []int64 `json:"-"` // 实际提交删除的编号，用于释放进程内资源。
 	Runs       int
 	Spawns     int
 	Dispatches int
@@ -304,7 +306,7 @@ type Store interface {
 	// 审计账本（event_log/apply_log）不在本域，删这里≠抹事件账。
 	DeleteWorkflowHistory(workflow string) (HistoryPurge, error)
 
-	// DeleteRun 真删单条 run 的投影行（rt_run_records 该 run + 同 run 的 rt_service_spawns）。
+	// DeleteRun 原子删除已结束的运行与同号的 Agent、服务启动行。
 	// 2026-12-02 用户令「运行时也可以删除」——按 run 号删单条，不动同名其余 run；
 	// 审计账本（event_log/apply_log）不在本域。
 	DeleteRun(run int64) (HistoryPurge, error)

@@ -250,7 +250,7 @@ export function render(el, ctx) {
  *      FEISHU_*、CORE_SECRETS_DB、AUTH_TOKEN/AUTH_GRANTS_FILE 等部署事实）。 */
 const RUNTIME_SCHEMA_LEAVES = [
   ['runGovernance.sweep.apply', '挂起 run 超时收敛是否真写（缺省 false=dry-run）'],
-  ['runGovernance.sweep.archiveDays', '终态 run 归档天数（0=关闭，缺省 7）'],
+  ['runGovernance.sweep.archiveDays', '终态 Run 清理天数（默认 0，永久保留）'],
   ['runGovernance.sweep.stuckTTL', 'running 无推进 sweep 候选阈值（缺省 6h）'],
   ['runGovernance.runRate.max', '产出限速窗口内最多受理 run 数（0=关断，缺省 30）'],
   ['runGovernance.runRate.window', '产出限速滑动窗口（缺省 1m）'],

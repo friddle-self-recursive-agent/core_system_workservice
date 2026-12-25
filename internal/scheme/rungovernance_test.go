@@ -23,6 +23,9 @@ func TestRunGovernanceDefaultsZeroFlip(t *testing.T) {
 	if got != want {
 		t.Fatalf("缺省=%+v，期望 %+v", got, want)
 	}
+	if got.SweepArchiveDays != 0 {
+		t.Fatalf("默认应保留 Run，实际 %d 天", got.SweepArchiveDays)
+	}
 	if got.SweepApply || got.IngestSemanticDedup {
 		t.Errorf("安全形态缺省应为 false：apply=%v dedup=%v", got.SweepApply, got.IngestSemanticDedup)
 	}
