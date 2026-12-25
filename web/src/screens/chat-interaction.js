@@ -2,7 +2,7 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { icon } from '../library/icons.js';
-import { btn } from '../ui/kit.js';
+import { btn, chip } from '../ui/kit.js';
 import { CHAT } from './chat-state.js';
 import { completedPreview, editablePreview, previewRoute } from './chat-document-change.js';
 import { previewDocument } from './chat-results.js';
@@ -16,18 +16,25 @@ const panel = el => el?.querySelector?.('[data-cc-target-bar]');
 const taskKey = row => JSON.stringify([CHAT.sessionId, row.seq, row.run, row.completedEvent || row.taskIntake]);
 const currentTask = (bar, row) => bar?.task?.key === taskKey(row) ? bar.task.output : null;
 
+const statusStyles = {
+  '待确认': 'warn', '已生成草稿': 'ok', '运行已完成': 'ok', '运行失败': 'danger',
+  '运行已取消': 'mute', '保存中…': 'mute',
+};
+
 export function interactionHtml(kind, name, action = '', status = '') {
   const label = tr('交互模式');
-  const mode = '<button type="button" class="chat-target-control' + (kind ? ' is-bound' : '') +
-    '" data-cc-target-open aria-haspopup="dialog" aria-label="' + esc(kind ? label + ' · ' + modeLabel(kind) : label) +
-    '" title="' + esc(label) + '">' + icon(kind ? icons[kind] || 'designdoc' : 'system/scheme') +
-    (kind ? '<span class="chat-interaction-label">' + esc(label) + '</span><strong>' + esc(modeLabel(kind)) +
-      '</strong><span class="chat-target-chevron" aria-hidden="true"></span>' : '') + '</button>';
+  const title = kind ? label + ' · ' + modeLabel(kind) : label;
+  const mode = '<button type="button" class="btn btn-ghost chat-target-control' + (kind ? ' sm dropdown-toggle' : '') +
+    '" data-cc-target-open aria-haspopup="dialog" aria-label="' + esc(title) + '" title="' + esc(title) + '">' +
+    (kind ? '<span class="chat-interaction-label">' + esc(label) + '</span>' +
+      '<span class="metadata-tag">' + icon(icons[kind] || 'designdoc') + esc(modeLabel(kind)) + '</span>'
+      : icon('system/scheme')) + '</button>';
   if (!kind) return mode;
-  return '<div class="chat-interaction">' + mode +
-    '<div class="chat-interaction-item"><span class="chat-interaction-label">' + esc(tr('交互物')) + '</span>' +
+  const badge = status ? chip(tr(status), statusStyles[status]) : '';
+  return '<div class="card collection-card chat-interaction">' + mode +
+    '<div class="chat-interaction-item"><span class="chat-interaction-label small faint">' + esc(tr('交互物')) + '</span>' +
     '<bdi title="' + esc(name) + '">' + esc(name) + '</bdi></div>' +
-    (status ? '<span class="chat-interaction-status">' + esc(tr(status)) + '</span>' : '') + action + '</div>';
+    (badge || action ? '<div class="chat-interaction-actions">' + badge + action + '</div>' : '') + '</div>';
 }
 
 export function latestInteraction(bar) {

@@ -109,6 +109,10 @@ test('对象编辑的会话列表和运行时的 Agent 会话各自只选中自�
     assert.equal(active('chatlist', route), true);
     assert.equal(active('activity/sessions', route), false);
   }
-  assert.equal(active('activity/sessions'), true);
-  assert.equal(active('chatlist'), false);
+  for (const current of [router.current, { route: 'headless', params: {} }, { route: 'doc', params: { kind: 'SessionLog' } }]) {
+    router.current = current;
+    assert.equal(active('activity/sessions'), true);
+    assert.equal(active('chatlist'), false);
+    assert.equal(active('activity/events'), false);
+  }
 });

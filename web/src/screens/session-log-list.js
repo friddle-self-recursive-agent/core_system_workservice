@@ -1,15 +1,8 @@
 import { filterBar, filterSearch, filterSelect } from '../render/list-filters.js';
-/* session-log-list.js —— #333 ⑤ 「会话」入口统一的 raw SessionLog 清单与 run/节点过滤。
- *
- * 从 session-log-view.js 单向拆分（R-ENG-7 ≤800 行红线）：
- *   - 依赖单向：本模块 → session-log-view.js（无环）；
- *   - 纯函数零 DOM（node --test 直测）：rawSessionListModel / filterRawSessionRows / rawSessionListHtml；
- *   - DOM 挂载：mountRawSessionList（由 chat.js listScreen 调用）。 */
-
+/* 会话归档的纯函数，按运行和节点筛选。 */
 import { esc, relAge } from '../core/format.js';
 import { docRoute } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
-import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 import { isRawSessionLogObject, parseSessionLog, sessionLogStatusChipHtml } from './session-log-view.js';
 
 /** 从 store 对象列表 + runs.rawSessions 索引 + docCache 组装 raw SessionLog 清单行（纯函数）。 */
@@ -163,76 +156,4 @@ export function rawSessionListHtml(rows, filter, allNodes, page) {
     '<div class="sesslog-list-rows" data-raw-sess-rows>' + body + '</div>' +
     (page?.pager || '') +
     '</section>';
-}
-
-const rawListFilter = { run: '', node: '', q: '' };
-
-/** 在 #/chatlist 挂载 raw SessionLog 清单（按 run/节点即时过滤）。 */
-export function mountRawSessionList(el, ctx) {
-  const slot = el && el.querySelector ? el.querySelector('[data-cc-raw-sessions]') : null;
-  if (!slot || !ctx || !ctx.store) return;
-  if (typeof ctx.api?.request === 'function') {
-    void mountRawSessionPage(slot, ctx);
-    return;
-  }
-  const cachedOf = (o) => (typeof ctx.store.cachedDoc === 'function'
-    ? ctx.store.cachedDoc(o.kind, o.scope || 'global', o.name, o.rv) : null);
-  const allRows = rawSessionListModel(
-    typeof ctx.store.objects === 'function' ? ctx.store.objects() : [],
-    typeof ctx.store.runs === 'function' ? ctx.store.runs() : [],
-    cachedOf,
-  );
-  const allNodes = Array.from(new Set(allRows.map((r) => r.node).filter(Boolean))).sort();
-  const renderInto = () => {
-    const filtered = filterRawSessionRows(allRows, rawListFilter);
-    slot.innerHTML = rawSessionListHtml(filtered, rawListFilter, allNodes);
-    const runInp = slot.querySelector('[data-raw-sess-filter-run]');
-    if (runInp) runInp.addEventListener('input', () => {
-      rawListFilter.run = runInp.value;
-      renderInto();
-      const next = slot.querySelector('[data-raw-sess-filter-run]');
-      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
-    });
-    const nodeSel = slot.querySelector('[data-raw-sess-filter-node]');
-    if (nodeSel) nodeSel.addEventListener('change', () => {
-      rawListFilter.node = nodeSel.value;
-      renderInto();
-    });
-    const qInp = slot.querySelector('[data-raw-sess-filter-q]');
-    if (qInp) qInp.addEventListener('input', () => {
-      rawListFilter.q = qInp.value;
-      renderInto();
-      const next = slot.querySelector('[data-raw-sess-filter-q]');
-      if (next) { next.focus(); next.setSelectionRange(next.value.length, next.value.length); }
-    });
-  };
-  renderInto();
-}
-
-async function mountRawSessionPage(slot, ctx) {
-  const hash = globalThis.location?.hash;
-  const state = listStateOf(hash);
-  const route = hash?.slice(2).split('?')[0] || 'chatlist';
-  const filters = { run: state.rawRun || '', node: state.rawNode || '', q: state.rawQ || '' };
-  const render = (items, page) => {
-    slot.innerHTML = rawSessionListHtml(items, filters, null, page);
-    slot.querySelector('[data-raw-sess-filters]')?.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const read = (key) => slot.querySelector('[data-raw-sess-filter-' + key + ']')?.value.trim();
-      ctx.go(listRoute(route, { ...state, rawRun: read('run'), rawNode: read('node'), rawQ: read('q'), rawCursor: '' }));
-    });
-  };
-  render([], { message: tr('正在读取执行会话记录…') });
-  const result = await ctx.api.request(listQuery('v1/objects/SessionLog', {
-    view: 'runs', ...filters, cursor: state.rawCursor,
-  }), { signal: ctx.signal });
-  if (!slot.isConnected || ctx.signal?.aborted || globalThis.location?.hash !== hash) return;
-  if (!result?.ok || !Array.isArray(result.data?.items)) {
-    render([], { message: tr('执行会话记录暂不可读') });
-    return;
-  }
-  const items = result.data.items.map((item) => ({
-    ...item, status: item.status || 'ended', route: docRoute('SessionLog', item.scope, item.name),
-  }));
-  render(items, { count: result.data.count, pager: listPagerHtml(route, state, result.data, 'rawCursor') });
 }

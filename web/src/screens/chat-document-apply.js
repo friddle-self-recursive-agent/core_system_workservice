@@ -1,5 +1,6 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
+import { documentPreviewArticle, setDocumentPreview } from './chat-document-preview.js';
 import { renderMarkdown, splitFrontmatter } from '../render/md.js';
 import { LAST } from './chat-state.js';
 import { diffLines, diffStats, renderDiff } from '../render/diff.js';
@@ -124,13 +125,12 @@ function mountEditor(root, ctx, form, previewSeq, warning) {
   const { api, params: { id: sessionId }, signal } = ctx;
   const body = root.querySelector('.card-b');
   const toolbar = root.querySelector('.chat-preview-actions');
-  const article = document.createElement('article');
-  article.className = 'chat-md chat-document-preview';
+  const article = documentPreviewArticle();
   const panel = document.createElement('div');
   panel.className = 'chat-preview-columns';
   panel.append(form, article);
   const present = () => {
-    article.innerHTML = renderMarkdown(splitFrontmatter(form.elements.content.value).body);
+    setDocumentPreview(article, renderMarkdown(splitFrontmatter(form.elements.content.value).body));
   };
   form.elements.content.addEventListener('input', present);
   const actions = (status, buttons = '') => {

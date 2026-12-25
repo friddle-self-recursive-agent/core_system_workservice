@@ -339,12 +339,12 @@
 .cc-app :is(button, input, select, textarea, .nav-badge, .chip, .tag, .badge)[hidden] { display: none; }
 
 /* Separate navigation choices from actions. Only the current view is tinted. */
-.cc-app :is(.settings-tabs, .object-catalogue-tabs, .chat-list-tabs, .wf-cleanup-tabs) .btn-chip:not(.active, [aria-current="page"], [aria-selected="true"]) {
+.cc-app :is(.settings-tabs, .object-catalogue-tabs, .wf-cleanup-tabs) .btn-chip:not(.active, [aria-current="page"], [aria-selected="true"]) {
   --bs-btn-color: var(--text-2);
   --bs-btn-bg: var(--panel);
   --bs-btn-border-color: var(--border);
 }
-.cc-app :is(.settings-tabs, .object-catalogue-tabs, .chat-list-tabs, .wf-cleanup-tabs) .btn-chip:is(.active, [aria-current="page"], [aria-selected="true"]) {
+.cc-app :is(.settings-tabs, .object-catalogue-tabs, .wf-cleanup-tabs) .btn-chip:is(.active, [aria-current="page"], [aria-selected="true"]) {
   color: var(--ds-accent-text);
   background: var(--accent-dim);
   border-color: var(--accent);

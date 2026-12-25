@@ -1,5 +1,6 @@
 // Only a terminal chat task receipt can select a run. Do not infer one from prose.
 import { t as tr } from '../core/i18n.js';
+import { documentPreviewArticle, setDocumentPreview } from './chat-document-preview.js';
 import { renderMarkdown } from '../render/md.js';
 import { htmlModal } from './modal.js';
 import { objectDocumentOf, objectDocumentHtml, objectTitleOf } from './object-document.js';
@@ -114,11 +115,8 @@ export async function taskDeliverable(ctx, sid, row) {
 }
 
 export function showDeliverable(output) {
-  const node = document.createElement('article');
-  node.className = 'chat-md chat-document-preview';
+  const node = documentPreviewArticle();
   node.dataset.presentation = output.format;
-  node.innerHTML = output.document ? objectDocumentHtml(output.document) : renderMarkdown(output.content);
-  const heading = node.querySelector(':scope > h1:first-child');
-  if (heading?.textContent.trim() === output.title) heading.remove();
+  setDocumentPreview(node, output.document ? objectDocumentHtml(output.document) : renderMarkdown(output.content), output.title);
   return htmlModal({ title: output.title, wide: true, node });
 }

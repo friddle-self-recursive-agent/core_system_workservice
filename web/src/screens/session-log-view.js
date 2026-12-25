@@ -8,7 +8,7 @@ import { btn, btnGo } from '../ui/kit.js';
  *      保留：页头（run/workflow/node/phase 可点跳 run）、会话正文、ref 关联区；
  *   3. raw/已结束会话默认只读禁 AI 修改、不渲染 Apply 面板；显式解锁须填审计原因留痕；
  *   4. 默认视图=格式化会话视图；scheme YAML 收进底部「原始数据」折叠块（不作首屏）；
- *   5. SessionLog raw 从文档库/对象维度分离，统一归入「会话」入口（#/chatlist），支持按 run/节点过滤；
+ *   5. SessionLog raw 与聊天会话分开，由 Agent 会话或工作流运行详情进入；
  *   6. 消费写入时写入的结构化 spec.refs（run/workflow/node/phase/involved/issue/commits/docs）
  *      渲染格式化关联区，点击跳 run/doc/issue，不再从文件名猜 run 号。
  *
@@ -337,7 +337,7 @@ export function sessionLogViewHtml(model, rawYaml, opts) {
     kindBadge('SessionLog') + sessionLogStatusChipHtml(m.status) +
     '</div>' +
     '<div class="sesslog-actions">' +
-    btnGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', { variant: 'ghost', title: tr('回到会话入口') }) +
+    btnGo('← ' + tr('Agent 会话'), 'activity/sessions', { variant: 'ghost' }) +
     lockControls +
     resume +
     '</div></div>' +
@@ -518,8 +518,8 @@ export async function renderSessionLogScreen(el, ctx, ref) {
   if (!r || !r.ok) {
     el.innerHTML = '<div class="view-inner">' +
       emptyBox(tr('会话记录读取失败（') + String((r && (r.error || r.status)) || tr('网络')) + '）',
-        tr('请稍后重试或返回会话列表。'),
-        btnGo('← ' + tr('会话列表'), 'chatlist?tab=workflow', { variant: 'ghost' })) + '</div>';
+        tr('请稍后重试。'),
+        btnGo('← ' + tr('Agent 会话'), 'activity/sessions', { variant: 'ghost' })) + '</div>';
     return;
   }
   const data = r.data && typeof r.data === 'object' ? r.data : {};

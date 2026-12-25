@@ -381,8 +381,8 @@ function currentUserNavRoute() {
 function navRouteOf(route) {
   if (route === 'welcome') return 'home';
   if (route === 'system' && router.current.params?.section === 'aliases') return 'aliases';
-  if (['chat', 'session', 'headless'].includes(route) ||
-      (route === 'doc' && router.current.params?.kind === 'SessionLog')) return 'chatlist';
+  if (route === 'chat' || route === 'session') return 'chatlist';
+  if (route === 'headless' || (route === 'doc' && router.current.params?.kind === 'SessionLog')) return 'activity/sessions';
   return route;
 }
 
@@ -395,6 +395,7 @@ function activeNavRoute(route, current = navRouteOf(router.current.route)) {
   }
   if (section === 'chatlist') return ['chatlist', 'chat', 'session'].includes(current);
   if (section === 'activity') {
+    if (current?.startsWith('activity/')) return route === current;
     const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals' };
     return route === 'activity/' + (current === 'activity' ? router.current.params.dimension : related[current]);
   }

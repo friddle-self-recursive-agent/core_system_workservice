@@ -26,7 +26,7 @@ export async function render(el,ctx) {
   const route='agent-design';
   const filters={tab,cursor:state.cursor,ref:state.ref};
   const from=listRoute(route,filters);
-  const actions=link('builtins','内置方案与版本')+link('chatlist?tab=chat','会话列表');
+  const actions=link('builtins','内置方案与版本')+link('chatlist','会话列表');
   el.innerHTML='<div class="view-inner workspace-page agent-design">' + screenHead(tr('Agent 设计'),'',actions) +
     '<nav class="settings-tabs">' + Array.from(tabs,([id,[label]]) => '<a class="btn btn-chip sm' + (tab===id ? ' active' : '') + '" href="#/agent-design?tab=' + id + '"' +
       (tab===id ? ' aria-current="page"' : '') + '>' + t(label) + '</a>').join('') + '</nav><div data-policy-view>' + t('读取中…') + '</div></div>';

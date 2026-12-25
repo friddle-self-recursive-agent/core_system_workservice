@@ -26,30 +26,19 @@
 }
 .cc-app .chat-receipt span { color: var(--text-2); font-size: var(--fs-small); }
 .cc-app .chat-receipt strong { font-size: var(--fs-body); font-weight: 600; }
-.cc-app .chat-document-preview { overflow-wrap: anywhere; }
-.cc-app .chat-document-preview pre { overflow: auto; }
 
-/* 文档和对话中的 Markdown 都嵌在更高一级的标题下。 */
-.cc-app :is(.chat-msg-ai .chat-md, .chat-document-preview) :is(h1, h2, h3, h4, h5, h6) {
+/* 行内回复使用紧凑标题，文档预览沿用全站 data-md-render。 */
+.cc-app .chat-msg-ai .chat-md :is(h1, h2, h3, h4, h5, h6) {
   margin: var(--sp-3) 0 var(--sp-1);
   font-size: var(--fs-body);
   line-height: 1.5;
   font-weight: 600;
 }
-.cc-app :is(.chat-msg-ai .chat-md, .chat-document-preview) h1 {
+.cc-app .chat-msg-ai .chat-md h1 {
   font-size: calc((var(--fs-h2) + var(--fs-body)) / 2);
 }
 .cc-app :is(.chat-msg-ai .chat-md, .chat-document-preview) > :first-child { margin-top: 0; }
-.cc-app .chat-md.chat-document-preview { line-height: 1.65; }
-.cc-app .chat-document-preview :is(ul, ol, p) { margin-block: 0 var(--sp-2); }
-.cc-app .chat-document-preview :is(ul, ol) { font-size: var(--fs-small); }
 .cc-app .chat-document-preview > :last-child { margin-bottom: 0; }
-.cc-app .chat-document-preview :is(table, img) { max-width: 100%; }
-.cc-app .modal[data-cc-dialog]:has(.chat-document-preview) .modal-header {
-  padding-block: var(--sp-2);
-}
-
-.cc-app .modal[data-cc-dialog]:has(.chat-document-preview) .modal-footer { padding: var(--sp-3) var(--sp-4); }
 .cc-app .chat-preview-editor .chat-preview-actions {
   padding: var(--sp-3) var(--sp-4);
   border-bottom: 1px solid var(--border);

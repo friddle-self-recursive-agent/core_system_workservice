@@ -150,22 +150,30 @@ test('late task results never open over a different chat or replace its selectio
 
 test('a document stays above the input. Preview does not navigate, confirmation leads to the editor', async t => {
   const app = fixture(t, {});
-  const doc = { title: '日统计', content: '# 日统计\n共 9 项' };
+  const doc = { title: '日统计', content: '# 日统计\n共 9 项\n\n## 分布\n\n| 类型 | 数量 |\n| --- | --- |\n| 验证 | 9 |' };
   CHAT.lastNodes = [{ kind: 'assistant', seq: 8, text: '重复回执', documentPreview: doc }, { kind: 'turntail', reason: 'completed' }];
   CHAT.ctx.go = () => assert.fail('preview must not navigate');
   paintTarget(app);
   assert.doesNotMatch(renderTranscriptBody(CHAT.lastNodes, { flat: true, interactionBar: true }), /重复回执|chat-receipt/);
   assert.match(app.textContent, /交互模式文档交互物日统计/);
+  assert.equal(app.querySelector('.card .btn-ghost[data-cc-target-open] .metadata-tag').textContent, '文档');
+  assert.equal(app.querySelector('.chip.warn').textContent, '待确认');
+  assert.equal(app.querySelectorAll('.btn-primary').length, 1);
+  assert.ok(app.querySelector('.btn-secondary[data-cc-preview-document]'));
   const preview = previewDocument(doc, CHAT.ctx.api, true);
   const modal = app.querySelector('[data-cc-modal]');
   await modalShown(modal);
   assert.match(modal.textContent, /共 9 项/);
   assert.equal(modal.querySelector('a').getAttribute('href'), '#/session/s1/document/8');
+  assert.ok(modal.querySelector('[data-md-render] .table-responsive .md-tbl'));
+  assert.equal(modal.querySelector('[data-md-render] h1'), null);
   modal.querySelector('[data-cc-modal-x]').click();
   await preview;
   openTargetPicker(app, CHAT.ctx);
   const picker = app.querySelector('[data-cc-modal]');
   await modalShown(picker);
   assert.match(picker.textContent, /交互记录.*日统计/s);
+  assert.ok(picker.querySelector('select.form-select'));
+  assert.ok(picker.querySelector('input.form-control'));
   picker.querySelector('[data-cc-modal-x]').click();
 });

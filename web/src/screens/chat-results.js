@@ -1,3 +1,4 @@
+import { documentPreviewArticle, setDocumentPreview } from './chat-document-preview.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { btn } from '../ui/kit.js';
@@ -42,13 +43,8 @@ export function previewDocument(doc, api, popup = false) {
     CHAT.ctx.go(previewRoute(CHAT.sessionId, seq, doc));
     return;
   }
-  const node = document.createElement('article');
-  node.className = 'chat-md chat-document-preview';
-  const render = body => {
-    node.innerHTML = renderMarkdown(body);
-    const heading = node.querySelector(':scope > h1:first-child');
-    if (heading?.textContent.trim() === doc.title.trim()) heading.remove();
-  };
+  const node = documentPreviewArticle();
+  const render = body => setDocumentPreview(node, renderMarkdown(body), doc.title);
   if (doc.repo && doc.path) {
     node.textContent = tr('正在读取文档…');
     const controller = new AbortController();

@@ -3,7 +3,9 @@
  * agent 形态入口只做过滤上下文，不被当成会话名或详情页。 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { listAgentOf, filterByAgent, chatListShellHtml } from '../src/screens/chat.js'
+import { consoleDom } from './helpers/console-dom.mjs'
+import { CHAT, LAST } from '../src/screens/chat-state.js'
+import { listAgentOf, filterByAgent, chatListShellHtml, render } from '../src/screens/chat.js'
 
 test('#207 listAgentOf：只有 chatlist 路由带 agent 词，其它路由一律空串', () => {
   assert.equal(listAgentOf('chatlist', { agent: 'core-headless' }), 'core-headless')
@@ -45,13 +47,42 @@ test('#207 chatListShellHtml：agent 入口写明是谁的会话 + 回「全部�
   assert.doesNotMatch(scoped, /data-cc-tr|data-cc-text|data-cc-sessions/, 'list 页无转录/composer/侧栏')
 })
 
-test('Chat Session and Workflow Agent Session occupy separate panels with shareable tab URLs', () => {
-  const chat = chatListShellHtml();
-  const workflow = chatListShellHtml('', '', { tab: 'workflow' });
-  assert.match(chat, /tab=workflow[^>]*>Workflow Agent Session/);
-  assert.match(chat, /data-cc-list[ >]/);
-  assert.doesNotMatch(chat, /data-cc-raw-sessions/);
-  assert.match(workflow, /tab=workflow" aria-current="page">Workflow Agent Session/);
-  assert.match(workflow, /data-cc-raw-sessions/);
-  assert.doesNotMatch(workflow, /data-cc-list(?:[ >]|-search)|data-cc-new/);
+test('chatlist only exposes chat sessions, even for an old workflow bookmark', () => {
+  for (const state of [{}, { tab: 'chat' }, { tab: 'workflow' }, { rawRun: '7', rawQ: 'x', rawNode: 'y', rawCursor: 'z' }]) {
+    const html = chatListShellHtml('', 'query', state);
+    assert.match(html, /<h1[^>]*>Chat Session<\/h1>/);
+    assert.match(html, /data-cc-list-search/);
+    assert.match(html, /data-cc-new/);
+    assert.match(html, /data-cc-list[ >]/);
+    assert.doesNotMatch(html, /Workflow Agent Session|data-cc-raw-sessions|data-cc-list-tabs|tab=workflow/);
+  }
+});
+
+test('an old workflow link loads the chat API and drops log filters on the next page and return link', async t => {
+  const { window, app } = consoleDom(t);
+  const old = { ...CHAT }, last = { ...LAST };
+  const location = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  t.after(() => {
+    Object.assign(CHAT, old);
+    Object.assign(LAST, last);
+    if (location) Object.defineProperty(globalThis, 'location', location);
+    else delete globalThis.location;
+  });
+  const hash = '#/chatlist/agent1?tab=workflow&rawQ=logs&rawNode=old&rawRun=10&rawCursor=prev&q=stats';
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { hash } });
+  const calls = [], links = [];
+  window.__CC = { chatFaces: { sessions() {}, async create() { return { status: 200, data: { sessionId: 'sc-2' } }; }, async sessionsPage(args) {
+    calls.push(args);
+    return { status: 200, data: { items: [{ sessionId: 'sc-1', title: 'stats' }], hasMore: true, nextCursor: 'next' } };
+  } } };
+  render(app, { route: 'chatlist', params: { agent: 'agent1' }, store: {}, go: url => links.push(url),
+    api: { request: () => assert.fail('no SessionLog request from chatlist') } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [{ agent: 'agent1', q: 'stats', cursor: '' }]);
+  assert.equal(app.querySelector('[data-list-next]').getAttribute('href'), '#/chatlist/agent1?q=stats&cursor=next');
+  app.querySelector('[data-cc-sess-open]').click();
+  assert.equal(decodeURIComponent(links[0]), 'session/sc-1?from=chatlist/agent1?q=stats');
+  app.querySelector('[data-cc-new]').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(links[1], 'session/sc-2');
 });

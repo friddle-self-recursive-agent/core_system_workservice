@@ -210,14 +210,14 @@ export function openTargetPicker(el, ctx) {
   const sid = CHAT.sessionId;
   const form = document.createElement('form');
   form.className = 'chat-target-form';
-  form.innerHTML = '<label><span>' + esc(tr('交互模式')) + '</span><select class="inp" name="kind">' +
+  form.innerHTML = '<label><span class="form-label">' + esc(tr('交互模式')) + '</span><select class="form-select" name="kind">' +
     '<option value="">' + esc(tr('直接对话')) + '</option>' +
     TARGET_KINDS.map((kind) => '<option value="' + esc(kind) + '">' +
       esc(modeLabel(kind)) + '</option>').join('') +
-    '</select></label><label data-cc-target-name><span>' + esc(tr('交互物名称')) + '</span>' +
-    '<input class="inp" name="name" list="cc-target-names" placeholder="' + esc(tr('留空时自动命名')) + '"></label>' +
+    '</select></label><label data-cc-target-name><span class="form-label">' + esc(tr('交互物名称')) + '</span>' +
+    '<input class="form-control" name="name" list="cc-target-names" placeholder="' + esc(tr('留空时自动命名')) + '"></label>' +
     '<datalist id="cc-target-names"></datalist>' +
-    '<div class="chat-target-form-actions"><button class="btn btn-primary" type="submit">' + esc(tr('确认')) + '</button></div>';
+    '<div class="chat-target-form-actions">' + btn('确认', { type: 'submit', variant: 'primary', sm: false }) + '</div>';
   if (!editable) {
     form.innerHTML = '<span>' + esc(tr('只读')) + '</span>';
     interactionHistory(form, el, viewTaskOutput);

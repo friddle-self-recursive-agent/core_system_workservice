@@ -4,8 +4,7 @@
  *   ② 页面结构：去「正文/原文」双 tab 与右侧三面板（草稿/历史/AI 修文档），留页头/正文/ref 关联区；
  *   ③ raw/已结束会话默认只读禁 AI 修改、无 Apply 面板、显式解锁须审计留痕；
  *   ④ raw YAML 收进底部默认折叠的「原始数据」details，不作首屏；
- *   ⑤ 文档库（filterDocs）与对象清单（objlistRows）过滤 raw SessionLog；会话入口（#/chatlist）
- *      统一呈现并支持按 run / 节点过滤；
+ *   ⑤ 文档库（filterDocs）与对象清单（objlistRows）过滤 raw SessionLog；工作流记录与聊天会话分开；
  *   ⑥ 消费写入结构化 spec.refs 渲染格式化关联区（跳 run/issue/commit/doc），不从文件名猜 run 号。 */
 
 import { test } from 'node:test';
@@ -201,7 +200,7 @@ test('#333 ⑥ 验收4：结构化 spec.refs 渲染关联区（run/issue/commit/
   assert.match(sessionLogRefsHtml(legacy), /旧版记录未保存 spec\.refs/);
 });
 
-test('#333 ⑤ 验收3：文档库（filterDocs）与对象列表（objlistRows）过滤 raw SessionLog；会话入口统一展示并可按 run/节点过滤', () => {
+test('#333 ⑤ 验收3：文档库（filterDocs）与对象列表（objlistRows）过滤 raw SessionLog；聊天会话不混入工作流归档', () => {
   const cats = schemeCategories([
     { name: 'Goal', category: 'design', exportDefault: true },
     { name: 'WorkflowPlan', category: 'runtime', exportDefault: false },
@@ -221,9 +220,10 @@ test('#333 ⑤ 验收3：文档库（filterDocs）与对象列表（objlistRows�
   const objBoth = objlistRows(objs, { page: 1, categories: ['design', 'runtime'] }, ctx, new Map());
   assert.ok(!objBoth.rows.some((r) => r.ref.kind === 'SessionLog'), '对象工作台默认过滤 raw SessionLog');
 
-  // 会话入口（#/chatlist）统一挂载槽 + 按 run / 节点过滤
+  // 旧链接不再把工作流原始会话挂到聊天清单。
   const shell = chatListShellHtml('', '', { tab: 'workflow' });
-  assert.match(shell, /data-cc-raw-sessions/, '会话 list 页含 raw SessionLog 挂载槽');
+  assert.doesNotMatch(shell, /data-cc-raw-sessions|Workflow Agent Session/);
+  assert.match(shell, /data-cc-list-search/);
 
   const runs = [
     {
