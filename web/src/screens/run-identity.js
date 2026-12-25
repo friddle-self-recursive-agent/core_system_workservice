@@ -128,6 +128,7 @@ export function runStatusWord(run) {
   if (st === 'suspended') return suspendWordOf(run);
   if (st === 'converged' || st === 'done' || st === 'ok' || st === 'success') return tr('已完成');
   if (st === 'failed' || st === 'error') {
+    if (run.failureEdge === 'queue-rejected') return tr('队列拒绝');
     return tr(run.history?.some((row) => row.on === 'ApprovalRejected') ? '已驳回' : '执行失败');
   }
   if (st === 'paused') return tr('已暂停');

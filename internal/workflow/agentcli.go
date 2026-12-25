@@ -653,10 +653,18 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 			continue
 		}
 		if rec.Level == "error" || rec.Level == "fatal" {
-			// 失败退出：run 保持挂起。
+			// Unknown external outcomes stay suspended. A bound admission refusal
+			// is terminal for this attempt and must not start the timeout clock.
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLIError,
 				At: stampNano(time.Now()), SessionID: session,
 				Note: truncateRunNote("openai CLI 会话失败退出（level=" + rec.Level + "）——run 保持挂起缺口可见")})
+			if QueueRejection(*run) {
+				h := &run.History[len(run.History)-1]
+				h.On, h.Note = EdgeQueueRejected, QueueRejectedReason
+				landNodeVerdict(run, run.PhaseNodeOf(""), EdgeQueueRejected, QueueRejectedReason)
+				run.Status, run.SuspendWhy = RunFailed, ""
+				r.notifyParentLocked(run)
+			}
 			if r.opts.Store != nil {
 				persistAppend("run agent-cli 失败退出留痕", r.opts.Store.AppendRun(runToRow(*run)))
 			}

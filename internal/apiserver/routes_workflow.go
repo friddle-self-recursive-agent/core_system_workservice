@@ -885,6 +885,9 @@ func projectRecoveryEvidence(item map[string]any, row runtimestore.RunRow) {
 	}
 	if row.Status == workflow.RunFailed {
 		rec := workflow.RunRecord{History: history}
+		if strings.Contains(row.HistoryJSON, workflow.EdgeAgentCLITimeout) {
+			rec = workflow.RunRecordFromRow(row)
+		}
 		reason, edge := failureReasonOf(rec)
 		if edge == "" {
 			for i := len(history) - 1; i >= 0; i-- {
@@ -948,6 +951,9 @@ func projectFailure(item map[string]any, r workflow.RunRecord) {
 // failureReasonOf #151 失败原因合成（history 末段向前找终态/缺口行：超时族/重试词/
 // 无作业通路等 Note 非空行——人话原因 + 边词 + 时刻；非失败轨迹=空不投影键）。
 func failureReasonOf(r workflow.RunRecord) (string, string) {
+	if workflow.QueueRejection(r) {
+		return workflow.QueueRejectedReason, workflow.EdgeQueueRejected
+	}
 	h, ok := failureRowOf(r)
 	if !ok {
 		return "", ""
@@ -1247,6 +1253,9 @@ func runsStorePayloadBefore(rows []runtimestore.RunRow, slim bool, hasMore bool,
 			projectRunSpecSidecarSlim(item, r.SpecJSON)
 			item["slim"] = true
 		}
+		if r.Status == workflow.RunFailed && (strings.Contains(r.HistoryJSON, workflow.EdgeQueueRejected) || strings.Contains(r.HistoryJSON, workflow.EdgeAgentCLITimeout)) {
+			projectFailure(item, workflow.RunRecordFromRow(r))
+		}
 		if r.Status == workflow.RunSuspended && r.Phase == string(workflow.AwaitingApproval) {
 			projectApprovalReview(item, workflow.RunRecordFromRow(r))
 		}
@@ -1307,7 +1316,10 @@ func runsStorePayloadWith(rows []runtimestore.RunRow, triggerAt func(int64) (tim
 			}
 		}
 		projectRunSpecSidecar(item, r.SpecJSON) // #276：持久面同步投影侧车字段（人工介入/产物/rawSessions/关联图/llmSnapshots/subRuns）
-		projectFailure(item, rr)                // #244：持久分页面同形态
+		if r.Status == workflow.RunFailed && strings.Contains(r.HistoryJSON, workflow.EdgeAgentCLITimeout) {
+			rr = workflow.RunRecordFromRow(r)
+		}
+		projectFailure(item, rr)
 		projectHung(item, rr, time.Now().UTC())
 		if r.Status == workflow.RunSuspended && r.Phase == string(workflow.AwaitingApproval) {
 			projectApprovalReview(item, workflow.RunRecordFromRow(r))

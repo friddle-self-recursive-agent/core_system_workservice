@@ -65,6 +65,9 @@ func (l *systemLifecycle) judge(p lc.Plan, index int, row workflow.RunRecord) (s
 		!strings.HasPrefix(row.DedupKey, fmt.Sprintf("change:%s:%d:", p.Digest, index)) {
 		return none, nil
 	}
+	if row.Status == workflow.RunFailed && workflow.QueueRejection(row) {
+		return stageDecision{action: stopPlan, reason: fmt.Sprintf("运行 #%d · %s", row.Run, workflow.QueueRejectedReason)}, nil
+	}
 	var records []workflow.AgentCLISpawnRecord
 	if l.o.cliSpawns != nil {
 		records = l.o.cliSpawns.State().Records

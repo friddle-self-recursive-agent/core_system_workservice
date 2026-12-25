@@ -14,11 +14,14 @@ import (
 var catalogSegment = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 func checkWorkflowBindings(scope, name string, r Rule) error {
-	if len(r.LegacyBindings) == 0 && len(r.DesignSections) == 0 && r.SharedWorkflowsOnly == nil {
+	if len(r.LegacyBindings) == 0 && len(r.DesignSections) == 0 && r.SharedWorkflowsOnly == nil && len(r.SystemGroupLimits) == 0 {
 		return nil
 	}
 	if scope != "global" || name != WorkflowRunPolicy {
 		return errors.New("工作流归属限制、设计栏目和存量绑定只能写入全局工作流运行规则")
+	}
+	if err := lifecycle.CheckGroupLimits(r.SystemGroupLimits); err != nil {
+		return err
 	}
 	sections := map[string]bool{}
 	for _, section := range r.DesignSections {

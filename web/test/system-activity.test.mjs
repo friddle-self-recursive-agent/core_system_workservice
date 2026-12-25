@@ -52,3 +52,16 @@ test('review only the pending suffix of one live plan and distinguish queued app
   assert.match(approved,/已审核 · alice/);
   assert.equal(activityLabel({state:'syncing',stageState:'AwaitingApproval',planPhase:'NeedsReview',preapproved:true}),'已审核，等待执行');
 });
+
+test('pending dispatch and rejected admission are separate from execution timeout', async () => {
+  const {runStatusWord} = await import('../src/screens/run-identity.js');
+  const {wfNodeVerdictsHtml} = await import('../src/screens/workflow-node-verdicts.js');
+  const step = {state:'AwaitingApproval',kind:'bootstrap',waitingFor:'system_group/example',preapprovedBy:'operator'};
+  assert.equal(activityLabel({state:'syncing',preapproved:true,waitingFor:step.waitingFor}), '等待并发名额');
+  assert.match(planHTML({systemLoop:{state:'syncing'}, stages:[step],phase:'NeedsReview'}), /等待并发名额 · example/);
+  const run = {status:'failed',phase:'Preparing',failureEdge:'queue-rejected',failureReason:'队列拒绝',
+    nodeVerdicts:[{node:'start',phase:'Preparing',word:'agentcli-timeout',note:'3h'}]};
+  assert.equal(runStatusWord(run), '队列拒绝');
+  assert.doesNotMatch(wfNodeVerdictsHtml(run,{name:'start'}), /agentcli-timeout|3h/);
+  assert.equal(run.nodeVerdicts[0].word, 'agentcli-timeout');
+});

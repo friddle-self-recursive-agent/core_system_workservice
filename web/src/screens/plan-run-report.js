@@ -118,7 +118,8 @@ export function planReportHtml(model, full = false) {
   const rejected = !!failed || verdict?.ok === false;
   const status = passed ? '独立验收通过' : rejected ? '未通过' :
     !verification?.run ? '尚未独立验收' : !verification.trace ? '验收回执暂不可读' : '尚无独立验收结论';
-  const reason = failed ? narrative(failed.trace) || failed.trace?.run.failureReason : rejected && verdict?.note;
+  const reason = failed ? (failed.trace?.run.failureEdge === 'queue-rejected' ? failed.trace.run.failureReason :
+    narrative(failed.trace) || failed.trace?.run.failureReason) : rejected && verdict?.note;
   const count = Number.isInteger(verdict?.passChecks) ? ' · ' + verdict.passChecks + ' ' + tr('项检查通过') : '';
   const head = '<section class="plan-result" data-plan-result><header><h2>' +
     esc(tr(full ? '验收报告' : '汇总结果')) + '</h2>' + chip(tr(passed && count ? '独立验收' : status) + count, passed ? 'ok' : rejected ? 'danger' : 'warn') +

@@ -171,6 +171,9 @@ func (b *businessAccum) observeRun(r workflow.RunRecord, m workflow.RunMetrics) 
 
 // failureClusterOf 失败原因形态聚类（词表=既有判定结论/迁移边词，零新造词）。
 func failureClusterOf(r workflow.RunRecord, words map[string]bool) string {
+	if workflow.QueueRejection(r) {
+		return workflow.EdgeQueueRejected
+	}
 	if words["verify-blocked"] || words["retry-develop"] || (r.Verify != nil && !r.Verify.OK) {
 		return "verify 拒"
 	}

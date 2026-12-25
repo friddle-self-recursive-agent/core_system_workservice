@@ -140,7 +140,7 @@ export function planHTML(p, logged = false) {
   const list = values => (values || []).map(v => `<li>${esc(v)}</li>`).join('');
   const next = (p.stages || []).findIndex(s => s.state !== 'Succeeded');
   const current = p.stages?.[next];
-  const label = p.phase === 'Superseded' ? '已被新计划替代' : activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, stageState:current?.state, planPhase:p.phase, preapproved:!!current?.preapprovedBy });
+  const label = p.phase === 'Superseded' ? '已被新计划替代' : activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, waitingFor:current?.waitingFor, stageState:current?.state, planPhase:p.phase, preapproved:!!current?.preapprovedBy });
   return `<section class="cg-plan"><h3>${esc(actions[p.operation] || p.operation)} · ${esc(p.target)} ${p.replacement ? '→ ' + esc(p.replacement) : ''}</h3>
     <div class="cg-bar"><b>${esc(label || p.phase)}</b> ${esc(p.event)} ${p.receipt ? objectLink(p.receipt, '查看回执 ↗') : ''} ${p.taskRef ? objectLink(p.taskRef, '查看任务 ↗') : ''}</div>
     ${logged ? reviewRemaining(p, next) : ''}
@@ -160,7 +160,7 @@ export function planHTML(p, logged = false) {
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
-    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc("等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
+    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_group/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(13) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
       `<button class="btn" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;

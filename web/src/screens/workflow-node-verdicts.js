@@ -25,7 +25,9 @@ export function wfNodeVerdictsHtml(run, node) {
   if (!list.length) return '';
   const key = String((node && node.key) || '');
   const name = String((node && node.name) || '');
-  const rows = list.filter((v) => v && ((key && String(v.node || '') === key) || (name && String(v.node || '') === name)));
+  const rows = list.filter((v) => v && ((key && String(v.node || '') === key) || (name && String(v.node || '') === name)))
+    .map(v => run.failureEdge === 'queue-rejected' && v.phase === run.phase && ['queue-rejected','agentcli-timeout'].includes(v.word)
+      ? {...v, word:tr('队列拒绝'), note:run.failureReason} : v);
   if (!rows.length) return '';
   const body = rows.map((v) => '<div  class="kx-border-1px-dashed-rgba-0-0-0-15 kx-border-radius-8px kx-padding-6px-8px kx-margin-bottom-6px">' +
     '<div class="d-flex gap-2 align-items-center flex-wrap">' +

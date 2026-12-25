@@ -301,6 +301,28 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				step.State = schemelib.StageStateSucceeded
 			}
 		} else {
+			// Wait before reserving a repository or starting an attempt clock.
+			if p.Loop != nil {
+				group, err := g.FullGroup(p.Loop.System)
+				if err != nil {
+					return nil, err
+				}
+				if group != "" {
+					if step.Run != 0 || step.State != schemelib.StageStateAwaitingApproval {
+						return nil, fmt.Errorf("等待系统组 %s 的并发名额，请稍后再试", group)
+					}
+					wait := "system_group/" + group
+					if sub == nil && step.WaitingFor == wait {
+						return nil, nil
+					}
+					step.WaitingFor = wait
+					if sub != nil {
+						step.PreapprovedBy = actor
+					}
+					rv, _, err := repo.Write(ctx, p.Record(obj.Scope, q.Revision), "lifecycle:"+actor, p.Digest)
+					return lc.Map{"plan": p, "revision": rv}, err
+				}
+			}
 			if holder, err := l.reserveDelivery(ctx, repo, p, q.Step); err != nil {
 				return nil, err
 			} else if holder != "" {

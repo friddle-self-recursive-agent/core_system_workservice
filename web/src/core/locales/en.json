@@ -1,4 +1,6 @@
 {
+  "等待并发名额": "Waiting for a concurrency slot",
+  "队列拒绝": "Queue rejected",
   "全部展开": "Expand all",
   "全部收起": "Collapse all",
   "意图和上下文": "Intent and context",

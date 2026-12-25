@@ -14,6 +14,7 @@ import (
 // The latest lifecycle receipt is the state authority. Historical responses
 // and user-editable declarations cannot change an active plan's outcome.
 type SystemStatus struct {
+	WaitingFor  string `json:"waitingFor,omitempty"`
 	Preapproved bool   `json:"preapproved,omitempty"`
 	PlanPhase   string `json:"planPhase,omitempty"`
 	StageKind   string `json:"stageKind,omitempty"`
@@ -73,6 +74,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 			continue
 		}
 		s.StageKind, s.StageState, s.StageRun = step.Kind, step.State, step.Run
+		s.WaitingFor = step.WaitingFor
 		s.Preapproved = step.PreapprovedBy != ""
 		break
 	}

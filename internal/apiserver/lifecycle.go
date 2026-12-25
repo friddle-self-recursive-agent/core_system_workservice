@@ -85,6 +85,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 503, lc.Map{"error": "无法读取依赖关系"})
 			return
 		}
+		l.projectQueueRejections(g)
 		writeJSON(w, 200, g)
 	})
 	mux.HandleFunc("POST /v1/system/lifecycle", func(w http.ResponseWriter, r *http.Request) {
