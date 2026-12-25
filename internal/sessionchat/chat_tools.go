@@ -46,11 +46,11 @@ func (s *Service) chatToolSchemas(tools []string) []json.RawMessage {
 const chatToolResultClip = 8000
 
 var chatReadOnlySchemas = map[string]string{
-	"context.find": `{"type":"function","function":{"name":"context.find","description":"按关键词检索系统在册资料（ServiceDesc/SystemScheme/Agent/Provider/设计文档等），返回命中对象与相关度。回答系统/对象相关问题前先用本工具核对，不要向用户反问系统里已有的信息。","parameters":{"type":"object","required":["q"],"properties":{"q":{"type":"string","description":"检索关键词（如对象名、系统名）"},"tags":{"type":"array","items":{"type":"string"},"description":"可选标签过滤（tagType:tag 形态）"},"k":{"type":"integer","description":"返回条数，缺省 8"}}}}}`,
-	"run.read":     `{"type":"function","function":{"name":"run.read","description":"读 workflow run 运行状态（列表或单条详情）。查询某系统/工作流跑没跑、成没成时使用。","parameters":{"type":"object","required":[],"properties":{"workflow":{"type":"string","description":"按工作流名过滤（如 drama-novel-development）"},"run":{"type":"integer","description":"按运行编号查单条详情（给出时忽略 workflow）"},"limit":{"type":"integer","description":"列表条数上限，缺省 5"}}}}}`,
-	"event.read":   `{"type":"function","function":{"name":"event.read","description":"读事件归档（按类型/主体过滤），核对某件事是否发生过。","parameters":{"type":"object","required":[],"properties":{"type":{"type":"string","description":"事件类型过滤（如 ChatTaskSubmitted）"},"involved":{"type":"string","description":"主体锚过滤（kind/scope/name 形态）"},"limit":{"type":"integer","description":"条数上限，缺省 10"}}}}}`,
-	"provider.read": `{"type":"function","function":{"name":"provider.read","description":"读模型 Provider 树（池/账号/健康状态）。","parameters":{"type":"object","required":[],"properties":{}}}}`,
-	"secret.status": `{"type":"function","function":{"name":"secret.status","description":"读秘密库状态（名称与更新时刻清单；绝不返回秘密值）。核对某凭据是否在册时使用。","parameters":{"type":"object","required":[],"properties":{}}}}`,
+	"context.find": `{"type":"function","function":{"name":"context_find","description":"按关键词检索系统在册资料（ServiceDesc/SystemScheme/Agent/Provider/设计文档等），返回命中对象与相关度。回答系统/对象相关问题前先用本工具核对，不要向用户反问系统里已有的信息。","parameters":{"type":"object","required":["q"],"properties":{"q":{"type":"string","description":"检索关键词（如对象名、系统名）"},"tags":{"type":"array","items":{"type":"string"},"description":"可选标签过滤（tagType:tag 形态）"},"k":{"type":"integer","description":"返回条数，缺省 8"}}}}}`,
+	"run.read":     `{"type":"function","function":{"name":"run_read","description":"读 workflow run 运行状态（列表或单条详情）。查询某系统/工作流跑没跑、成没成时使用。","parameters":{"type":"object","required":[],"properties":{"workflow":{"type":"string","description":"按工作流名过滤（如 drama-novel-development）"},"run":{"type":"integer","description":"按运行编号查单条详情（给出时忽略 workflow）"},"limit":{"type":"integer","description":"列表条数上限，缺省 5"}}}}}`,
+	"event.read":   `{"type":"function","function":{"name":"event_read","description":"读事件归档（按类型/主体过滤），核对某件事是否发生过。","parameters":{"type":"object","required":[],"properties":{"type":{"type":"string","description":"事件类型过滤（如 ChatTaskSubmitted）"},"involved":{"type":"string","description":"主体锚过滤（kind/scope/name 形态）"},"limit":{"type":"integer","description":"条数上限，缺省 10"}}}}}`,
+	"provider.read": `{"type":"function","function":{"name":"provider_read","description":"读模型 Provider 树（池/账号/健康状态）。","parameters":{"type":"object","required":[],"properties":{}}}}`,
+	"secret.status": `{"type":"function","function":{"name":"secret_status","description":"读秘密库状态（名称与更新时刻清单；绝不返回秘密值）。核对某凭据是否在册时使用。","parameters":{"type":"object","required":[],"properties":{}}}}`,
 }
 
 // chatToolCall 一条模型工具调用请求（解析后的扁平形态）。
@@ -61,6 +61,7 @@ type chatToolCallRequest struct {
 }
 
 // parseChatToolCalls 从 completion message 提取非 ask 的只读工具调用（形态不合规=丢弃）。
+// 线上函数名=下划线形态（context_find——OpenAI 兼容端点禁点号），这里回译成目录 op 名。
 func parseChatToolCalls(raw []json.RawMessage) []chatToolCallRequest {
 	var out []chatToolCallRequest
 	for _, item := range raw {
@@ -68,13 +69,23 @@ func parseChatToolCalls(raw []json.RawMessage) []chatToolCallRequest {
 		if json.Unmarshal(item, &call) != nil || call.Type != "" && call.Type != "function" {
 			continue
 		}
-		if call.Function.Name == "" || call.Function.Name == "ask_user_question" {
+		op, ok := chatToolWireNames[call.Function.Name]
+		if !ok {
 			continue
 		}
-		out = append(out, chatToolCallRequest{ID: call.ID, Name: call.Function.Name, Arguments: call.Function.Arguments})
+		out = append(out, chatToolCallRequest{ID: call.ID, Name: op, Arguments: call.Function.Arguments})
 	}
 	return out
 }
+
+// chatToolWireNames 线上函数名 → 目录 op 名（schema 名与执行面同源推导）。
+var chatToolWireNames = func() map[string]string {
+	out := make(map[string]string, len(chatReadOnlySchemas))
+	for op := range chatReadOnlySchemas {
+		out[strings.ReplaceAll(op, ".", "_")] = op
+	}
+	return out
+}()
 
 // runChatTool 执行单个只读 op 并落 tool/call + tool/result 事件（调用方不持锁）。
 func (s *Service) runChatTool(ctx context.Context, sess *Session, turn int, call chatToolCallRequest, model string) string {

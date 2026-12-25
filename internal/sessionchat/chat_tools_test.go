@@ -32,7 +32,7 @@ func TestChatToolLoopExecutesDeclaredReadOnlyTools(t *testing.T) {
 	runner := &fakeChatTools{}
 	s.ChatTools = runner
 	s.Client = &http.Client{Transport: &stubTransport{bodies: []string{
-		`{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"context.find","arguments":"{\"q\":\"drama-novel\"}"}}]}}]}`,
+		`{"choices":[{"finish_reason":"tool_calls","message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"context_find","arguments":"{\"q\":\"drama-novel\"}"}}]}}]}`,
 		`{"choices":[{"finish_reason":"stop","message":{"content":"已查证 drama-novel 在册"}}]}`,
 	}}}
 	mode := Mode{Name: ModeTalk, Enabled: true, Tools: []string{ToolContextFind}, Prompt: "核对后再答"}
