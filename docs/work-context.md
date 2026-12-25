@@ -86,10 +86,19 @@ Worker 可在原有 JSON 结果里返回以下字段。
 
 ```json
 {
+  "filesTouched": ["web/orders.js"],
   "contextFeedback": {
     "handoff": "搜索顺序已测，下一轮补空结果权限。",
     "citations": ["DesignDoc/demo/systems/site/docs/ui.md"],
     "cacheIssues": ["DesignDoc/demo/systems/site/docs/design.md"],
+    "descProposals": [{
+      "ref": "DesignDoc/demo/systems/site/docs/design.md",
+      "feature": "订单筛选",
+      "description": "选择日期后只显示当天订单，返回列表保留选中日期。",
+      "reason": "订单筛选回归用例覆盖返回路径。",
+      "codeRefs": [{"path":"web/orders.js","symbol":"OrderFilter"}],
+      "metadata": {"tags":["topic:订单筛选","topic:日期范围"]}
+    }],
     "documentIssues": [{
       "ref": "DesignDoc/demo/systems/site/docs/ui.md",
       "before": "原文中唯一的一段",
@@ -103,8 +112,12 @@ Worker 可在原有 JSON 结果里返回以下字段。
 | 事件 | 默认动作 | 生效条件 |
 |---|---|---|
 | 缓存内容损坏或收到 cacheIssues | 自动从已校验源重建派生视图，无审批。下一轮优先给问题槽位更多空间 | 只修本包引用。晚到的旧回执无法把已刷新的条目换回旧版 |
+| 收到 descProposals | 为同系统、已绑定的 Desc 生成待审功能说明，附仓内路径、符号和 metadata.tags、metadata.refs | 路径来自本轮 filesTouched，交付单元内另核对写入范围。审批前不改原文、不进入正式检索 |
 | 收到 documentIssues | 核对 ref、正文摘要、Git 基版、唯一原文和理由，调用 PutIfAbsent 写 DesignDoc 待审草稿 | 走既有设计审批。禁止直接 apply。重复提交复用同稿，草稿冲突、基版漂移等计入运行历史 |
 | 设计文档生效 | 按 ref 的反向索引找受影响模板，重新定位和计算视图。删除或失去定位符时移除旧视图 | 由现有设计索引变更事件触发。未覆盖路径和漏事件在下次使用时按源摘要校验 |
 | 任务收尾 | 保存结果、交接、引用、读取和来源摘要。完成与阻塞分别记录 | 独立验证成功、确实展开、声明引用、输入未变的资料，下一轮可优先展开，已命中的相关候选在该分区内最多加 5 分。未读不会扣分 |
 
 持久化库复用文档库连接。`work_context_views` 存派生摘要、索引、概念、配方和校验值，依据 ref 反查。`work_context_records` 以运行、节点、尝试和分区去重，保留读回证据与交接。历史查询窗口 30 天，写入时定期清理。无数据库时退回有容量限制的进程缓存。禁止把候选包、模型提议或自动总结当作已生效设计。
+
+
+运行历史的 work-context 记录区分未提交、回执格式无效、无回执和已提交。同步目录只证明交付。引用、补读、待审功能提案和冲突数量分别统计。功能提案与原文修订合计最多八条。同文档的变更请合并到一份提案中。审核人需核实文件与符号是否真实存在、功能验证是否充分。审批生效后的主题、代码定位符和功能名进入设计索引，下一次获准同步时也可在文档目录中 grep 这些词。

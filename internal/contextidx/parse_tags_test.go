@@ -2,6 +2,7 @@ package contextidx
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -42,5 +43,17 @@ metadata:
 	}
 	if !reflect.DeepEqual(d2.Tags, []Tag{{Tag: "ux"}}) {
 		t.Fatalf("tags2=%+v want [{ux}]", d2.Tags)
+	}
+}
+
+func TestCodeLocatorKeywords(t *testing.T) {
+	d := ParseDesignDoc("sample", "systems/shop/docs/design.md", []byte("---\ndocType: Desc\nmetadata:\n  tags: [topic:basket]\n  refs:\n  - {type: code, id: 'code:shop/web/items.js#OpenBasket', summary: Checkout}\n  - {type: link, url: 'https://example.invalid/neverindex'}\n---\n# Shop"))
+	for _, term := range []string{"openbasket", "checkout", "basket"} {
+		if !slices.Contains(d.Keywords, term) {
+			t.Fatal(term, d.Keywords)
+		}
+	}
+	if slices.Contains(d.Keywords, "neverindex") {
+		t.Fatal("indexed unrelated URL")
 	}
 }

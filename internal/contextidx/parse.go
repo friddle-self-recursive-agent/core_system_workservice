@@ -69,6 +69,19 @@ func ParseDoc(o *repository.Object) *Doc {
 	d.BundleKinds = bundleKindsIn(root)
 	// 关键词=标题+摘要+name（索引期一次切好——find 零正文扫描红线）。
 	kwText := d.Title + " " + d.Digest + " " + d.Name + " " + strings.Join(tagNames(d.Tags), " ")
+	// Only explicit code anchors are searchable. Do not index external URLs
+	// or arbitrary frontmatter, and never resolve a code ref at lookup time.
+	if refs := mapGet(meta, "refs"); refs != nil && refs.Kind == yaml.SequenceNode {
+		for _, item := range refs.Content {
+			if item.Kind != yaml.MappingNode || scalarOf(item, schemelib.FrontmatterRefFieldType) != "code" {
+				continue
+			}
+			id := scalarOf(item, schemelib.FrontmatterRefFieldId)
+			if strings.HasPrefix(id, "code:") && !strings.Contains(id, "://") {
+				kwText += " " + strings.TrimPrefix(id, "code:") + " " + scalarOf(item, schemelib.FrontmatterRefFieldSummary)
+			}
+		}
+	}
 	d.Keywords = Tokenize(kwText)
 	if d.Title == "" {
 		d.Title = o.Name

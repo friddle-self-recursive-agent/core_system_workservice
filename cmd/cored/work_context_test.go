@@ -172,3 +172,56 @@ func TestAgentStructuredOutputsAndHistory(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestWorkDescFeedbackIsOnlyAReviewableDraft(t *testing.T) {
+	const ref = "DesignDoc/public/systems/shop/docs/design.md"
+	const content = "---\ndocType: Desc\ntitle: 商店\nmetadata:\n  tags: [topic:existing]\n  refs: [{type: code, id: 'code:shop/old.go#Previous'}]\n---\n# Shop\nExisting description.\n"
+	src := workcontext.Source{Revision: "base1", Body: content, RawHash: workcontext.Hash(content)}
+	doc := &contextDocFixture{doc: docrepo.Doc{ContentStr: content, Sha: src.Revision}}
+	var source apiserver.DesignDocs = doc
+	ptr := new(atomic.Pointer[apiserver.DesignDocs])
+	ptr.Store(&source)
+	lib, _ := workcontext.New(nil, func(err error) { t.Error(err) })
+	r := connectorAgentRuntime{workDocs: ptr, drafts: draft.NewStore(nil), library: lib}
+	run := workflow.RunRecord{Run: 123, WorkflowScope: "shop", Involved: "ChangePlan/shop/a", PlanInputs: &delivery.Bindings{Documents: map[string]string{ref: src.RawHash}}}
+	pack, err := lib.Assemble(workcontext.Template{Sync: true}, "development", "plan", []string{ref}, nil, map[string]workcontext.Source{ref: src})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const response = `{"verdict":"done","filesTouched":["web/items.js"],"contextFeedback":{"citations":["DesignDoc/public/systems/shop/docs/design.md"],"descProposals":[{"ref":"DesignDoc/public/systems/shop/docs/design.md","feature":"购物清单","description":"选择商品后进入明细","reason":"Case 32","codeRefs":[{"path":"web/items.js","symbol":"OpenBasket"}],"metadata":{"tags":["topic:basket","topic:existing"]}}]}}`
+	r.recordContext(run, workflow.NodeView{Name: "dev"}, pack, nil, response, "advance", false)
+	d, err := r.drafts.Get(docrepo.DraftKind, "public", "systems/shop/docs/design.md")
+	if err != nil || d == nil || d.BaseSHA != "base1" || d.ReasonRef != "run/123" || doc.doc.ContentStr != content {
+		t.Fatal("expected draft only", err)
+	}
+	next := string(d.Content)
+	for _, word := range []string{"code:shop/web/items.js#OpenBasket", "code:shop/old.go#Previous", "topic:basket", "选择商品后进入明细", "Existing description."} {
+		if !strings.Contains(next, word) {
+			t.Fatalf("lost %s in %s", word, next)
+		}
+	}
+	if strings.Count(next, "topic:existing") != 1 {
+		t.Fatal("duplicate tag")
+	}
+	var body struct {
+		ContextFeedback struct{ DescProposals []descProposal }
+	}
+	if err = json.Unmarshal([]byte(response), &body); err != nil {
+		t.Fatal(err)
+	}
+	issue := body.ContextFeedback.DescProposals[0]
+	if err = r.proposeDesc(run, pack, issue, nil); err == nil {
+		t.Fatal("unreported path")
+	}
+	if err = r.proposeDesc(run, pack, issue, []string{"web/items.js"}); err != nil {
+		t.Fatal("not idempotent", err)
+	}
+	issue.Feature = "另一个提案"
+	if err = r.proposeDesc(run, pack, issue, []string{"web/items.js"}); err == nil {
+		t.Fatal("overwrote draft")
+	}
+	doc.doc.Sha = "updated"
+	if err = r.proposeDesc(run, pack, issue, []string{"web/items.js"}); err == nil {
+		t.Fatal("accepted stale source")
+	}
+}

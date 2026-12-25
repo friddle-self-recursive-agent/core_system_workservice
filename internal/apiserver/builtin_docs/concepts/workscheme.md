@@ -83,3 +83,7 @@ grep -rnF -- '验收条件' "$CORED_CONTEXT_DIR"
 ```
 
 执行器通过标准输入接收独立的 payload.contextDirectory，检查路径与摘要，在仓库外按执行尝试建立私有临时目录。使用 delivery-worker.py 时将 context_directory.py 一并安装。文件权限为 0400，目录为 0500，使用沙箱时以只读方式挂载。子进程只获得目录位置与原有工作输入。退出后清除目录，重新派发按新计划重建。受信任的执行器返回 contextDirectorySHA256 确认同步，缺少或不匹配时不能通过。同步回执只证明文件交付。是否阅读、如何落实要求，需核对工具记录与验收证据。
+
+### 第三步提交功能说明
+
+如果本轮实现补足了功能设计，可在工作回执的 `contextFeedback.descProposals` 提交同系统已引用 Desc 的修订申请。每条提供 ref、feature、description、reason、codeRefs 和 metadata.tags。代码引用列出本次 filesTouched 中的仓内相对路径 path 与函数或组件 symbol，标签用 `topic:关键词`。运行历史展示反馈状态和待审数量。审批通过后，功能说明、代码定位和主题标签才进入后续文档检索。

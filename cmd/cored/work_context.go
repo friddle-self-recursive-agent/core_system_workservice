@@ -20,7 +20,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
-const contextFeedbackFormat = "In the result JSON optionally include contextFeedback: {handoff: short progress and next step, citations: [exact ref], cacheIssues: [exact ref], documentIssues: [{ref: exact DesignDoc ref, before: unique source passage, after: proposed replacement, reason: evidence}]}. Report a stale or misleading derived view under cacheIssues. Report errors in the source under documentIssues for review. Never include secrets."
+const contextFeedbackFormat = "In the result JSON report useful source and implementation feedback under contextFeedback: {handoff: short progress and next step, citations: [exact ref], cacheIssues: [exact ref], documentIssues: [{ref: exact DesignDoc ref, before: unique source passage, after: proposed replacement, reason: evidence}]}. Report a stale or misleading derived view under cacheIssues. Report errors in the source under documentIssues for review. For a feature not adequately documented, submit contextFeedback.descProposals: [{ref: exact existing same-system Desc ref, feature: short name, description: user-visible behavior, reason: verification evidence, codeRefs: [{path: repo-relative path also in filesTouched, symbol: function or component}], metadata: {tags: [topic:keyword]}}]. Proposals require review, do not edit design sources. Never include secrets."
 
 func newWorkLibrary(repo repository.Repository, ix *contextidx.Index) *workcontext.Library {
 	warn := func(err error) { fmt.Fprintf(os.Stderr, "cored: context cache: %v\n", err) }
@@ -146,11 +146,15 @@ func (r *connectorAgentRuntime) proposeContext(run workflow.RunRecord, p *workco
 	if strings.TrimSpace(next) == "" {
 		return errors.New("empty document")
 	}
+	return r.stageContextProposal(run, repo, path, doc, next, issue.Reason)
+}
+
+func (r *connectorAgentRuntime) stageContextProposal(run workflow.RunRecord, repo, path string, doc *docrepo.Doc, next, reason string) error {
 	d := &draft.Draft{Kind: docrepo.DraftKind, Scope: repo, Name: path, BaseSHA: doc.Sha, Content: []byte(next),
 		FieldManager: "work-context:proposal", ReasonRef: fmt.Sprintf("run/%d", run.Run),
-		Anchor:  "context/" + workcontext.ID([]string{issue.Ref, doc.Sha, issue.Before, issue.After}),
-		Summary: fmt.Sprintf("运行 #%d 提议修改 %s。%s。请核对原文与证据后审批。", run.Run, issue.Ref, issue.Reason)}
-	err = r.drafts.PutIfAbsent(d)
+		Anchor:  "context/" + workcontext.ID([]string{repo, path, doc.Sha, next}),
+		Summary: fmt.Sprintf("运行 #%d 提议修改 %s。%s。请核对原文与证据后审批。", run.Run, "DesignDoc/"+repo+"/"+path, reason)}
+	err := r.drafts.PutIfAbsent(d)
 	if errors.Is(err, draft.ErrAlreadyStaged) {
 		prev, getErr := r.drafts.Get(d.Kind, d.Scope, d.Name)
 		if getErr == nil && prev.Anchor == d.Anchor && !prev.Stale() && string(prev.Content) == next {
@@ -164,21 +168,29 @@ func (r *connectorAgentRuntime) recordContext(run workflow.RunRecord, n workflow
 	if p == nil {
 		return
 	}
+	type feedback struct {
+		Handoff                string
+		Citations, CacheIssues []string
+		DocumentIssues         []documentIssue
+		DescProposals          []descProposal
+	}
 	var data struct {
 		Verdict         string
-		ContextFeedback struct {
-			Handoff                string
-			Citations, CacheIssues []string
-			DocumentIssues         []documentIssue
-		}
+		FilesTouched    []string
+		ContextFeedback *feedback
 	}
-	if json.Unmarshal([]byte(response), &data) != nil {
-		data.ContextFeedback.Handoff = ""
-		data.ContextFeedback.DocumentIssues = nil
-		data.ContextFeedback.Citations = nil
-		data.ContextFeedback.CacheIssues = nil
+	state := "已提交"
+	var fb feedback
+	switch {
+	case strings.TrimSpace(response) == "":
+		state = "无回执"
+	case json.Unmarshal([]byte(response), &data) != nil:
+		state = "回执格式无效"
+	case data.ContextFeedback == nil:
+		state = "未提交"
+	default:
+		fb = *data.ContextFeedback
 	}
-	fb := data.ContextFeedback
 	if len(fb.Handoff) > 2048 || workflow.RedactSecrets(fb.Handoff) != fb.Handoff {
 		fb.Handoff = ""
 	}
@@ -198,9 +210,22 @@ func (r *connectorAgentRuntime) recordContext(run workflow.RunRecord, n workflow
 		}
 		rec.Proposals = append(rec.Proposals, issue.Ref)
 	}
+	features := 0
+	for i, issue := range fb.DescProposals {
+		if i+len(fb.DocumentIssues) >= 8 {
+			rejected += len(fb.DescProposals) - i
+			break
+		}
+		if err := r.proposeDesc(run, p, issue, data.FilesTouched); err != nil {
+			rejected++
+			continue
+		}
+		features++
+		rec.Proposals = append(rec.Proposals, issue.Ref)
+	}
 	err := r.library.Complete(p, rec)
 	if r.ops != nil && r.ops.runs != nil {
-		note := fmt.Sprintf("展开 %d，设计提案 %d，提案冲突或无效 %d", len(reads), len(rec.Proposals), rejected)
+		note := fmt.Sprintf("反馈%s，展开 %d，引用 %d，设计提案 %d（含功能与代码 %d），提案冲突或无效 %d", state, len(reads), len(rec.Citations), len(rec.Proposals), features, rejected)
 		if err != nil {
 			note += "，缓存写回失败"
 		}
