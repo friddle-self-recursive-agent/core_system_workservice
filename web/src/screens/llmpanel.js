@@ -72,7 +72,7 @@ export function normalizeLLMSnapshots(rows) {
 /** prompt 全文块。 */
 export function promptBlockHtml(label, text, hash, truncated) {
   const lab = label || tr('Prompt');
-  const head = '<div class="d-flex gap-2 align-items-center mb-1">' +
+  const head = '<div class="d-flex flex-wrap gap-2 align-items-center mb-1">' +
     '<span class="small faint">' + esc(lab) + '</span>' +
     (truncated ? chip(tr('已截断'), 'warn') : '') +
     (hash ? '<span class="small faint mono" title="' + esc(tr('脱敏后全文 sha256')) + '">' + esc(trunc(hash, 12)) + '</span>' : '') +
@@ -85,7 +85,7 @@ export function promptBlockHtml(label, text, hash, truncated) {
   if (!text) {
     return head + '<div class="small faint">' + esc(tr('该段缺席（本通路未携带或未记录）。')) + '</div>';
   }
-  return head + '<pre class="mono small" data-llm-prompt class="kit-notebox m-0">' +
+  return head + '<pre class="mono small kit-notebox m-0" data-llm-prompt>' +
     esc(text) + '</pre>' + note;
 }
 
@@ -263,7 +263,7 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
   if (!panel) return;
   const list = normalizeLLMSnapshots(snapshots);
   if (!list.length) return;
-  const stateKey = panel.dataset.runLlm || opts.key || '';
+  const stateKey = opts.key || '';
   const prev = stateKey ? LLM_PANEL_STATE.get(stateKey) : null;
   const state = {
     cur: Math.min(Math.max(Number(opts.index) || 0, 0), list.length - 1),
@@ -284,8 +284,9 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
   const paint = () => {
     panel.setAttribute('data-llm-cur', state.cur);
     if (stateKey) {
-      if (LLM_PANEL_STATE.size > 80) LLM_PANEL_STATE.clear();
+      LLM_PANEL_STATE.delete(stateKey);
       LLM_PANEL_STATE.set(stateKey, { cur: state.cur, tab: state.tab });
+      if (LLM_PANEL_STATE.size > 80) LLM_PANEL_STATE.delete(LLM_PANEL_STATE.keys().next().value);
     }
     panel.querySelectorAll('[data-llm-snap]').forEach((b) => {
       const on = Number(b.getAttribute('data-llm-snap')) === state.cur;
@@ -300,6 +301,8 @@ export function bindLLMPanel(scopeEl, snapshots, opts = {}) {
     const body = panel.querySelector('[data-llm-body]');
     if (body) body.innerHTML = bodyOf();
   };
+  // 轮询会重建面板。用最新快照恢复页签、选中按钮和正文。
+  if (prev) paint();
   panel.addEventListener('click', async (ev) => {
     const snap = ev.target.closest('[data-llm-snap]');
     if (snap) { state.cur = Number(snap.getAttribute('data-llm-snap')) || 0; paint(); return; }

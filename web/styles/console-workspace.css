@@ -141,6 +141,9 @@
 }
 .cc-app .run-node-conclusion .chat-md p { margin: 5px 0 0; }
 .cc-app .run-output { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.cc-app [data-llm-panel] :is(.chip, [data-llm-snap]) {
+  max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
 .cc-app .run-output > summary {
   cursor: pointer; width: fit-content; max-width: 100%; padding: 4px 8px; color: var(--text-2);
   background: var(--panel-2); border: 1px solid var(--run-line); border-radius: var(--rad-sm);
