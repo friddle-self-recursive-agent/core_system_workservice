@@ -1,8 +1,11 @@
 package docrepo
 
 import (
+	"errors"
+	"os/exec"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -34,27 +37,67 @@ func (s *Set) References(repoName, target string) ([]Reference, error) {
 	return referencesIn(r, repoName, target), nil
 }
 
+// referencesIn narrows candidates with git grep and then verifies each one's
+// committed text, so a repository of hundreds of documents costs a few greps
+// and a read of only the matching files.
 func referencesIn(r *Repo, repo, target string) []Reference {
-	tree, err := r0git(r.Root, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
-	if err != nil {
-		return nil // empty repository: nothing can reference the target
-	}
 	full := "DesignDoc/" + repo + "/" + target
-	encoded := strings.ToLower("designdoc/" + repo + "/" + strings.ReplaceAll(target, "/", "%2F"))
-	var out []Reference
-	for _, rec := range strings.Split(tree, "\x00") {
-		meta, p, ok := strings.Cut(rec, "\t")
-		fields := strings.Fields(meta)
-		if !ok || len(fields) < 3 || !strings.HasSuffix(p, ".md") || p == target {
-			continue
+	encoded := "designdoc/" + repo + "/" + strings.ReplaceAll(target, "/", "%2F")
+	base := path.Base(target)
+	candidates := map[string]bool{}
+	for _, args := range [][]string{
+		{"-F", "-e", full},
+		{"-i", "-F", "-e", encoded},
+		{"-F", "-e", "](" + base},
+	} {
+		for _, p := range gitGrepPaths(r.Root, args...) {
+			candidates[p] = true
 		}
-		body, err := r0gitBytes(r.Root, "cat-file", "blob", fields[2])
+	}
+	delete(candidates, target)
+	paths := make([]string, 0, len(candidates))
+	for p := range candidates {
+		if strings.HasSuffix(p, ".md") {
+			paths = append(paths, p)
+		}
+	}
+	sort.Strings(paths)
+	lowerEncoded := strings.ToLower(encoded)
+	var out []Reference
+	for _, p := range paths {
+		sha, err := r0git(r.Root, "rev-parse", "--verify", "-q", "HEAD:"+p)
 		if err != nil {
 			continue
 		}
-		out = append(out, docReferences(string(body), p, target, full, encoded)...)
+		body, err := r0gitBytes(r.Root, "cat-file", "blob", sha)
+		if err != nil {
+			continue
+		}
+		out = append(out, docReferences(string(body), p, target, full, lowerEncoded)...)
 	}
 	return out
+}
+
+// gitGrepPaths lists committed markdown files whose text contains a pattern.
+// git grep exits 1 when nothing matches; that is an empty result, not an error.
+func gitGrepPaths(root string, args ...string) []string {
+	argv := append([]string{"grep", "-l", "-z", "--full-name"}, args...)
+	argv = append(argv, "HEAD", "--", "*.md")
+	out, err := r0gitBytes(root, argv...)
+	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return nil
+		}
+		return nil
+	}
+	var paths []string
+	for _, rec := range strings.Split(string(out), "\x00") {
+		if p, ok := strings.CutPrefix(rec, "HEAD:"); ok && p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
 }
 
 func docReferences(text, from, target, full, encoded string) []Reference {
