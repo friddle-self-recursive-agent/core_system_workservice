@@ -20,15 +20,17 @@ import (
 // Only references and display metadata are cached. A send always reads
 // the selected keys from their current sources under the current principal.
 type mentionSearch struct {
-	adapters map[string]mentionAdapter
-	sources  []mentionAdapter
-	d        *deps
-	index    contextIdxFace
-	mu       sync.Mutex
-	cache    map[mentionKey]*mentionEntry
+	adapters  map[string]mentionAdapter
+	selectors map[string]string
+	sources   []mentionAdapter
+	d         *deps
+	index     contextIdxFace
+	mu        sync.Mutex
+	cache     map[mentionKey]*mentionEntry
 }
 type mentionKey struct {
 	subject     string
+	kind        string
 	permissions *permission.Snapshot
 	scheme      uint64
 	index       int64
@@ -89,7 +91,7 @@ func (ms *mentionSearch) catalog(ctx context.Context, key mentionKey) ([]mention
 	if entry != nil && now.Before(entry.expires) {
 		return entry.items, nil
 	}
-	items, err := ms.list(ctx)
+	items, err := ms.list(ctx, key.kind)
 	if err != nil {
 		return nil, err
 	}
@@ -150,26 +152,70 @@ func (ms *mentionSearch) serve(w http.ResponseWriter, r *http.Request, view stri
 		writeJSON(w, 200, map[string]any{"count": 1, "hits": []mention{m}})
 		return
 	}
+	query := strings.TrimSpace(q.Get("q"))
+	key.kind, _ = ms.parseQuery(query)
 	items, err := ms.catalog(ctx, key)
 	if err != nil {
 		writeJSON(w, 503, map[string]string{"error": "引用目录暂不可用"})
 		return
 	}
 	k := min(50, max(1, atoiDefault(q.Get("k"), 12)))
-	hits := ms.find(items, sel, strings.TrimSpace(q.Get("q")), k)
+	hits := ms.find(items, sel, query, k)
 	writeJSON(w, 200, map[string]any{"count": len(hits), "hits": hits})
+}
+
+func (ms *mentionSearch) parseQuery(query string) (string, string) {
+	term := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(query, "@")))
+	const delimiters = "/:： \t　"
+	head := term
+	if i := strings.IndexAny(term, delimiters); i >= 0 {
+		head = term[:i]
+	}
+	if kind := ms.selectors[head]; kind != "" {
+		return kind, strings.Trim(term[len(head):], delimiters)
+	}
+	return "", strings.TrimSuffix(term, "/")
+}
+
+// Match the object identity only. A parent scope, a title or an indexed
+// document mentioning this name must never stand in for the object.
+func directScore(m mention, term string) float64 {
+	name := strings.ToLower(m.Name)
+	if strings.Contains(term, "/") {
+		name = strings.ToLower(m.Scope) + "/" + name
+	}
+	switch {
+	case term == "":
+		return 1
+	case term == name:
+		return 106
+	case strings.HasPrefix(name, term):
+		return 103
+	case strings.Contains(name, term):
+		return 101
+	}
+	return 0
 }
 
 // Extend context/find with direct type and key lookup, including objects
 // without indexed prose. Intersect permissions and scope before RAG ranking.
 func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query string, k int) []mention {
-	term := strings.TrimSuffix(strings.ToLower(query), "/")
+	direct, term := ms.parseQuery(query)
 	words := strings.Fields(strings.ReplaceAll(term, "/", " "))
 	hits := []mention{}
 	allowed := map[string]bool{}
 	byKey := map[string]mention{}
 	for _, m := range items {
 		if !m.in(sel) {
+			continue
+		}
+		if direct != "" {
+			if !strings.HasPrefix(m.Ref, direct+"/") {
+				continue
+			}
+			if m.Score = directScore(m, term); m.Score > 0 {
+				hits = append(hits, m)
+			}
 			continue
 		}
 		alias := m.aliases

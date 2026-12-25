@@ -31,6 +31,8 @@ type mentionAdapter struct {
 	owner    func(*mentionView, *repository.Object) (string, bool)
 	describe func(*mentionView, *repository.Object) string
 	aliases  string
+	// A selector enables a direct, type-only search, independent of RAG.
+	selector string
 	// Higher priority wins within the same match class. A zero value
 	// inherits the generic object adapter's priority.
 	priority              int
@@ -40,14 +42,14 @@ type mentionAdapter struct {
 }
 
 func newMentionSearch(d *deps, index contextIdxFace) *mentionSearch {
-	ms := &mentionSearch{d: d, index: index, adapters: map[string]mentionAdapter{}}
+	ms := &mentionSearch{d: d, index: index, adapters: map[string]mentionAdapter{}, selectors: map[string]string{}}
 	ms.register(mentionAdapter{keys: []string{"Run"}, aliases: "workflow run 运行", priority: 3, list: ms.runs, read: ms.readRun})
 	ms.register(mentionAdapter{keys: []string{"*"}, priority: 1, indexed: true, list: ms.objects, read: ms.readObject})
 	ms.register(mentionAdapter{keys: []string{"DesignDoc"}, indexed: true, aliases: "文档 设计文档 doc", priority: 6, bySystem: true,
 		preference: designPreference, list: ms.designs, read: ms.readDesign})
 	ms.register(mentionAdapter{keys: []string{"WorkSession"}, aliases: "工作会话 执行会话", priority: 3, read: ms.readSession})
 	ms.register(mentionAdapter{keys: []string{"Approval"}, aliases: "审批 待审", priority: 3, list: ms.approvals, read: ms.readApproval})
-	ms.register(mentionAdapter{keys: []string{schemelib.KindServiceDesc}, priority: 5, aliases: "system sytem 系统", owner: func(_ *mentionView, o *repository.Object) (string, bool) { return o.Name, true },
+	ms.register(mentionAdapter{keys: []string{schemelib.KindServiceDesc}, priority: 5, selector: "system", aliases: "sytem 系统", owner: func(_ *mentionView, o *repository.Object) (string, bool) { return o.Name, true },
 		describe: func(v *mentionView, o *repository.Object) string {
 			return "当前状态 " + v.f.Systems[o.Name].State + "\n" + string(o.Content)
 		}})
@@ -59,7 +61,7 @@ func newMentionSearch(d *deps, index contextIdxFace) *mentionSearch {
 		return owner, providerVisible(v.ctx, o, "")
 	}})
 	ms.register(mentionAdapter{keys: []string{schemelib.KindSessionLog}, aliases: "worksession 工作会话 执行会话", owner: ms.logOwner})
-	ms.register(mentionAdapter{keys: []string{schemelib.KindAgent}, shared: true, aliases: "智能体", priority: 4})
+	ms.register(mentionAdapter{keys: []string{schemelib.KindAgent}, shared: true, selector: "agent", aliases: "智能体", priority: 4})
 	ms.register(mentionAdapter{keys: []string{schemelib.KindWorkflow}, aliases: "工作流"})
 	ms.register(mentionAdapter{keys: []string{schemelib.KindDoc, "Document"}, aliases: "文档", priority: 2})
 	return ms
@@ -86,6 +88,14 @@ func (ms *mentionSearch) register(a mentionAdapter) {
 			a.read = ms.readObject
 			a.indexed = true
 		}
+		if a.selector != "" {
+			for _, word := range strings.Fields(strings.ToLower(a.selector + " " + key + " " + a.aliases)) {
+				if prev := ms.selectors[word]; prev != "" && prev != key {
+					panic("重复的对话引用选择器 " + word)
+				}
+				ms.selectors[word] = key
+			}
+		}
 		ms.adapters[key] = a
 	}
 }
@@ -96,10 +106,20 @@ func (ms *mentionSearch) adapter(ref string) mentionAdapter {
 	}
 	return ms.adapters["*"]
 }
-func (ms *mentionSearch) list(ctx context.Context) ([]mention, error) {
+func (ms *mentionSearch) list(ctx context.Context, kind string) ([]mention, error) {
 	view := &mentionView{ctx: ctx, f: readSystemFacets(ctx, ms.d.objects, ms.d.sch)}
 	var items []mention
-	for _, source := range ms.sources {
+	sources := ms.sources
+	// Explicit selectors must work even when an unrelated document or run
+	// catalogue is slow or unavailable. Use the same readers and grants.
+	if kind != "" {
+		source := ms.adapter(kind)
+		if source.list == nil {
+			source.list = func(v *mentionView) ([]mention, error) { return ms.objectRows(v, kind, nil) }
+		}
+		sources = []mentionAdapter{source}
+	}
+	for _, source := range sources {
 		rows, err := source.list(view)
 		if err != nil {
 			return nil, err
@@ -109,7 +129,7 @@ func (ms *mentionSearch) list(ctx context.Context) ([]mention, error) {
 				continue
 			}
 			a := ms.adapter(m.Ref)
-			m.aliases, m.priority, m.indexed, m.bySystem = a.aliases, a.priority, a.indexed, a.bySystem
+			m.aliases, m.priority, m.indexed, m.bySystem = strings.TrimSpace(a.selector+" "+a.aliases), a.priority, a.indexed, a.bySystem
 			if a.preference != nil {
 				m.preference = a.preference(m)
 			}
@@ -182,9 +202,8 @@ func (ms *mentionSearch) design(ctx context.Context, f systemFacets, file docrep
 }
 
 func (ms *mentionSearch) objects(view *mentionView) ([]mention, error) {
-	ctx, f, d := view.ctx, view.f, ms.d
+	ctx, d := view.ctx, ms.d
 	var items []mention
-	var err error
 	titles := map[string]string{}
 	if w6ctxFaceUsable(ms.index) {
 		for _, doc := range ms.index.Project("", "") {
@@ -200,29 +219,41 @@ func (ms *mentionSearch) objects(view *mentionView) ([]mention, error) {
 			kinds[k.Name] = true
 		}
 		for kind := range kinds {
-			if !ms.registered(kind) {
-				continue
-			}
-			var objs []*repository.Object
-			if ms.adapters[kind].full {
-				objs, err = d.objects.List(ctx, kind, "")
-			} else {
-				objs, err = listMetaOrList(d.objects, ctx, kind, "")
-			}
+			rows, err := ms.objectRows(view, kind, titles)
 			if err != nil {
 				return nil, err
 			}
-			for _, obj := range objs {
-				if m, ok := ms.object(ctx, f, obj, view); ok {
-					m.Title = titles[m.Ref]
-					items = append(items, m)
-				}
-			}
+			items = append(items, rows...)
 		}
 	}
 
 	return items, ctx.Err()
 }
+
+func (ms *mentionSearch) objectRows(view *mentionView, kind string, titles map[string]string) ([]mention, error) {
+	if ms.d.objects == nil || !ms.registered(kind) {
+		return nil, nil
+	}
+	var objs []*repository.Object
+	var err error
+	if ms.adapters[kind].full {
+		objs, err = ms.d.objects.List(view.ctx, kind, "")
+	} else {
+		objs, err = listMetaOrList(ms.d.objects, view.ctx, kind, "")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var rows []mention
+	for _, obj := range objs {
+		if m, ok := ms.object(view.ctx, view.f, obj, view); ok {
+			m.Title = titles[m.Ref]
+			rows = append(rows, m)
+		}
+	}
+	return rows, view.ctx.Err()
+}
+
 func (ms *mentionSearch) designs(view *mentionView) ([]mention, error) {
 	ctx, f, d := view.ctx, view.f, ms.d
 	var items []mention

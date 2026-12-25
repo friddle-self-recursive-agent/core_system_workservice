@@ -4,7 +4,7 @@ import { Window } from 'happy-dom';
 import { signedIn } from '../src/core/auth-navigation.js';
 import { bindHeroComposer, heroComposerHtml, submitHome } from '../src/screens/home.js';
 import { composerOptions, composerSent, mentionAt } from '../src/screens/chat-composer.js';
-import { registerMentionAdapter, mentionModel, referenceLinks } from '../src/screens/mention-adapters.js';
+import { registerMentionAdapter, mentionFilter, mentionModel, referenceLinks } from '../src/screens/mention-adapters.js';
 import { chatDraft } from '../src/screens/chat-drafts.js';
 import { takeOpeningDraft } from '../src/screens/home-opening.js';
 import { attachmentSubmission } from '../src/screens/chat-files.js';
@@ -77,15 +77,82 @@ test('agent picker omits temporary schemes, preserves scope and targets a single
   await pick('agent', {agent:agent.ref});
   input('帮我问@agent');
   await wait(170);
-  assert.deepEqual(calls,[['agent',20,{view:'mentions',system:'orders',system_group:'retail'}]]);
+  assert.deepEqual(calls,[['agent',50,{view:'mentions',system:'orders',system_group:'retail'}]]);
+  assert.equal(root.querySelectorAll('[role=option]').length, 1);
   for(const key of ['ArrowDown','Enter']) ta.dispatchEvent(new win.KeyboardEvent('keydown',{key,cancelable:true}));
   assert.equal(ta.value,'帮我问@{Agent/global/june} ');
+  assert.equal(composerOptions(root).toAgent,agent.ref);
+  assert.match(root.querySelector('.mention-link').textContent, /本条发给.*june/);
+  await root.querySelector('.mention-link').onclick();
   assert.equal(composerOptions(root).toAgent,undefined);
   await root.querySelector('.mention-link').onclick();
   const options = composerOptions(root);
   assert.deepEqual(options,{selection:{agentRef:agent.ref,system:'orders',system_group:'retail'},toAgent:agent.ref});
   composerSent(root,options);
   assert.deepEqual(composerOptions(root),{});
+});
+
+test('direct selectors identify the actual system or agent and keep the selected scope independent', async t => {
+  const system = {ref:'ServiceDesc/orders/orders', title:'Other title'};
+  const doc = {ref:'DesignDoc/team/orders/architecture.md'};
+  const agent = {ref:'Agent/global/orders', title:'Other title'};
+  const sent = [];
+  const { root, mount, win } = setup(t, {
+    async contextFind(q) {
+      return {ok:true,data:{hits:q.includes('missing') ? [] : [doc,system,agent]}};
+    },
+  }, {
+    create:async()=>({status:200,data:{sessionId:'direct'}}),
+    sendInteractive:async(...args)=>{ sent.push(args); return {status:200,data:{}}; },
+  });
+  const { ta, input, ctx } = mount();
+  input('引用@orders');
+  const tab = type => root.querySelector('[data-mention-type="'+type+'"]');
+  assert.ok(tab('system') && tab('agent'));
+  tab('system').click();
+  assert.equal(ta.value,'引用@system/orders');
+  ta.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter', cancelable:true}));
+  assert.ok(tab('system'), 'early Enter must not dismiss the pending results or send raw text');
+  await wait(170);
+  assert.equal(root.querySelectorAll('[role=option]').length,1);
+  assert.equal(root.querySelector('[role=option] strong').textContent,'orders');
+  root.querySelector('[role=option]').click();
+  assert.equal(ta.value,'引用@{ServiceDesc/orders/orders} ');
+  assert.match(root.querySelector('.mention-link').textContent, /修改状态/);
+  assert.deepEqual(composerOptions(root),{});
+  input(ta.value + '@agent/missing');
+  await wait(170);
+  assert.equal(root.querySelector('[role=option]'),null);
+  assert.equal(tab('agent').getAttribute('aria-pressed'),'true');
+  tab('').click();
+  assert.ok(ta.value.endsWith('@missing'));
+  input('引用@{ServiceDesc/orders/orders} @');
+  tab('agent').click();
+  await wait(170);
+  root.querySelector('[role=option]').click();
+  assert.deepEqual(composerOptions(root), {toAgent:agent.ref});
+  assert.equal(sent.length,0);
+  const draft = ta.value;
+  input(draft.replace('@{Agent/global/orders}', ''));
+  assert.deepEqual(composerOptions(root),{});
+  input(ta.value+'@Agent/orders');
+  await wait(170);
+  root.querySelector('[role=option]').click();
+  input(ta.value+'请检查');
+  assert.equal(await submitHome(root,ctx),true);
+  assert.equal(sent.length,1);
+  assert.match(sent[0][1], /@\{ServiceDesc\/orders\/orders\}.*@\{Agent\/global\/orders\}/);
+  assert.equal(sent[0][2].toAgent,agent.ref);
+});
+
+test('direct filters are registered by adapters and do not capture similar names', () => {
+  assert.equal(mentionFilter('System:orders').kind,'ServiceDesc');
+  assert.equal(mentionFilter('智能体 writer').kind,'Agent');
+  assert.equal(mentionFilter('agent-helper').kind,undefined);
+  assert.equal(mentionAt('@ system',8).query,' system');
+  registerMentionAdapter('Sample', {selector:'widget',priority:9,route:x=>x.name});
+  assert.equal(mentionFilter('widget/foo').kind,'Sample');
+  assert.equal(mentionFilter('widget/foo').selectors[0],'widget');
 });
 
 test('homepage draft, file and pending echo survive route changes without a duplicate send', async t => {

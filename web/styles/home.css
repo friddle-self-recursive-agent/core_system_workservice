@@ -252,6 +252,17 @@
   padding: 8px; font-size: var(--fs-small); overflow-wrap: anywhere;
 }
 .cc-app .compose-panel[data-below] { bottom: auto; top: calc(100% + 8px); }
+.cc-app .compose-panel:has(.mention-filters) { scroll-padding-top: 44px; }
+.cc-app .mention-filters {
+  display: flex; flex-wrap: wrap; gap: 4px; position: sticky; z-index: 1; top: -8px;
+  padding: 6px 4px; margin: -8px -4px 4px; background: var(--panel); border-bottom: 1px solid var(--border-2);
+}
+.cc-app .mention-filters button {
+  border: 0; background: transparent; border-radius: var(--rad-pill); color: var(--text-2);
+  cursor: pointer; font: inherit; padding: 5px 11px;
+}
+.cc-app .mention-filters button:hover { color: var(--ds-accent-text); text-decoration: underline; }
+.cc-app .mention-filters button[aria-pressed=true] { background: var(--ds-accent-ring-soft); color: var(--ds-accent-text); font-weight: 600; }
 .cc-app .compose-panel [role=option] {
   display: grid; width: 100%; grid-template-columns: minmax(0, 24%) 1fr; align-items: center;
   column-gap: 10px; text-align: left; font: inherit; color: var(--text); cursor: pointer;

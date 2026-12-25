@@ -2,7 +2,7 @@ import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
 import { authGeneration } from '../core/auth-navigation.js';
 import { icon } from '../library/icons.js';
-import { mentionModel } from './mention-adapters.js';
+import { mentionFilter, mentionModel } from './mention-adapters.js';
 
 const composers = new WeakMap();
 const text = key => esc(t(key));
@@ -23,7 +23,7 @@ export function composerPanelHtml() {
 export function mentionAt(value, end) {
   const prefix = value.slice(0, end);
   const m = prefix.match(/(?:^|[^a-zA-Z0-9_.+@-])@([^@\r\n{}，。！？；,;]{0,120})$/u);
-  if (!m || /^\s/.test(m[1])) return null;
+  if (!m || (/^\s/.test(m[1]) && !mentionFilter(m[1]).selector)) return null;
   return { start: end - m[1].length - 1, end, query: m[1] };
 }
 
@@ -130,6 +130,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
     panel.toggleAttribute('data-below', top < 280 && below > top);
     panel.style.setProperty('--compose-space', Math.max(120, (panel.hasAttribute('data-below') ? below : top) - 20) + 'px');
     panel.hidden = false;
+    panel.scrollTop = 0;
     panel.textContent = t('加载中…');
     return seq;
   }
@@ -155,6 +156,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
       b.title = item.ref;
       b.onclick = async () => {
         if (ta.readOnly || ta.disabled || c.generation !== authGeneration()) return;
+        if (selected) { c.toAgent = ''; close(); paint(); ta.focus(); return; }
         const n = show();
         const slot = doc.createElement('div');
         slot.className = 'compose-operation';
@@ -166,7 +168,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
           if (!valid(n)) return;
           if (!check?.ok || !check.data?.hits?.some(hit => hit.ref === item.ref)) throw new Error(t('当前范围内无法使用此对象'));
           await item.open({ item, ctx, panel: slot, close, chooseAgent(agent) {
-            c.toAgent = selected ? '' : agent.ref;
+            c.toAgent = agent.ref;
             close(); paint(); ta.focus();
           } });
         } catch (error) { if (valid(n)) slot.textContent = error.message; }
@@ -196,13 +198,36 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
       form.querySelector('select').focus();
     } catch (error) { if (valid(n)) panel.textContent = error.message; }
   };
-  function choose(i) {
-    if (!items[i] || !at || ta.selectionStart !== at.end || ta.value.slice(at.start, at.end) !== '@' + at.query) return;
-    const token = '@{' + items[i].ref + '} ';
+  function replaceQuery(token, item) {
+    if (!at || ta.readOnly || ta.disabled || c.generation !== authGeneration() ||
+      ta.selectionStart !== at.end || ta.value.slice(at.start, at.end) !== '@' + at.query) return;
+    if (item?.recipient) c.toAgent = item.ref;
     ta.setRangeText(token, at.start, at.end, 'end');
     close();
     ta.focus();
     ta.dispatchEvent(new doc.defaultView.Event('input', { bubbles: true }));
+  }
+  function choose(i) {
+    if (items[i]) replaceQuery('@{' + items[i].ref + '} ', items[i]);
+  }
+  function showFilters(filter) {
+    const bar = doc.createElement('div');
+    bar.className = 'mention-filters';
+    for (const selector of ['', ...filter.selectors]) {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.dataset.mentionType = selector;
+      b.textContent = selector ? '@' + selector : t('全部');
+      b.setAttribute('aria-pressed', String(filter.selector === selector));
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = () => replaceQuery('@' + (selector ? selector + '/' : '') + filter.term);
+      bar.appendChild(b);
+    }
+    const results = doc.createElement('div');
+    results.setAttribute('aria-busy', 'true');
+    results.textContent = t('加载中…');
+    panel.replaceChildren(bar, results);
+    return results;
   }
   function highlight(i) {
     active = (i + items.length) % items.length;
@@ -217,17 +242,20 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
     if (!token) return;
     const n = show();
     at = token;
+    const filter = mentionFilter(token.query);
+    const results = showFilters(filter);
     timer = setTimeout(async () => {
       try {
         const { system, system_group } = c.selection;
-        const r = await ctx.api.contextFind(token.query, 20, { view: 'mentions', system, system_group }, ctx.signal);
+        const r = await ctx.api.contextFind(token.query.trimStart(), filter.selector ? 50 : 20, { view: 'mentions', system, system_group }, ctx.signal);
         if (!valid(n)) return;
         if (!r?.ok) throw new Error(r?.error || t('加载失败'));
-        items = (r.data?.hits || []).map(hit => ({ ...mentionModel(hit.ref), title: hit.title })).filter(m => m.ref);
-        if (!items.length) { panel.textContent = t('未找到可引用的对象'); return; }
-        panel.innerHTML = '<div role="listbox" id="' + id + '" aria-label="' + text('引用对象') + '">' +
+        items = (r.data?.hits || []).map(hit => ({ ...mentionModel(hit.ref), title: hit.title }))
+          .filter(m => m.ref && (!filter.kind || m.kind === filter.kind));
+        if (!items.length) { results.textContent = t('未找到可引用的对象'); return; }
+        results.innerHTML = '<div role="listbox" id="' + id + '" aria-label="' + text('引用对象') + '">' +
           items.map((m, i) => '<button type="button" role="option" tabindex="-1" id="' + id + '-' + i + '">' +
-            '<span>' + esc(m.label) + '</span><strong>' + esc(m.title || m.name) + '</strong><small>' + esc(m.ref) +
+            '<span>' + esc(m.label) + '</span><strong>' + esc(m.selector ? m.name : m.title || m.name) + '</strong><small>' + esc(m.ref) +
             '</small></button>').join('') + '</div>';
         panel.querySelectorAll('[role=option]').forEach((b, i) => {
           b.onmousedown = e => e.preventDefault();
@@ -235,7 +263,8 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
         });
         ta.setAttribute('aria-controls', id);
         highlight(0);
-      } catch (error) { if (valid(n)) panel.textContent = error.message; }
+      } catch (error) { if (valid(n)) results.textContent = error.message; }
+      finally { results.removeAttribute('aria-busy'); }
     }, 120);
   }
   ta.addEventListener('input', suggest);
@@ -248,7 +277,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
       if (items.length && e.key.startsWith('Arrow')) highlight(active + (e.key === 'ArrowDown' ? 1 : -1));
       else if (items.length) choose(active);
       else if (e.key === 'Tab') { close(); return; }
-      else if (e.key === 'Enter') close();
+      else if (e.key === 'Enter' && !panel.querySelector('[aria-busy=true]')) close();
     } else { if (['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) close(); return; }
     e.preventDefault(); e.stopImmediatePropagation();
   });

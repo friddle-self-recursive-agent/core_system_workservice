@@ -12,6 +12,21 @@ export function registerMentionAdapter(kind, adapter) {
   adapters.set(kind, adapter);
 }
 
+// Shortcuts are opt-in. The server resolves each selector against the
+// caller's visible objects and rechecks the canonical ref at send time.
+export function mentionFilter(query) {
+  const types = [...adapters].filter(([, a]) => a.selector)
+    .sort(([, a], [, b]) => (b.priority || 0) - (a.priority || 0));
+  const [, head, rest] = query.trimStart().match(/^([^/:：\s]*)(?:[/:：\s]+(.*))?$/u) || [];
+  const selected = types.find(([kind, a]) => [kind, a.selector, ...(a.aliases || [])]
+    .some(word => word.toLowerCase() === head?.toLowerCase()));
+  return {
+    selectors: types.map(([, a]) => a.selector),
+    kind: selected?.[0], selector: selected?.[1].selector || '',
+    term: selected ? rest || '' : query,
+  };
+}
+
 export function mentionModel(ref) {
   const kind = ref.split('/')[0];
   const adapter = adapters.get(kind) || adapters.get('*');
@@ -20,7 +35,7 @@ export function mentionModel(ref) {
   if (i < 1 || i === tail.length - 1) return null;
   const key = { ref, kind, scope: tail.slice(0, i), name: tail.slice(i + 1) };
   return { ...key, label: t(adapter.label || kind), href: '#/' + adapter.route(key),
-    action: adapter.action, open: adapter.open };
+    selector: adapter.selector, recipient: adapter.recipient, action: adapter.action, open: adapter.open };
 }
 
 registerMentionAdapter('*', { route: x => refRoute(x.kind, x.scope, x.name) });
@@ -30,10 +45,12 @@ registerMentionAdapter('WorkSession', { label: '工作会话', path: true, route
 registerMentionAdapter('SessionLog', { label: '会话归档', route: x => refRoute(x.kind, x.scope, x.name) });
 registerMentionAdapter('Approval', { label: '审批', path: true,
   route: x => x.scope === 'pending' ? 'approval/' + enc(x.name) : 'activity/approvals?q=' + enc(x.name.slice(x.name.indexOf('/') + 1)) });
-registerMentionAdapter('Agent', { label: 'Agent', route: x => refRoute(x.kind, x.scope, x.name),
+registerMentionAdapter('Agent', { selector: 'agent', aliases: ['智能体'], priority: 4, recipient: true,
+  label: 'Agent', route: x => refRoute(x.kind, x.scope, x.name),
   action: '发给此 Agent', open: ({ item, chooseAgent }) => chooseAgent(item) });
 registerMentionAdapter('Run', { label: 'Run', route: x => 'wf/' + enc(x.scope) + '/r/' + enc(x.name), action: '操作运行', open: runPanel });
-registerMentionAdapter('ServiceDesc', { label: '系统', route: x => 'concepts?system=' + enc(x.name),
+registerMentionAdapter('ServiceDesc', { selector: 'system', aliases: ['系统', 'sytem'], priority: 5,
+  label: '系统', route: x => 'concepts?system=' + enc(x.name),
   action: '修改状态', open: systemPanel });
 
 export function referenceLinks(sources, toAgent) {

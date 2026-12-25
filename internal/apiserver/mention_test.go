@@ -104,6 +104,24 @@ spec:
 		t.Fatalf("missing %s for %s %s: %v", ref, role, q, hits[:min(len(hits), 3)])
 		return mention{}
 	}
+	for q, want := range map[string]string{
+		"@system": "ServiceDesc/orders/orders", "system/ord": "ServiceDesc/orders/orders", "系统：orders": "ServiceDesc/orders/orders",
+		"agent": "Agent/global/writer", "Agent/global/wr": "Agent/global/writer", "@智能体 writer": "Agent/global/writer",
+		"system/billing": "", "agent/hidden": "", "system/guide": "", "agent/g": "", "agent/orchidlookup": "",
+	} {
+		hits := query("limited", q)
+		if want == "" && len(hits) != 0 || want != "" && (len(hits) != 1 || hits[0].Ref != want) {
+			t.Fatalf("direct %q: %+v", q, hits)
+		}
+	}
+	if calls != 0 {
+		t.Fatal("explicit selectors loaded unrelated sources")
+	}
+	for _, q := range []string{"@agent", "@system"} {
+		if hits := query("admin", q); len(hits) != 2 {
+			t.Fatalf("admin %q: %+v", q, hits)
+		}
+	}
 	for q, ref := range map[string]string{"扩展": "Example/global/demo", "system": "ServiceDesc/orders/orders", "文档": "DesignDoc/team/" + path, "agent": "Agent/global/writer", "worksession": "WorkSession/run-42/ws42", "workflow run": "Run/release/42", "审批": "decision-orders", "orchidlookup": "DesignDoc/team/" + path} {
 		m := find("limited", q, ref)
 		out, err := ms.resolve(request("limited", ""), sessionchat.Selection{}, []string{m.Ref})
@@ -142,6 +160,10 @@ spec:
 	}
 	load("billing")
 	find("limited", "system", "ServiceDesc/billing/billing")
+	if len(query("limited", "system/orders")) != 0 {
+		t.Fatal("stale direct selector grant")
+	}
+	find("limited", "billing", "ServiceDesc/billing/billing")
 	if calls != 3 {
 		t.Fatal("role reload did not invalidate cache")
 	}
@@ -169,12 +191,21 @@ spec:
 		{Kind: "Doc", Name: "architecture.md", Ref: "DesignDoc/team/orders/architecture.md", System: "orders"},
 		{Kind: "Plugin", Name: "custom", Ref: "Plugin/orders/custom", System: "orders"},
 	}
-	ms.register(mentionAdapter{keys: []string{"Plugin"}, priority: 12, list: func(*mentionView) ([]mention, error) { return rows, nil }})
+	ms.register(mentionAdapter{keys: []string{"Plugin"}, selector: "widget", priority: 12, list: func(*mentionView) ([]mention, error) { return rows, nil }})
 	// Exercise the same adapter metadata enrichment as a live catalogue.
 	ms.sources = ms.sources[len(ms.sources)-1:]
-	items, err := ms.list(t.Context())
+	items, err := ms.list(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	for q, want := range map[string]int{"@system": 3, "SYTEM ord": 3, "system/orders": 3, "widget:cus": 5} {
+		hits := ms.find(items, sessionchat.Selection{}, q, 20)
+		if len(hits) != 1 || hits[0].Ref != rows[want].Ref {
+			t.Fatalf("direct selector %q mixed child objects: %+v", q, hits)
+		}
+		if hits := ms.find(items, sessionchat.Selection{System: "other"}, q, 20); len(hits) > 0 {
+			t.Fatalf("selector %q leaked out-of-scope hits: %+v", q, hits)
+		}
 	}
 	for _, query := range []string{"orders", "ord", "orders/"} {
 		hits := ms.find(items, sessionchat.Selection{}, query, 2)
