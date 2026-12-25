@@ -1,4 +1,13 @@
 {
+  "编辑草稿": "Edit draft",
+  "对比会话草稿": "Compare conversation draft",
+  "载入会话草稿": "Load conversation draft",
+  "请先核对当前草稿": "Review your current draft first",
+  "会话草稿，尚未保存": "Unsaved conversation draft",
+  "会话草稿和目标文档不匹配": "Conversation draft and destination do not match",
+  "无法载入会话草稿": "Cannot load conversation draft",
+  "原文版本已变化，已保留当前内容": "Source changed. Current content kept.",
+  "已有草稿，已保留当前内容": "Existing draft kept.",
   "编辑与 Apply": "Edit and apply",
   "编辑会话草稿": "Edit conversation draft",
   "预览草稿": "Preview draft",

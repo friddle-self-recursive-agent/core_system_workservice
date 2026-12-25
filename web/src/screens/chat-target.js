@@ -14,7 +14,7 @@ import { t as tr } from '../core/i18n.js';
 import { humanWord, humanScope } from '../core/human-words.js';
 import { htmlModal, toast } from './modal.js';
 import { btn } from '../ui/kit.js';
-import { completedPreview, previewRoute, previewTarget, editablePreview } from './chat-document-change.js';
+import { completedPreview, previewFiles, previewRoute, previewTarget, editablePreview } from './chat-document-change.js';
 import { CHAT, faces } from './chat-state.js';
 
 /** 可选目标 Kind（与 scheme 对象族同形态；用户也可手填名称）。 */
@@ -193,7 +193,7 @@ export function paintTarget(el) {
   const reply = completedPreview(CHAT.lastNodes);
   if (!CHAT.target && editablePreview(CHAT) && reply?.documentPreview.content && !reply.documentPreview.path) {
     control = btn(previewTarget(reply.documentPreview, CHAT.state).label, {
-      route: previewRoute(CHAT.sessionId, reply.seq), title: '编辑会话草稿', attrs: 'data-cc-document-intent',
+      route: previewRoute(CHAT.sessionId, reply.seq, reply.documentPreview), title: '编辑会话草稿', attrs: 'data-cc-document-intent',
     }) + control;
   }
   if (bar.__targetControl !== control) {
@@ -533,7 +533,7 @@ export function maybeAutoLand(el) {
     const end = response.findIndex((node) => node.kind === 'turntail');
     if (end < 0) return;
     CHAT.destinationTurn = null;
-    if (response.some(n => n.run || n.proposedWorkflow || n.documentPreview?.path || (n.kind === 'intent' && n.mode !== 'doc-edit'))) return;
+    if (response.some(n => n.run || n.proposedWorkflow || n.documentPreview?.path || previewFiles(n.documentPreview).length || (n.kind === 'intent' && n.mode !== 'doc-edit'))) return;
     if (autoLandReady(response.slice(0, end + 1))) void finalizeTarget(el);
   }
 }

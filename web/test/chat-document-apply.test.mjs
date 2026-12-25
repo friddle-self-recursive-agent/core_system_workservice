@@ -87,12 +87,12 @@ test('reopened chat draft can be corrected and rechecked after a conflict, then 
   Object.assign(CHAT, { sessionId: input.sessionId, lastNodes: [{ kind: 'assistant', seq: 7, documentPreview: draft }] });
   const get = selector => app.querySelector(selector);
   const click = async name => { get('[data-preview-' + name + ']').click(); await tick(); };
-  const modal = previewDocument(draft, api);
-  await tick();
+  const routes = [];
+  CHAT.ctx = { go: route => routes.push(route) };
+  previewDocument(draft, api);
+  assert.deepEqual(routes, ['session/conversation/document/7']);
+  assert.equal(get('[data-cc-modal-x]'), null);
   assert.equal(get('[data-preview-apply]'), null);
-  assert.equal(get('[data-preview-prepare]').getAttribute('href'), '#/session/conversation/document/7');
-  get('[data-cc-modal-x]').click();
-  await modal;
   const originalRequest = api.request;
   const sessionId = input.sessionId;
   const events = [{ seq: 7, type: 'assistant/message', data: { documentPreview: draft } }];

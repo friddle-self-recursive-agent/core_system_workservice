@@ -1,3 +1,5 @@
+import { mapTranscript } from './chat-nodes.js';
+import { validDocumentPath } from './document-scope.js';
 import { humanScope, humanWord } from '../core/human-words.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -8,8 +10,61 @@ export function completedPreview(nodes) {
   if (reply?.kind === 'assistant' && reply.documentPreview) return reply;
 }
 
-export function previewRoute(sessionId, seq) {
+// 旧会话仅在开头的元信息里记录基线。正文引用、代码示例和多个候选都不能决定写入目标。
+function legacyBaseline(content) {
+  const hits = [];
+  const start = content.slice(docHeader(content).length).split(/\r?\n/, 12);
+  for (const line of start) {
+    if (/^\s*(?:```|~~~|#{2,}\s)/.test(line)) break;
+    const plain = line.replace(/\*\*|`/g, '').trim();
+    const match = /^(?:[-*+]\s+)?(?:基线|目标文档|原文档|Baseline)\s*[:：]\s*(DesignDoc\/[^\s]+?\.md)(?:\s*@\s*([a-f\d]{7,64}))?\s*(?:[（(][^)]*[）)]。?)?$/i.exec(plain);
+    if (match) hits.push({ ref: match[1], baseSha: match[2] });
+  }
+  return hits.length === 1 ? hits[0] : null;
+}
+
+export function previewFiles(doc) {
+  if (typeof doc?.content !== 'string' || !doc.content.trim() || doc.repo || doc.path) return [];
+  const main = doc.ref ? doc : legacyBaseline(doc.content);
+  const related = doc.related ?? [];
+  if (!main || !Array.isArray(related) || related.length > 19) return [];
+  const files = [];
+  for (const item of [{ ...main, content: doc.content }, ...related]) {
+    const match = /^DesignDoc\/([^/\\\s]+)\/(.+)$/.exec(item?.ref);
+    if (!match || ['.', '..', 'cored-builtin'].includes(match[1]) || !validDocumentPath(match[2]) ||
+        typeof item.content !== 'string' || !item.content.trim() || (item.baseSha && (typeof item.baseSha !== 'string' || !/^[a-f\d]{7,64}$/i.test(item.baseSha)))) return [];
+    const [, repo, path] = match;
+    if (files.some(f => f.repo !== repo || f.path === path)) return [];
+    files.push({ repo, path, content: item.content, baseSha: item.baseSha || '' });
+  }
+  return files;
+}
+
+export function previewRoute(sessionId, seq, doc) {
+  const [main] = previewFiles(doc);
+  if (main) {
+    return 'designdoc/' + encodeURIComponent(main.repo) + '/' + encodeURIComponent(main.path) +
+      '/edit?' + new URLSearchParams({ draftSession: sessionId, draftSeq: seq });
+  }
   return 'session/' + encodeURIComponent(sessionId) + '/document/' + seq;
+}
+
+// 只传会话和回复编号。刷新或打开历史链接也要以当前权限回读同一条回复。
+export async function readPreview({ api, signal }, sessionId, seq) {
+  if (!sessionId || ['.', '..'].includes(sessionId) || !(seq === 'latest' || /^[1-9]\d*$/.test(seq))) throw Error(tr('找不到可编辑的会话草稿'));
+  const endpoint = 'v1/chat/sessions/' + encodeURIComponent(sessionId);
+  const [transcript, state] = await Promise.all([
+    api.request(endpoint, { signal }), api.request(endpoint + '/state', { signal }),
+  ]);
+  if (!state.ok || !transcript.ok) throw Error(state.error || transcript.error || tr('无法读取会话。'));
+  const nodes = mapTranscript(transcript.data.events || []);
+  const node = nodes.findLast(n => n.kind === 'assistant' && (seq === 'latest' || n.seq === Number(seq)) &&
+    n.documentPreview?.content && !n.documentPreview.path && !n.documentPreview.repo);
+  if (!node || state.data.sessionId !== sessionId || transcript.data.sessionId !== sessionId) {
+    throw Error(tr('找不到可编辑的会话草稿'));
+  }
+  if (!editablePreview({ sessionId, state: state.data })) throw Error(tr('当前会话只读'));
+  return { node, state: state.data };
 }
 
 export function previewTarget(doc, state) {
@@ -38,7 +93,7 @@ function validateInput({ sessionId, previewSeq, repo, path, content, operation }
   if (!repo || /[\\/\s]/.test(repo) || ['.', '..', 'cored-builtin'].includes(repo)) {
     throw Error(tr('请填写可写的设计文档仓库。'));
   }
-  if (!path.endsWith('.md') || /[\\\r\n\0]/.test(path) || path.split('/').some(s => ['', '.', '..', '.git'].includes(s))) {
+  if (!validDocumentPath(path)) {
     throw Error(tr('请填写仓库内的相对路径，以 .md 结尾。'));
   }
   if (!['create', 'update'].includes(operation)) throw Error(tr('请指定新建或更新。'));

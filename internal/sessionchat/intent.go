@@ -20,6 +20,7 @@ type turnIntent struct {
 	route       ModeRoute
 	current     Mode
 	document    map[string]string
+	related     []relatedDraft
 	workflow    string
 	run         int64
 	runWorkflow string
@@ -34,9 +35,9 @@ func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {
 }
 
 const intentGuidance = `
-本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变意图时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。撰写文档用 doc-edit，准备执行工作流用 task。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
+本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变意图时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。撰写文档用 doc-edit，准备执行工作流用 task。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。修改已有文档时先检索，使用 ref 指定主文档，同批其他文档放在 related。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
 
-const documentSchema = `{"type":"function","function":{"name":"present_document","description":"将完整 Markdown 草稿交给文档编辑器，等待用户校验和确认，不写入。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"docType":{"type":"string","description":"用户明确指定的设计文档类型，如 Rule。未指定时省略","maxLength":64},"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"}}}}}`
+const documentSchema = `{"type":"function","function":{"name":"present_document","description":"将完整 Markdown 草稿交给文档编辑器，等待用户校验和确认，不写入。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"docType":{"type":"string","description":"用户明确指定的设计文档类型，如 Rule。未指定时省略","maxLength":64},"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"},"ref":{"type":"string","description":"改写已有文档时填写本轮 context_find 命中的 DesignDoc/<repo>/<path>。新建文档省略"},"baseSha":{"type":"string","description":"原文的 Git 版本，已知时提供","pattern":"^[a-fA-F0-9]{7,64}$"},"related":{"type":"array","description":"同批改写的其他同仓文档，每项提供独立的完整正文。只在已填写主文档 ref 时使用","maxItems":19,"items":{"type":"object","additionalProperties":false,"required":["ref","content"],"properties":{"ref":{"type":"string"},"content":{"type":"string","description":"完整正文，不加外层代码围栏"},"baseSha":{"type":"string","description":"原文的 Git 版本，已知时提供","pattern":"^[a-fA-F0-9]{7,64}$"}}}}}}}}`
 const workflowSchema = `{"type":"function","function":{"name":"propose_workflow","description":"用户希望运行某个已知名称的工作流，向用户展示待确认的运行命令，绝不执行。","parameters":{"type":"object","additionalProperties":false,"required":["workflow"],"properties":{"workflow":{"type":"string"}}}}}`
 
 var workflowToken = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
@@ -146,8 +147,39 @@ func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round i
 	return prompt.String(), nil
 }
 
+type relatedDraft struct {
+	Ref     string `json:"ref"`
+	BaseSha string `json:"baseSha,omitempty"`
+	Content string `json:"content"`
+}
+
+var draftRevision = regexp.MustCompile(`^[a-fA-F0-9]{7,64}$`)
+
+// 只接受本轮命中的同仓文件。无落点的新稿仍由用户选择仓库和路径。
+func (i *turnIntent) validDraftTargets(ref, sha string, related []relatedDraft) bool {
+	if ref == "" {
+		return sha == "" && len(related) == 0
+	}
+	main := i.documents[ref]
+	if main == nil || len(related) > 19 || sha != "" && !draftRevision.MatchString(sha) {
+		return false
+	}
+	seen := map[string]bool{ref: true}
+	for _, file := range related {
+		if seen[file.Ref] || i.documents[file.Ref]["repo"] != main["repo"] || strings.TrimSpace(file.Content) == "" ||
+			file.BaseSha != "" && !draftRevision.MatchString(file.BaseSha) {
+			return false
+		}
+		seen[file.Ref] = true
+	}
+	return true
+}
+
 func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
-	var args struct{ Title, Content, Workflow, Ref, DocType string }
+	var args struct {
+		Title, Content, Workflow, Ref, DocType, BaseSha string
+		Related                                         []relatedDraft
+	}
 	if len(call.Arguments) > 1<<20 || json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		return "", errUnexecutedCall
 	}
@@ -156,19 +188,27 @@ func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
 		if i.documents[args.Ref] == nil || !slices.Contains(i.current.Tools, ToolContextFind) {
 			return "", errUnexecutedCall
 		}
-		i.document = i.documents[args.Ref]
+		i.document, i.related = i.documents[args.Ref], nil
 		return "已找到对应文档。", nil
 	case "present_document":
 		title := strings.TrimSpace(args.Title)
-		if !i.canDraft() || title == "" || len([]rune(title)) > 160 || strings.TrimSpace(args.Content) == "" {
+		if !i.canDraft() || title == "" || len([]rune(title)) > 160 || strings.TrimSpace(args.Content) == "" ||
+			!i.validDraftTargets(args.Ref, args.BaseSha, args.Related) {
 			return "", errUnexecutedCall
 		}
-		// 作用域来自本轮会话，模型只提供内容和可选的类型建议。后续切换意图不改绑会话。
+		// 作用域来自本轮会话，后续切换意图不改绑会话。
 		scope := i.route.Scope
 		if scope == "" {
 			scope = "global"
 		}
 		i.document = map[string]string{"title": title, "content": args.Content, "kind": schemelib.KindDoc, "scope": scope}
+		i.related = args.Related
+		if args.Ref != "" {
+			i.document["ref"] = args.Ref
+			if args.BaseSha != "" {
+				i.document["baseSha"] = args.BaseSha
+			}
+		}
 		if typ := strings.TrimSpace(args.DocType); typ != "" && len(typ) <= 64 {
 			i.document["docType"] = typ
 		}
@@ -225,7 +265,13 @@ func (i *turnIntent) attach(assistant map[string]any) {
 	if i == nil {
 		return
 	}
-	if i.document != nil {
+	if len(i.related) > 0 {
+		doc := map[string]any{"related": i.related}
+		for k, v := range i.document {
+			doc[k] = v
+		}
+		assistant["documentPreview"] = doc
+	} else if i.document != nil {
 		assistant["documentPreview"] = i.document
 	}
 	if i.workflow != "" {
