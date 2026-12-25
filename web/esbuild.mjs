@@ -79,6 +79,7 @@ const versionPayload = {
 };
 console.log('[esbuild] 版本注入：' + (buildInjected ? `v${buildVersion} (${buildCommit || 'no-sha'})` : 'dev 未注入'));
 
+const lazyStyles = new Set();
 const res = await build({
   entryPoints: { console: path.join(root, 'src/main.js') },
   outdir: dist,
@@ -94,15 +95,23 @@ const res = await build({
         }).css,
         loader: 'css',
       }));
+      // A screen loader imports URL values. Keep those imports separate from
+      // the side-effect styles bundled into the main entry, even for the same file.
+      builder.onResolve({ filter: /\.css$/ }, ({ importer, resolveDir, path: specifier }) => {
+        if (!importer.endsWith('-styles.js') || !specifier.startsWith('.')) return;
+        const filename = path.resolve(resolveDir, specifier);
+        lazyStyles.add(filename);
+        return { path: filename, namespace: 'screen-css' };
+      });
       // Scope the upstream theme (including its [data-theme] selectors) to the reader.
-      builder.onLoad({ filter: /[\\/]styles[\\/]design-reader\.css$/ }, ({ path: filename }) => ({
+      builder.onLoad({ namespace: 'screen-css', filter: /[\\/]styles[\\/]design-reader\.css$/ }, ({ path: filename }) => ({
         contents: compileString(
           '@use "sass:meta"; :where(.cc-app .design-doc-reader) { @include meta.load-css("github-markdown-css/github-markdown.css"); }',
           { loadPaths: [path.join(root, 'node_modules')], style: 'compressed' },
         ).css + '\n' + readFileSync(filename, 'utf8'),
         loader: 'file',
       }));
-      builder.onLoad({ filter: /[\\/]styles[\\/](?:setup|user-workbench|console-workspace|system-settings|screens|chat|chat-ask)\.css$/ }, ({ path: filename }) => ({
+      builder.onLoad({ namespace: 'screen-css', filter: /[.]css$/ }, ({ path: filename }) => ({
         contents: readFileSync(filename),
         loader: 'file',
       }));
@@ -258,10 +267,10 @@ console.log('[esbuild] 产物就绪：entry=' + entryFile + ' boot=' + bootName 
   (cssFile ? ' css=' + cssFile : '') + ' chunks=' + Object.keys(chunks).length +
   ' + version.json（含兼容别名 console.js/css）');
 
-// A stylesheet imported via loadStylesheet must be a URL, not a JS object
-// exported by the default CSS loader. This failed only on the real lazy route.
-for (const style of ['screens', 'chat', 'chat-ask', 'console-workspace']) {
-  if (!Object.keys(outputs).some(file => new RegExp('^' + style + '[.][a-zA-Z0-9]{8}[.]css$').test(path.basename(file)))) {
-    throw new Error('Missing lazy stylesheet ' + style);
+// Verify this build's output, not stale files left in dist by an earlier build.
+for (const filename of lazyStyles) {
+  const key = 'screen-css:' + filename;
+  if (!Object.entries(outputs).some(([out, meta]) => out.endsWith('.css') && Object.hasOwn(meta.inputs, key))) {
+    throw new Error('Missing lazy stylesheet ' + path.relative(root, filename));
   }
 }

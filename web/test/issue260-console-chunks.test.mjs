@@ -96,3 +96,31 @@ test('⑤ main.js 屏导入=dynamic import()（不把屏塞回 entry）', () => 
   assert.match(main, /function lazyScreen\(name, exportName = 'render'\)/, '路由懒加载器在册');
   assert.match(main, /if \(gen !== screenGen \|\| current\.signal\?\.aborted\) return;/, '换路由丢弃过期屏（竞态闸）');
 });
+
+test('lazy screen loaders resolve all styles to emitted CSS URLs', async (t) => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else delete globalThis.document;
+  });
+  const files = [];
+  globalThis.document = {
+    createElement: () => ({ addEventListener(name, fn) { this[name] = fn; } }),
+    head: { appendChild(link) {
+      const filename = fileURLToPath(link.href);
+      assert.equal(path.dirname(filename), dist);
+      assert.match(path.basename(filename), /\.[a-zA-Z0-9]{8}\.css$/);
+      assert.ok(statSync(filename).size > 0);
+      files.push(path.basename(filename));
+      link.load();
+    } },
+  };
+  const screen = assets.chunks['console-workspace-styles'];
+  assert.ok(screen, 'workspace stylesheet entry missing');
+  const loader = await import(path.join(dist, screen));
+  await loader.load();
+  assert.ok(files.some(name => name.startsWith('chat-results.')));
+  const count = files.length;
+  await loader.load();
+  assert.equal(files.length, count, 'repeat navigation reuses loaded styles');
+});
