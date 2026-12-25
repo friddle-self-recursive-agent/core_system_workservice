@@ -54,16 +54,25 @@ func declaredModels(config map[string]any) []string {
 	return modelprovider.Choices(ids, "")
 }
 
+// Keep the catalogue and discovery API on the same connector registry.
+// Listing capabilities must not probe a connector or access credentials.
+func providerModelBinding(spec map[string]any) (string, modelprovider.Profile, bool, bool) {
+	kind, err := scheme.ProviderSubtypeOf(spec)
+	key, _ := spec[schemelib.ProviderFieldConnector].(string)
+	key = strings.TrimPrefix(key, "ConnectorOps/global/")
+	profile, known := modelprovider.Find(key)
+	ok := err == nil && !strings.Contains(key, "/") && (kind == "llm" || kind == "openai" ||
+		known && (kind == "" || kind == "cli" || kind == "generic"))
+	return key, profile, known, ok
+}
+
 func (d *deps) modelOptions(ctx context.Context, p *repository.Object) *modelOptions {
 	if p.Scope != "global" {
 		return nil
 	}
 	spec := scheme.SpecOfYAMLDoc(p.Content)
-	kind, err := scheme.ProviderSubtypeOf(spec)
-	key, _ := spec[schemelib.ProviderFieldConnector].(string)
-	key = strings.TrimPrefix(key, "ConnectorOps/global/")
-	profile, known := modelprovider.Find(key)
-	if err != nil || strings.Contains(key, "/") || (kind != "llm" && kind != "openai" && !(known && (kind == "" || kind == "cli" || kind == "generic"))) {
+	key, profile, known, ok := providerModelBinding(spec)
+	if !ok {
 		return nil
 	}
 	cfg, _ := spec[schemelib.ProviderFieldConfig].(map[string]any)

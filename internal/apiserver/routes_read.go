@@ -207,6 +207,8 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		qs := opslog.ApprovalQuery{
+			Match:    d.activityOwner(r.Context(), r.URL.Query().Get("system")),
+			Search:   strings.TrimSpace(r.URL.Query().Get("q")),
 			Decision: r.URL.Query().Get("decision"),
 			Obj:      r.URL.Query().Get("obj"),
 			By:       r.URL.Query().Get("by"), // workservice #30：agent|human 判定来源过滤
@@ -298,7 +300,11 @@ func registerReadRoutes(d *deps, mux *http.ServeMux) {
 		if !page.Active {
 			sortTasks(rows)
 		}
-		out := map[string]any{"count": len(rows)}
+		phases := make(map[string]int)
+		for _, row := range rows {
+			phases[row.Phase]++
+		}
+		out := map[string]any{"count": len(rows), "phaseCounts": phases}
 		rows, next, more := pagination.Slice(rows, page, taskListKey)
 		out["tasks"] = rows
 		page.Add(out, rows, next, more)

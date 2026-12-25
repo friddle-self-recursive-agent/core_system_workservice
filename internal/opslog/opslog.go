@@ -78,6 +78,8 @@ type ApprovalLog struct {
 
 // ApprovalQuery approval_log 查询参数（QueryApprovals 用；语义同 ApplyLogFace 读面口径）。
 type ApprovalQuery struct {
+	Match    func(string, string) bool // Optional object attribution before pagination
+	Search   string
 	Decision string // 精确匹配（空=不过滤）
 	Obj      string // "kind/scope/name" 精确匹配（空=不过滤）
 	By       string // 判定来源 agent|human（空=不过滤；workservice #30）
@@ -705,6 +707,12 @@ func (s *SQLiteStore) QueryApprovals(q ApprovalQuery) ([]ApprovalLog, error) {
 			return nil, fmt.Errorf("opslog: approval_log.ts 解析 %q: %w", ts, err)
 		}
 		if q.Decision != "" && l.Decision != q.Decision {
+			continue
+		}
+		if q.Match != nil && !q.Match("", l.Obj) {
+			continue
+		}
+		if q.Search != "" && !strings.Contains(strings.ToLower(l.Obj+" "+l.ApprovalID+" "+l.JudgedBy), strings.ToLower(q.Search)) {
 			continue
 		}
 		if q.Obj != "" && l.Obj != q.Obj {

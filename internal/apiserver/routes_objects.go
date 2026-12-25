@@ -68,7 +68,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			return
 		}
 		if page.Active && kind == schemelib.KindSessionLog && query.Get("view") == "runs" {
-			serveRunSessionPage(w, r, objects, scope, page)
+			d.serveRunSessionPage(w, r, objects, scope, page)
 			return
 		}
 		ctx := r.Context()
@@ -85,6 +85,10 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			ref := objRef(o)
 			if kind == schemelib.KindProvider {
 				ref["system"] = providerOwner(o)
+				if query.Get("view") == "model-services" {
+					_, _, _, ok := providerModelBinding(scheme.SpecOfYAMLDoc(o.Content))
+					ref["modelService"] = ok && o.Scope == "global"
+				}
 			}
 			items = append(items, ref)
 		}
@@ -372,7 +376,18 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 			return
 		}
+		var consumers map[string][]string
+		if r.URL.Query().Get("view") == "providers" && objects != nil {
+			providers, err := objects.List(r.Context(), schemelib.KindProvider, "global")
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": "Provider 列表读取失败"})
+				return
+			}
+			consumers = secretConsumers(r.Context(), providers, r.URL.Query().Get("system"))
+			w.Header().Set("Cache-Control", "private, no-store")
+		}
 		type row struct {
+			Providers []string  `json:"providers,omitempty"`
 			System    string    `json:"system"`
 			Name      string    `json:"name"`
 			UpdatedAt time.Time `json:"updatedAt"`
@@ -386,7 +401,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			if owner != "all" && (!visibility(r.Context()).system(owner) || r.URL.Query().Get("system") != "" && r.URL.Query().Get("system") != owner) {
 				continue
 			}
-			out = append(out, row{Name: r0.Name, UpdatedAt: r0.UpdatedAt, System: owner})
+			out = append(out, row{Name: r0.Name, UpdatedAt: r0.UpdatedAt, System: owner, Providers: consumers[r0.Name]})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(out), "secrets": out})
 	})

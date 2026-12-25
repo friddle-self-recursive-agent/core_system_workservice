@@ -11,6 +11,7 @@ import (
 )
 
 type EventPageQuery struct {
+	Match func(string, string) bool
 	EventQuery
 	Source string
 	Scope  string
@@ -160,6 +161,9 @@ func matchesEventPage(q EventPageQuery, r EventLog) bool {
 		(q.Level != "" && r.Severity != q.Level) ||
 		(q.Scope != "" && r.Scope != q.Scope) ||
 		(q.Involved != "" && r.Involved != q.Involved) {
+		return false
+	}
+	if q.Match != nil && !q.Match(r.Scope, r.Involved) {
 		return false
 	}
 	if q.Object != "" && !strings.Contains(strings.ToLower(r.Involved), strings.ToLower(q.Object)) {

@@ -44,17 +44,25 @@ func sessionLogIdentity(name string) (int64, string) {
 }
 
 // Provide bounded raw-session references without returning the archived conversation.
-func serveRunSessionPage(w http.ResponseWriter, r *http.Request, source ObjectSource, scope string, page pagination.Options) {
+func (d *deps) serveRunSessionPage(w http.ResponseWriter, r *http.Request, source ObjectSource, scope string, page pagination.Options) {
 	meta, err := listMetaOrList(source, r.Context(), schemelib.KindSessionLog, scope)
 	if err != nil {
 		writeObjErr(w, err)
 		return
 	}
 	q := r.URL.Query()
+	runs, err := d.systemRunIDs(r.Context(), q.Get("system"))
+	if err != nil {
+		writeObjErr(w, err)
+		return
+	}
 	runFilter := strings.TrimPrefix(strings.TrimSpace(q.Get("run")), "#")
 	rows := make([]sessionLogRow, 0, len(meta))
 	for _, ref := range meta {
 		run, node := sessionLogIdentity(ref.Name)
+		if runs != nil && !runs[run] {
+			continue
+		}
 		if runFilter != "" && (run == 0 || !strings.Contains(strconv.FormatInt(run, 10), runFilter)) {
 			continue
 		}

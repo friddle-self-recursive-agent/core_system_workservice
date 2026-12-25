@@ -40,7 +40,7 @@ func eventCursorPosition(key string) (opslog.EventPosition, error) {
 	return opslog.EventPosition{}, fmt.Errorf("无效的事件分页游标")
 }
 
-func serveEventCatalogue(w http.ResponseWriter, r *http.Request, log EventLogFace, sch *scheme.Scheme, query opslog.EventQuery) {
+func (d *deps) serveEventCatalogue(w http.ResponseWriter, r *http.Request, log EventLogFace, sch *scheme.Scheme, query opslog.EventQuery) {
 	pager, ok := log.(eventCatalogueFace)
 	if !ok {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "事件归档分页暂不可用"})
@@ -71,6 +71,7 @@ func serveEventCatalogue(w http.ResponseWriter, r *http.Request, log EventLogFac
 	}
 	query.Limit = page.Limit
 	rows, more, err := pager.QueryEventPage(r.Context(), opslog.EventPageQuery{
+		Match:      d.activityOwner(r.Context(), params.Get("system")),
 		EventQuery: query, Sort: sort, After: after, Source: params.Get("source"), Scope: params.Get("scope"),
 		Object: params.Get("object"), Search: strings.TrimSpace(params.Get("q")),
 	})
