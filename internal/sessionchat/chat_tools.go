@@ -58,27 +58,53 @@ var chatReadOnlySchemas = map[string]string{
 	"log.read": `{"type":"function","function":{"name":"log_read","description":"读运行日志。","parameters":{"type":"object","required":[],"properties":{"limit":{"type":"integer","description":"条数上限"}}}}}`,
 }
 
-// chatToolCall 一条模型工具调用请求（解析后的扁平形态）。
+// chatToolCall 一条模型工具调用请求（解析后的扁平形态；Name 空=目录外幻觉调用）。
 type chatToolCallRequest struct {
 	ID        string
 	Name      string
+	WireName  string // 模型侧原始函数名（回放 tool 消息用）
 	Arguments string
 }
 
-// parseChatToolCalls 从 completion message 提取非 ask 的只读工具调用（形态不合规=丢弃）。
-// 线上函数名=下划线形态（context_find——OpenAI 兼容端点禁点号），这里回译成目录 op 名。
+// parseChatToolCalls 从 completion message 提取目录内的只读工具调用（形态不合规=丢弃）。
 func parseChatToolCalls(raw []json.RawMessage) []chatToolCallRequest {
+	out := parseChatToolCallsFull(raw)
+	filtered := out[:0]
+	for _, c := range out {
+		if c.Name != "" {
+			filtered = append(filtered, c)
+		}
+	}
+	return filtered
+}
+
+// parseChatToolCallsFull 全量解析（含目录外调用——Name 空 + WireName 原名，调用方兜底应答）。
+// 线上函数名=下划线形态（context_find——OpenAI 兼容端点禁点号），命中目录才回译 op 名。
+func parseChatToolCallsFull(raw []json.RawMessage) []chatToolCallRequest {
 	var out []chatToolCallRequest
 	for _, item := range raw {
 		var call chatToolCall
 		if json.Unmarshal(item, &call) != nil || call.Type != "" && call.Type != "function" {
 			continue
 		}
-		op, ok := chatToolWireNames[call.Function.Name]
-		if !ok {
+		if call.Function.Name == "" || call.Function.Name == "ask_user_question" {
 			continue
 		}
-		out = append(out, chatToolCallRequest{ID: call.ID, Name: op, Arguments: call.Function.Arguments})
+		req := chatToolCallRequest{ID: call.ID, WireName: call.Function.Name, Arguments: call.Function.Arguments}
+		if op, ok := chatToolWireNames[call.Function.Name]; ok {
+			req.Name = op
+		}
+		out = append(out, req)
+	}
+	return out
+}
+
+// rawAssistantCalls 幻觉调用的 assistant.tool_calls 行（id/name/arguments 原样回放）。
+func rawAssistantCalls(calls []chatToolCallRequest) []map[string]any {
+	out := make([]map[string]any, 0, len(calls))
+	for _, c := range calls {
+		out = append(out, map[string]any{"id": c.ID, "type": "function",
+			"function": map[string]string{"name": c.WireName, "arguments": c.Arguments}})
 	}
 	return out
 }

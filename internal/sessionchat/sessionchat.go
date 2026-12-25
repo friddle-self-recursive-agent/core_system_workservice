@@ -1059,13 +1059,17 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		if handled, err := askCallOf(choice, ask); handled {
 			return "", err // ask 就位（nil=appendReply 落问句事件；err=形态违规，回合按失败落账）
 		}
-		if calls := parseChatToolCalls(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && s.ChatTools != nil && round < maxChatToolRounds {
+		if calls := parseChatToolCallsFull(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && s.ChatTools != nil && round < maxChatToolRounds {
 			// 只读工具环：执行→回执→续轮。调用与回执都进转录（tool/call+tool/result）。
 			if strings.TrimSpace(choice.Message.Content) != "" {
 				messages = append(messages, map[string]any{"role": "assistant", "content": choice.Message.Content})
 			}
 			results := make([]string, 0, len(calls))
 			for _, call := range calls {
+				if call.Name == "" {
+					results = append(results, fmt.Sprintf(`{"error":"未知工具 %s（不在只读目录）"}`, call.WireName))
+					continue
+				}
 				if !s.ChatTools.Supports(call.Name) {
 					results = append(results, fmt.Sprintf(`{"error":"工具 %s 未接线（当前部署不支持）"}`, call.Name))
 					continue
@@ -1078,6 +1082,16 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			continue
 		}
 		if choice.FinishReason == "tool_calls" || len(choice.Message.ToolCalls) > 0 || choice.Message.FunctionCall != nil {
+			// 目录外工具名（模型幻觉）：也必须应答 tool 消息再续轮——留空不答会 stranded
+			//（模型下轮见不到回执，转而否认已得结果）。收口轮兜底不变。
+			if rawCalls := parseChatToolCallsFull(choice.Message.ToolCalls); len(rawCalls) > 0 && round < maxChatToolRounds {
+				messages = append(messages, map[string]any{"role": "assistant", "tool_calls": rawAssistantCalls(rawCalls)})
+				for _, call := range rawCalls {
+					messages = append(messages, map[string]any{"role": "tool", "tool_call_id": call.ID,
+						"content": fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/provider_read/secret_status）"}`, call.WireName)})
+				}
+				continue
+			}
 			// 轮次上限到点还想继续查：不按「不可执行调用」报错（那会让模型否认已拿到的
 			// 查询结果——sc-20261225-041449-2450 实证），改为收口轮：禁工具要求基于已获
 			// 资料作答，缺口明说。真·陌生工具（非目录名）仍走 errUnexecutedCall。
