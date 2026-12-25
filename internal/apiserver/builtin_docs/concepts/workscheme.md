@@ -63,6 +63,8 @@ spec:
 
 工作声明可用 `providerRefs` 列出本作用域或全局 Provider。运行开始和分发前会核对是否登记、启用和版本一致。执行器收到的 `work.providers` 只含引用与版本号，调用授权和凭据仍由连接器单独处理。需要探测可用性的节点可另设 `requiredProviders`。
 
+`work.capabilities` 列出本轮每个 Provider 的接入面：角色（`machine`、`model`、`http`）、连接器、`endpoint`、`baseUrl`、`defaultModel` 及非敏感配置字段。执行器按角色和字段选择目标，不依赖 Provider 名称；改名或收敛 Provider 后仍能工作。凭据和密钥引用不在其中，调用授权仍由连接器单独处理。
+
 `work.refDocs` 与 `work.refRules` 保留引用顺序，正文在 `work.references`。默认文档总量为 500,000 个 Unicode 码点，另受模板字节预算和执行器传输限制。建议首轮只注入任务摘要和验收要求，完整资料按需读取。引用缺失或超额时会阻止派发。工作流与工作方案若都指定记忆策略，应引用同一份 MemoryScheme。
 
 ### 执行前同步文档目录

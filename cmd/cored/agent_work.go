@@ -445,7 +445,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			providers[ref] = rev
 		}
 	}
-	workInput := map[string]any{"ref": work, "providers": providers, "task": n.Task, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": assembled.References, "contextPack": assembled, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
+	workInput := map[string]any{"ref": work, "providers": providers, "capabilities": workCapabilities(ctx, r.repo, e.Versions), "task": n.Task, "refDocs": n.RefDocs, "refRules": n.RefRules, "references": assembled.References, "contextPack": assembled, "refTags": n.RefTags, "tagRules": n.TagRules, "tools": n.Tools, "startup": n.Startup, "outputs": n.Outputs, "deniedTools": e.Rules.DeniedTools, "memory": recalled}
 	if len(diffs) > 0 {
 		workInput["documentDiffs"] = diffs
 	}
