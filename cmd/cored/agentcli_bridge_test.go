@@ -8,12 +8,14 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
@@ -206,5 +208,42 @@ func TestAgentCLIBridgeCompletionSignalResumes(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("续行行未回填会话锚：%+v", after.History)
+	}
+}
+
+// ⑤ #545 迟到失败回执不楔死单飞锁：run 已终态（attempt 不再可登记产物）时 RecordArtifact
+// 失败 → 投影按本 seq 收口（不再留 started 空壳吞掉后续同 run+node 重派）。
+func TestAgentCLIBridgeLateFailureClosesProjection(t *testing.T) {
+	spawns := workflow.NewAgentCLISpawnLog(nil)
+	b := newAgentCLIBridge(spawns, nil, "127.0.0.1:1", nil)
+	runs := newAgentCLIBridgeTestRun(t, b)
+	b.runs = runs
+	runs.StartRun(workflow.TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", DedupKey: "cli-late:1", ReceivedAt: time.Now(),
+		Route: "workflows/cli-wf", Owner: "core",
+	}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "cli-wf"})
+	runs.Advance() // Idle → Analyzing（openai-cli 落点挂起）
+	run := runs.State().Runs[0]
+	rec := b.spawns.Dispatch(workflow.AgentCLISpawnRecord{Run: run.Run, Node: "cli-agent", Phase: "Analyzing", Status: workflow.SpawnAgentCLIStarted, At: time.Now()})
+	if rec.Seq == 0 {
+		t.Fatalf("启动投影受理失败")
+	}
+	// run 先被登录超时收口成终态（RecordArtifact 对非 agent-cli 挂起 run 一律拒绝）。
+	if !runs.AgentCLILoginTimeout(run.Run, "cli-agent", "等待 openai 登录超时") {
+		t.Fatalf("登录超时收口应命中")
+	}
+	// 迟到失败回执（b.local 缺席=走投影收口与直发信号路径）。
+	b.failConnectorAgent(run, workflow.NodeView{Name: "cli-agent", Phase: "Analyzing"}, eventpub.Request{
+		Type: workflow.SignalAgentCLIDone, Run: run.Run, Involved: "Workflow/global/cli-wf",
+		DedupKey: fmt.Sprintf("agent-cli:%d:%s:%d", run.Run, "cli-agent", rec.Seq),
+	}, "迟到失败回执")
+	st := spawns.State()
+	last := st.Records[len(st.Records)-1]
+	if last.Seq != rec.Seq || last.Status != workflow.SpawnAgentCLIFailed {
+		t.Fatalf("迟到失败回执应按本 seq 收口投影（failed），got seq=%d status=%s", last.Seq, last.Status)
+	}
+	// 单飞解除：同 run+node 可重新受理。
+	if again := spawns.Dispatch(workflow.AgentCLISpawnRecord{Run: run.Run, Node: "cli-agent", Status: workflow.SpawnAgentCLIStarted}); again.Seq == 0 {
+		t.Fatalf("单飞未解除——重派会被吞")
 	}
 }

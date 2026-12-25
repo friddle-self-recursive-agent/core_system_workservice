@@ -12,6 +12,8 @@
 package workflow
 
 import (
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
+
 	"strings"
 	"testing"
 	"time"
@@ -380,6 +382,85 @@ func TestActiveExecutionWaitsForNewAttemptAfterLauncherError(t *testing.T) {
 		row.History = append(row.History, HistoryRow{To: row.Phase, On: step.edge})
 		if row.ActiveExecution() != step.want {
 			t.Fatal(step.edge)
+		}
+	}
+}
+
+// ④'' #545 复核计划（明确任务节点）进度超时：HasReviewedInputs 的 run 被失联收尸闸豁免，
+// attempt 锚起 3h 无完成回执 → 失败终态（agentcli-timeout 行）+ 在途启动投影收口
+// （stale 解单飞锁——rework/恢复重派不被单飞幂等吞掉）。
+func TestAgentCLIReviewTimeoutFailsReviewedRun(t *testing.T) {
+	log := NewAgentCLISpawnLog(nil)
+	r := newAgentCLIRunLog(t, log)
+	r.StartRun(TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", DedupKey: "agentcli-review:1", ReceivedAt: time.Now(),
+		Route: "workflows/agentcli-wf", Owner: "core",
+	}, ExecutorBinding{Executor: ExecWorkflow, Target: "agentcli-wf"})
+	r.Advance() // Idle → Analyzing（openai-cli 落点挂起）
+	// 异步派发落投影（nested_test 同款轮询）。
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if log.State().Spawned >= 1 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if log.State().Spawned != 1 {
+		t.Fatalf("启动投影应 1 条，got %d", log.State().Spawned)
+	}
+	// 复核计划输入（明确任务节点）+ attempt 锚拨回 3h 前（#545 缺省阈值）。
+	r.ring[0].PlanInputs = &delivery.Bindings{}
+	for i := len(r.ring[0].History) - 1; i >= 0; i-- {
+		if r.ring[0].History[i].On == EdgeAgentCLISpawn {
+			r.ring[0].History[i].At = time.Now().Add(-3*time.Hour - time.Minute).Format(time.RFC3339Nano)
+			break
+		}
+	}
+	r.Advance()
+	after := r.State().Runs[0]
+	if after.Status != RunFailed {
+		t.Fatalf("复核计划 3h 无回执应失败终态，got %s", after.Status)
+	}
+	found := false
+	for _, h := range after.History {
+		if h.On == EdgeAgentCLITimeout && strings.Contains(h.Note, "复核计划") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("无复核超时终态行：%+v", after.History)
+	}
+	// 在途启动投影已收口（stale——单飞锁解除）。
+	sp := log.State()
+	if sp.Records[0].Status != SpawnAgentCLIStale {
+		t.Fatalf("终态伴随收口投影应翻 stale，got %s", sp.Records[0].Status)
+	}
+	// 单飞解除：同 run+node 可重新受理（rework/恢复重派通路不被吞）。
+	if again := log.Dispatch(AgentCLISpawnRecord{Run: after.Run, Node: "cli-agent", Status: SpawnAgentCLIStarted}); again.Seq == 0 {
+		t.Fatalf("单飞未解除——重派会被吞")
+	}
+}
+
+// ④''' #545 控制面：复核 run 未超阈值时不误杀也不重派（失联收尸闸豁免语义保持）。
+func TestAgentCLIReviewTimeoutSparesFreshReviewedRun(t *testing.T) {
+	r := newAgentCLIRunLog(t, NewAgentCLISpawnLog(nil))
+	r.StartRun(TriggerRecord{
+		Seq: 1, Type: "GhIssueEvent", DedupKey: "agentcli-review:2", ReceivedAt: time.Now(),
+		Route: "workflows/agentcli-wf", Owner: "core",
+	}, ExecutorBinding{Executor: ExecWorkflow, Target: "agentcli-wf"})
+	r.Advance()
+	r.ring[0].PlanInputs = &delivery.Bindings{}
+	r.Advance()
+	after := r.State().Runs[0]
+	if after.Status != RunSuspended || after.SuspendWhy != SuspendAgentCLI {
+		t.Fatalf("新鲜复核 run 应保持挂起，got %s/%s", after.Status, after.SuspendWhy)
+	}
+	if agentCLIRetryCount(after.History) != 0 {
+		t.Fatalf("复核 run 不应被失联收尸闸重派")
+	}
+	for _, h := range after.History {
+		if h.On == EdgeAgentCLITimeout {
+			t.Fatalf("未超阈值不得落终态行：%+v", after.History)
 		}
 	}
 }

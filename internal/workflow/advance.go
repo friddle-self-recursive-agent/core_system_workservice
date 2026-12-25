@@ -310,10 +310,21 @@ func (r *RunLog) Advance() int {
 		waitingForCLI := run.Status == RunSuspended && run.SuspendWhy == SuspendAgentCLI
 		proxyFailure := waitingForCLI && agentCLIProxyRetryDue(run, time.Now())
 		retryDue := proxyFailure || waitingForCLI && agentCLISuspendedTooLong(run.History, r.agentCLITimeoutOf())
+		reviewExpired := false
 		if waitingForCLI && run.HasReviewedInputs() {
 			// A missing acknowledgement can follow a successful external action.
 			// Only the known zero-command proxy failure is eligible for automatic retry.
-			retryDue = proxyFailure && RecoveryReady(*run)
+			if proxyFailure && RecoveryReady(*run) {
+				retryDue = true
+			} else {
+				// #545 复核计划（明确任务节点）进度超时：失联收尸闸对本类 run 豁免，
+				// 失败回执（无执行机观察）或失联会话因此永久挂起无终点（2026-12-25 drama
+				// 实证：DSH 闸拒绝在 worker-lock-check 层伪装 failed 回执，run 挂死一天+）。
+				// attempt 锚起超 reviewTimeout 无完成回执 → 失败终态（下方独立分支），
+				// SystemLoop 恢复通路（PollSystemExit 支持 failed 态）随后接管。
+				retryDue = false
+				reviewExpired = agentCLISuspendedTooLong(run.History, r.agentCLIReviewTimeoutOf())
+			}
 		}
 		if retryDue {
 			node, ok := agentCLINodeOf(run.Nodes, run.Phase)
@@ -343,6 +354,26 @@ func (r *RunLog) Advance() int {
 				persistAppend("run agent-cli 超时终态", r.opts.Store.AppendRun(runToRow(*run)))
 			}
 			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+			continue
+		}
+		// #545 复核计划进度超时终态：attempt 锚起超阈值无完成回执 → 失败终态（不重派）。
+		// 失败是可恢复形态：SystemLoop 恢复通路（PollSystemExit 支持 failed 态）接管出
+		// 恢复询问单；在途启动投影伴随收口（reap——解单飞锁，rework/恢复重派不被吞）。
+		if reviewExpired {
+			node, _ := agentCLINodeOf(run.Nodes, run.Phase)
+			at := stampNano(time.Now())
+			reason := fmt.Sprintf("复核计划 agent 会话进度超时（attempt 锚起 %s 无完成回执——失败回执缺执行机观察或会话失联，不再空等）——失败终态，恢复通路接管（#545）", r.agentCLIReviewTimeoutOf())
+			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLITimeout, At: at, Note: reason})
+			landNodeVerdict(run, run.PhaseNodeOf(node.Name), EdgeAgentCLITimeout, reason)
+			run.Status = RunFailed
+			run.SuspendWhy = ""
+			if r.opts.Store != nil {
+				persistAppend("run agent-cli 复核超时终态", r.opts.Store.AppendRun(runToRow(*run)))
+			}
+			r.notifyParentLocked(run) // 子 run 失败终态→父 join（fanout #6——不永久卡父 run）
+			if node.Name != "" {
+				spawnQ = append(spawnQ, spawnReq{kind: spawnKindAgentCLI, run: *run, node: node, reap: true})
+			}
 			continue
 		}
 		// 父 join 子流程预算闸（#259——run 1181 实证）：父 run 挂 fanout 等 join 时，任一子 run
@@ -782,6 +813,7 @@ type spawnReq struct {
 	run     RunRecord     // 派发时点 run 快照（含 Nodes/Target/Involved——启动/判决投影溯源面）
 	node    NodeView      // 落点节点投影（unit=service；diffdoc 时零值）
 	retry   bool          // #126/#127：超时重试启动——派发前先 retire 旧死会话投影/退避重派
+	reap    bool          // #545：只收口在途启动投影（翻 stale 解单飞锁）不重派——复核超时终态伴随
 	backoff time.Duration // #127：inner 无回执重派的指数退避等待（<=0=立即派发，零翻转）
 }
 
@@ -1012,6 +1044,14 @@ func (r *RunLog) dispatchPreparedNode(sp spawnReq) {
 	case spawnKindAgentCLI:
 		spawner := r.agentCLISpawner(sp.node)
 		if spawner == nil {
+			return
+		}
+		// #545 reap：只收口在途启动投影（翻 stale 解单飞锁），不重派——复核超时终态伴随，
+		// 让后续 rework/恢复重派不被单飞幂等吞掉。
+		if sp.reap {
+			if retirer, ok := spawner.(AgentCLISpawnRetirer); ok {
+				retirer.RetireStaleAgentCLISpawn(sp.run.Run, sp.node.Name)
+			}
 			return
 		}
 		// issue #324：超时重试前先收口旧死会话投影（翻 stale 解单飞锁——service 同款

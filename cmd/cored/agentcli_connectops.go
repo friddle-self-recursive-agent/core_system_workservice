@@ -134,6 +134,13 @@ func (b *agentCLIBridge) spawnConnectorAgent(run workflow.RunRecord, node workfl
 	}
 	b.spawns.AttachSession(rec.Seq, session, "")
 	if !b.runs.AttachAttemptSession(run, session) {
+		// The dispatch attempt is no longer current: a retry landed first, or the
+		// run failed or moved on while the remote session was running. Close THIS
+		// projection by its own seq so the single-flight lock releases — a late
+		// completion must never complete a newer retry, and a started record left
+		// behind would swallow every later dispatch for this run+node.
+		b.spawns.CompleteReceipt(run.Run, node.Name, workflow.SpawnAgentCLICompleted,
+			fmt.Sprintf("agent-cli:%d:%s:%d", run.Run, node.Name, rec.Seq))
 		return
 	}
 	event.SessionID, event.Decision = session, decision
@@ -151,6 +158,11 @@ func (b *agentCLIBridge) failConnectorAgent(run workflow.RunRecord, node workflo
 		// A launcher can fail before it has a session. Preserve the failure
 		// without fabricating a session or completing a later retry.
 		if !b.runs.RecordArtifact(run.Run, workflow.NodeArtifact{Kind: schemelib.ArtifactKindAgentReport, Role: "error", Name: node.Name + ":error", Node: node.Name, Phase: run.Phase, Attempt: attempt, Summary: note}) {
+			// The attempt is no longer current (run failed or moved on while the
+			// invocation was in flight). Close this projection by its own dedup
+			// key — a started record left behind holds the single-flight lock and
+			// silently swallows every later dispatch for this run+node.
+			b.spawns.CompleteReceipt(run.Run, node.Name, workflow.SpawnAgentCLIFailed, event.DedupKey)
 			return
 		}
 	}

@@ -110,6 +110,13 @@ type RunGovernanceConfig struct {
 	// 分离：后者是会话总预算，前者是「无完成回执」的失联判定。会话预算放大后本阈值须同步
 	// 放大，否则预算未到点即被收尸重派）。
 	AgentCLISuspendTimeout time.Duration
+	// AgentCLIReviewTimeout 复核计划（明确任务节点）agent 会话进度超时阈值（#545——缺省 3h）。
+	// HasReviewedInputs 的 run 被失联收尸闸豁免（防误杀长会话），但失败回执/失联会话从此
+	// 永久挂起（2026-12-25 drama 实证：DSH 闸拒绝在 worker-lock-check 层伪装 failed 回执，
+	// 无执行机观察 → 恢复通路全 409，run 挂死一天+）。本阈给这类 run 一条显式失败终态：
+	// attempt 锚起 3h 无完成回执 → 失败终态（agentcli-timeout），SystemLoop 恢复通路
+	// （PollSystemExit 支持 failed 态）随后接管；终态伴随收口在途启动投影（解单飞锁）。
+	AgentCLIReviewTimeout time.Duration
 	// SuspendedStallTimeout 挂起停滞兜底闸阈值（缺省 30m——用户裁定 2026-12-09。#544：
 	// agent-cli 形态已由分型闸收口不进本闸，但 fanout join 等无主形态的长子链（dev 50m+
 	// verify 30m+）仍会被 30m 误杀（run 2287 实证：子链 InSync 收敛前父被 stall 杀）——
@@ -153,6 +160,7 @@ func RunGovernanceDefaults() RunGovernanceConfig {
 		ServiceBudgetP75Window:    7 * 24 * time.Hour,
 		AgentCLISessionTimeout:    6 * time.Hour,
 		AgentCLISuspendTimeout:    20 * time.Minute,
+		AgentCLIReviewTimeout:     3 * time.Hour,
 		SuspendedStallTimeout:     30 * time.Minute,
 		SprintEnabled:             false,
 		SprintTickInterval:        5 * time.Minute,
@@ -232,6 +240,9 @@ func (s *Scheme) RunGovernance() RunGovernanceConfig {
 			}
 			if d, ok := governanceDuration(m["suspendTimeout"]); ok && d > 0 {
 				c.AgentCLISuspendTimeout = d
+			}
+			if d, ok := governanceDuration(m["reviewTimeout"]); ok && d > 0 { // #545 复核计划进度超时
+				c.AgentCLIReviewTimeout = d
 			}
 		}
 		if m, ok := rt["stall"].(map[string]any); ok { // #544 停滞兜底闸阈值（scheme 单源）

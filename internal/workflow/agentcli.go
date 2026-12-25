@@ -78,6 +78,12 @@ const (
 // 未完成=显式失败终态不空等）。RunOptions.AgentCLISuspendTimeout 可配（<=0 走缺省）。
 const agentCLISuspendTimeout = 20 * time.Minute
 
+// agentCLIReviewTimeout 复核计划（明确任务节点）agent 会话进度超时缺省阈值（#545——
+// 3h）。复核 run 被失联收尸闸豁免（agentcli.go Advance 闸 HasReviewedInputs 分支只放行
+// 零命令代理重试），失败回执/失联会话因此永久挂起无终点；本阈=这类 run 的显式失败
+// 终态（SystemLoop 恢复通路支持 failed 态接管），终态伴随收口在途启动投影解单飞锁。
+const agentCLIReviewTimeout = 3 * time.Hour
+
 // agentCLIMaxRetries agent-cli 挂起超时自动重试次数（超阈值重试一次→再挂=失败终态；
 // service/ops/inner 闸同口径）。
 const agentCLIMaxRetries = 1
@@ -580,6 +586,21 @@ func (r *RunLog) agentCLITimeoutOf() time.Duration {
 		}
 	}
 	return agentCLISuspendTimeout
+}
+
+// agentCLIReviewTimeoutOf 生效复核计划 agent 会话进度超时阈值（#545——RunOptions 显式
+// 值>0 覆盖；零值=先 scheme runGovernance.agentCli.reviewTimeout 热读，再缺省 3h。
+// 与 agentCLITimeoutOf 分离：失联收尸闸对复核 run 豁免，本阈是复核 run 的独立终点）。
+func (r *RunLog) agentCLIReviewTimeoutOf() time.Duration {
+	if r.opts.AgentCLIReviewTimeout > 0 {
+		return r.opts.AgentCLIReviewTimeout
+	}
+	if r.opts.Scheme != nil {
+		if d := r.opts.Scheme.RunGovernance().AgentCLIReviewTimeout; d > 0 {
+			return d
+		}
+	}
+	return agentCLIReviewTimeout
 }
 
 // AgentCLISignal openai CLI 会话完成信号的 run 域续行判定（issue #324——hub 按可选能力接口

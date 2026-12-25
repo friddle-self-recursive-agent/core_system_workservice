@@ -617,6 +617,12 @@ type RunOptions struct {
 	// （agentcli-retry 锚重新计时）→再挂则失败终态（agentcli-timeout 行）+ notifyParent
 	// （缺口可见，父 join 按失败如实计）；<=0=走缺省，显式正值=收紧/放宽阈值。
 	AgentCLISuspendTimeout time.Duration
+	// AgentCLIReviewTimeout 复核计划（HasReviewedInputs）agent 会话进度超时阈值（#545——
+	// 可选覆盖，零值=先 scheme runGovernance.agentCli.reviewTimeout 热读，再缺省 3h）。
+	// 复核 run 被失联收尸闸豁免，本阈是其唯一进度超时终点：attempt 锚起超阈无完成回执
+	// → 失败终态（agentcli-timeout 行）+ 收口在途启动投影 + notifyParent；显式正值=收紧/
+	// 放宽，<=0=走 scheme/缺省。
+	AgentCLIReviewTimeout time.Duration
 	// StaleApproval AwaitingApproval 僵尸 run 回收判定面（issue #33——可选能力，零值 Get=nil=
 	// 关断：既有行为面零翻转）。挂接后每轮 Advance 顺带扫面：人审挂起 ≥24h 且审批记录
 	// rejected/invalid → 终态 failed（原因如实留痕）；≥72h 无记录 → NeedsHuman 上报（保持

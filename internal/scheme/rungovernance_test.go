@@ -126,6 +126,8 @@ spec:
 		ServiceBudgetLargeFiles: 8, ServiceBudgetLargeMinutes: 60, ServiceBudgetP75Window: 7 * 24 * time.Hour,
 		// #544：agent-cli 会话预算（声明覆盖缺省 6h；suspendTimeout 须 > sessionTimeout）。
 		AgentCLISessionTimeout: 4 * time.Hour, AgentCLISuspendTimeout: 4*time.Hour + 30*time.Minute,
+		// #545：复核计划进度超时（本段未声明=缺省 3h 不发明零值）。
+		AgentCLIReviewTimeout: 3 * time.Hour,
 		IngestSemanticDedup: true,
 		// #413 第 7 项：冲刺段缺省（enabled=false 零翻转；间隔/并发是缺省值非零值）。
 		SprintEnabled: false, SprintTickInterval: 5 * time.Minute, SprintFanoutMaxConcurrent: 6,
@@ -151,6 +153,10 @@ spec:
 	if got.AgentCLISessionTimeout != 6*time.Hour || got.AgentCLISuspendTimeout != 20*time.Minute {
 		t.Fatalf("缺省应为 6h/20m，得到 %v/%v", got.AgentCLISessionTimeout, got.AgentCLISuspendTimeout)
 	}
+	// #545：复核计划进度超时缺省 3h（叶子独立——agentCli 段缺席同样成立）。
+	if got.AgentCLIReviewTimeout != 3*time.Hour {
+		t.Fatalf("reviewTimeout 缺省应为 3h，得到 %v", got.AgentCLIReviewTimeout)
+	}
 	onlySession := govScheme(t, `apiVersion: v1
 kind: Scheme
 metadata: {name: t2, version: "1"}
@@ -159,13 +165,16 @@ spec:
   kinds: [{kind: Scheme, storage: git}]
   runtime:
     runGovernance:
-      agentCli: {sessionTimeout: 2h}
+      agentCli: {sessionTimeout: 2h, reviewTimeout: 45m}
 `)
-	if d := onlySession.RunGovernance().AgentCLISessionTimeout; d != 2*time.Hour {
-		t.Fatalf("sessionTimeout 声明应生效，得到 %v", d)
+	if d := onlySession.RunGovernance().AgentCLIReviewTimeout; d != 45*time.Minute {
+		t.Fatalf("reviewTimeout 声明应生效，得到 %v", d)
 	}
 	if d := onlySession.RunGovernance().AgentCLISuspendTimeout; d != 20*time.Minute {
 		t.Fatalf("suspendTimeout 未声明应走缺省 20m，得到 %v", d)
+	}
+	if d := onlySession.RunGovernance().AgentCLISessionTimeout; d != 2*time.Hour {
+		t.Fatalf("sessionTimeout 声明应生效，得到 %v", d)
 	}
 }
 
