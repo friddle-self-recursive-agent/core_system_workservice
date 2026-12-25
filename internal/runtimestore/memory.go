@@ -5,6 +5,7 @@
 package runtimestore
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -293,6 +294,9 @@ func (m *MemoryStore) ListRuns(limit int, since int64) ([]RunRow, error) {
 
 // ListRunsQuery #313 下推查询（内存实现——workflow 维过滤 + 瘦投影，与 SQLite 实现同语义）。
 func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
+	if q.ResultOnly && q.Run <= 0 {
+		return nil, fmt.Errorf("result projection requires a run")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rows := append([]RunRow{}, m.runs...)

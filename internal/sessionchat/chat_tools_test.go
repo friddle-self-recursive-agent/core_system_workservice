@@ -103,3 +103,33 @@ func TestChatLogSchemaAvailability(t *testing.T) {
 		t.Fatal("unavailable tool was advertised")
 	}
 }
+
+type reportReader struct {
+	origin string
+	reply  string
+}
+
+func (*reportReader) Supports(name string) bool { return name == "log.read" }
+func (r *reportReader) Run(ctx context.Context, name, args string) (string, error) {
+	r.origin = ChatOrigin(ctx)
+	return r.reply, nil
+}
+
+func TestChatReportToolBudget(t *testing.T) {
+	s := New(t.TempDir(), nil, nil)
+	sess := &Session{ID: "test-origin"}
+	r := &reportReader{reply: `{"text":"` + strings.Repeat("长", ChatToolResultClip) + `末尾"}`}
+	s.ChatTools = r
+	schemas := s.chatToolSchemas([]string{"log.read"})
+	if len(schemas) != 1 || !json.Valid(schemas[0]) || !strings.Contains(string(schemas[0]), `"result"`) {
+		t.Fatal("missing result schema")
+	}
+	call := chatToolCallRequest{ID: "read", Name: "log.read", Arguments: `{"run":1,"view":"result"}`}
+	if got := s.runChatTool(t.Context(), sess, 1, call, "test"); got != r.reply || r.origin != sess.ID {
+		t.Fatal("lost result or origin")
+	}
+	call.Arguments = `{"run":1}`
+	if got := s.runChatTool(t.Context(), sess, 2, call, "test"); got == r.reply {
+		t.Fatal("ordinary tool budget changed")
+	}
+}
