@@ -141,7 +141,8 @@ test('a completed document has a scoped editor shortcut for this turn only', t =
   Object.assign(CHAT, { sessionId: 'a/b', state: null, target: null, lastNodes: [reply, tail] });
   paintTarget(app);
   const link = app.querySelector('[data-cc-document-intent]');
-  assert.equal(link.textContent, '文档 / 全局');
+  assert.equal(link.textContent, '确认');
+  assert.ok(app.textContent.includes(draft.title));
   assert.equal(link.getAttribute('href'), '#/session/a%2Fb/document/9');
   assert.equal(CHAT.target, null);
   CHAT.lastNodes.push({ kind: 'assistant', run: 23 }, tail);

@@ -49,9 +49,9 @@ test('#232 头部/目标条：未绑定=可操作入口；已绑定=对象链接
   assert.match(bound, /data-cc-target-open/);
 
   const bar = targetSelectorHtml(null);
-  assert.match(bar, /选择落点/);
+  assert.match(bar, /aria-label="交互模式"/);
   assert.doesNotMatch(bar, /<select|<input|生成草稿/);
-  assert.match(targetSelectorHtml({ kind: 'Rule', scope: 'global', name: 'r1' }), /落到：.*r1/);
+  assert.match(targetSelectorHtml({ kind: 'Rule', scope: 'global', name: 'r1' }), /交互模式.*交互物.*r1/);
 });
 
 test('#232 会话页不再出现「无在册关联」死文案（头部由目标入口接管），其他调用面保持原空态', () => {
@@ -136,15 +136,15 @@ test('#232 生成草稿产物：去审批（携带草稿锚直达详情）+ 去 
   assert.equal(targetArtifactHtml(null), '');
 });
 
-test('#475 paintTarget：composer 下方只有一行落点控件', () => {
+test('#475 paintTarget：composer 上方只有一处交互模式', () => {
   const bar = { innerHTML: '' };
   const el = { querySelector: (sel) => sel === '[data-cc-target-bar]' ? bar : null };
   CHAT.target = { kind: 'Proposal', scope: 'global', name: 'daily' };
   CHAT.artifact = null;
   paintTarget(el);
-  assert.match(bar.innerHTML, /落到：.*daily/);
+  assert.match(bar.innerHTML, /交互模式.*交互物.*daily/);
   assert.equal(Array.from(bar.innerHTML.matchAll(/data-cc-target-open/g)).length, 1);
   CHAT.target = null;
   paintTarget(el);
-  assert.match(bar.innerHTML, /选择落点/);
+  assert.match(bar.innerHTML, /aria-label="交互模式"/);
 });

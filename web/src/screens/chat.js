@@ -16,7 +16,7 @@ import { workspaceAction } from './chat-workspace-action.js';
 import { sessBacklinksHtml } from './chat-links.js';
 import { openActiveChatRules, openChatReview, openChatSecretInput, startChatVisualCheck } from './chat-session-actions.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
-import { paintTarget, hydrateTarget, openTargetPicker } from './chat-target.js';
+import { paintTarget, hydrateTarget, openTargetPicker, finalizeTarget, viewTaskOutput } from './chat-target.js';
 export { sessBacklinksHtml } from './chat-links.js';
 import { mountRefs, refTarget } from './chat-refs.js';
 import { toast } from './modal.js';
@@ -291,7 +291,7 @@ function composerHtmlInner(can, running) {
     '<textarea class="chat-text" data-cc-text rows="2" aria-label="' + esc(tr('消息')) + '" placeholder="' +
     esc(tr('输入消息，按 @ 引用对象')) + '"></textarea>' +
     fileComposerHtml({ actions: false }) + composerPanelHtml() +
-    '<div class="chat-comp-actions">' + composerToolsHtml() + '<div class="chat-target-bar" data-cc-target-bar></div>' +
+    '<div class="chat-comp-actions">' + composerToolsHtml() +
     '<button type="button" class="btn btn-secondary sm" data-cc-review-drafts hidden>Apply</button>' +
     '<span class="chat-foot">' + esc(tr('Enter 发送 · Shift+Enter 换行')) + '</span>' +
     composerButton({ can, running, mode, title }) +
@@ -362,8 +362,8 @@ function screenShell(can, readOnly, editTarget, sessionId) {
     '<div class="chat-dock">' +
     (readOnly ? '<div class="chat-archived" data-cc-archived>' +
       esc(tr('已归档（只读）——转录与产物可查，不可续聊')) + '</div>' : '') +
+    '<div class="chat-target-bar" data-cc-target-bar aria-live="polite"></div>' +
     composerHtmlInner(can && !readOnly, false) +
-    '<div class="chat-saved-draft" data-cc-saved-draft></div>' +
     '<div class="chat-note small faint" data-cc-composer-off hidden></div>' +
     '<div class="chat-note" data-cc-note></div>' +
     '</div></div>' +
@@ -500,8 +500,10 @@ function wireWorkspace(el, ctx) {
       case 'review': void openChatReview(ctx); break;
       case 'input-secret': openChatSecretInput(el, ctx); break;
       case 'active-rules': openActiveChatRules(); break;
-      case 'preview-document': void previewDocument(CHAT.lastNodes.find(n => n.seq === Number(value))?.documentPreview, ctx?.api); break;
+      case 'preview-document': void previewDocument(CHAT.lastNodes.find(n => n.seq === Number(value))?.documentPreview, ctx?.api, true); break;
       case 'prepare-run': if (!CHAT.readOnly) prepareRun(el, CHAT.lastNodes.find(n => n.seq === Number(value))?.proposedWorkflow); break;
+      case 'target-confirm': void finalizeTarget(el, Number(value)); break;
+      case 'task-output': void viewTaskOutput(el, Number(value)); break;
       case 'target-open': openTargetPicker(el, ctx); break;
       // data-cc-dock-drawer opens the shared resource drawer.
       case 'dock-drawer': openResourceDrawer(el, ctx); break;

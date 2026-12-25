@@ -25,7 +25,7 @@ import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
-import { hydrateTarget, maybeAutoLand, paintTarget } from './chat-target.js';
+import { bindTarget, hydrateTarget, maybeAutoLand, paintTarget, syncTaskOutput } from './chat-target.js';
 
 /** 增量分派（C-04）：nodeKey(seq+kind) 已渲染的不重出；返回真正的新节点尾片。
  * 全量分片形态（firstPaint=true 或 seq 回退）=整列重画（路由切换/重连兜底）。
@@ -225,7 +225,9 @@ export function applyIncremental(el, nodes) {
       });
     }
     const keepTop = box.scrollTop;
-    col.innerHTML = isEmpty ? emptyStateHtml() : renderTranscriptBody(rows, { flat: CHAT.builtin === true });
+    col.innerHTML = isEmpty ? emptyStateHtml() : renderTranscriptBody(rows, {
+      flat: CHAT.builtin === true, interactionBar: !!el.querySelector('[data-cc-target-bar]'),
+    });
     if (pendHtml) col.insertAdjacentHTML('beforeend', '<div data-cc-pend>' + pendHtml + '</div>');
     if (openState.size) {
       col.querySelectorAll(folds).forEach((d) => {
@@ -577,7 +579,6 @@ export async function refreshTranscript(el, f) {
   const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
   const afterSeq = CHAT.lastNodes?.length ? (previous?.seq ?? CHAT.lastSeq) : CHAT.pending.length ? 0 : null;
   CHAT.transcriptCache = cache;
-  if (el.isConnected && !CHAT.readOnly) showTaskNotices(incoming, previous?.seq);
   if (r.data?.state?.workflowAuthoring !== undefined) {
     CHAT.state = { ...CHAT.state, workflowAuthoring: r.data.state.workflowAuthoring };
   }
@@ -591,10 +592,11 @@ export async function refreshTranscript(el, f) {
   CHAT.lastNodes = nodes; // B1 引用抽取源随转录更新
   // 只有当前回合的结构化结果能自动打开预览。历史文字不触发确认视图。
   if (!CHAT.readOnly) syncQuestion(el, f, events, sid, () => refreshTranscript(el, f));
-  if (!CHAT.readOnly && !waiting(el) && el.isConnected && CHAT.view === 'chat') {
-    const doc = freshDocument(nodes, afterSeq);
-    if (doc) void previewDocument(doc, CHAT.ctx?.api);
-  }
+  const active = !CHAT.readOnly && !waiting(el) && el.isConnected && CHAT.view === 'chat';
+  const doc = active && freshDocument(nodes, afterSeq);
+  if (doc) void previewDocument(doc, CHAT.ctx?.api, true);
+  const handled = syncTaskOutput(el, active && !doc ? previous?.seq : null);
+  if (el.isConnected && !CHAT.readOnly) showTaskNotices(incoming.filter(e => e.seq !== handled), previous?.seq);
   // 未读 highwater：清单侧已见尾 seq（当前会话实时更新）
   const lastEvSeq = events.reduce((m, e) => Math.max(m, Number(e && e.seq) || 0), 0);
   if (lastEvSeq) CHAT.seenSeq.set(CHAT.sessionId, Math.max(CHAT.seenSeq.get(CHAT.sessionId) || 0, lastEvSeq));
@@ -602,7 +604,8 @@ export async function refreshTranscript(el, f) {
   refreshState(el, f);
   // #235：转录到账后已能取到最后一条 user 文本——带 q 再拉一次上下文候选（本函数不反向触发转录）。
   void refreshCtxChunks(el);
-  if (!waiting(el)) maybeAutoLand(el); // 只处理用户明确指定的保存位置
+  if (!waiting(el)) maybeAutoLand(el);
+  paintTarget(el);
 }
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
@@ -636,7 +639,7 @@ export async function doSend(el, f, textOverride, retryUpload, retryOptions) {
     return;
   }
   const options = retryOptions || composerOptions(el);
-  const destination = CHAT.target;
+  let destination = CHAT.target;
   const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
   // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast。
@@ -666,7 +669,10 @@ export async function doSend(el, f, textOverride, retryUpload, retryOptions) {
       refreshSessions(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
-      void hydrateTarget(el, f);
+      if (destination && destination === CHAT.target) {
+        void bindTarget(el, f, destination);
+        destination = CHAT.target;
+      } else if (!CHAT.target) void hydrateTarget(el, f);
     }
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue

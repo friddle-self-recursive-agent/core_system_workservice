@@ -49,7 +49,6 @@
   padding-block: var(--sp-2);
 }
 
-.cc-app .chat-target-bar:has([data-cc-document-intent]) { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .cc-app .modal[data-cc-dialog]:has(.chat-document-preview) .modal-footer { padding: var(--sp-3) var(--sp-4); }
 .cc-app .chat-preview-editor .chat-preview-actions {
   padding: var(--sp-3) var(--sp-4);

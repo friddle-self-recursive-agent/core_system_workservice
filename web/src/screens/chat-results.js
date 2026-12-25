@@ -34,10 +34,11 @@ export function receiptHtml(n) {
   return '';
 }
 
-export function previewDocument(doc, api) {
+export function previewDocument(doc, api, popup = false) {
   if (!doc?.content?.trim() && !(doc?.repo && doc?.path)) return;
   const seq = CHAT.lastNodes.find(n => n.documentPreview === doc)?.seq;
-  if (!doc.path && seq > 0 && editablePreview(CHAT) && CHAT.ctx?.go) {
+  const editable = !doc.path && seq > 0 && editablePreview(CHAT);
+  if (!popup && editable && CHAT.ctx?.go) {
     CHAT.ctx.go(previewRoute(CHAT.sessionId, seq, doc));
     return;
   }
@@ -65,7 +66,8 @@ export function previewDocument(doc, api) {
     return modal.finally(() => controller.abort());
   }
   render(doc.content);
-  return htmlModal({ title: doc.title, wide: true, node });
+  const footer = editable ? btn('确认', { variant: 'primary', route: previewRoute(CHAT.sessionId, seq, doc), title: tr('编辑草稿') }) : '';
+  return htmlModal({ title: doc.title, wide: true, node, footer });
 }
 
 // The initial history read is passive. Only an in-flight send (including the

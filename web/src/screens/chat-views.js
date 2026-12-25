@@ -253,7 +253,7 @@ export function renderTranscriptBody(nodes, opts) {
   if (!rows.length) return '';
   if (opts?.flat) {
     return groupToolRuns(rows).map(group => group.items.length > 1
-      ? toolRunGroupHtml(group) : nodeHtml(group.items[0], null)).join('');
+      ? toolRunGroupHtml(group) : nodeHtml(group.items[0], null, opts.interactionBar)).join('');
   }
   return stepGroupsOf(rows).map((s) => stepCardHtml(s, null)).join('');
 }
@@ -275,9 +275,11 @@ function userMessageHtml(n) {
     '</div>';
 }
 
-function assistantMessageHtml(n, names) {
+function assistantMessageHtml(n, names, interactionBar) {
   // 无正文助手节点不渲染（工具轮次已在 mapTranscript 过滤，这里是纯空流防御）。
-  const receipt = receiptHtml(n);
+  // Structured delivery has a persistent home above the input. Keep ordinary answers in the transcript.
+  if (interactionBar && (n.documentPreview || n.completedEvent || n.proposedWorkflow)) return '';
+  const receipt = interactionBar ? '' : receiptHtml(n);
   if (!n.text && !n.reasoning && !receipt) return '';
   const reasoning = n.reasoning ? reasoningFold(n.reasoning, names) : '';
   const body = n.text ? '<div class="chat-md">' + renderMarkdown(humanizeEnumLines(n.text)) + '</div>' : '';
@@ -297,12 +299,12 @@ function systemMessageHtml(n) {
 }
 
 /** 一种转录节点对应一个渲染组件。保留未知系统消息的纯文本回退。 */
-export function nodeHtml(n, names) {
+export function nodeHtml(n, names, interactionBar = false) {
   switch (n.kind) {
     case 'user': return userMessageHtml(n);
     case 'notice': return noticeHtml(n, names);
-    case 'assistant': return assistantMessageHtml(n, names);
-    case 'intent': return intentHtml(n);
+    case 'assistant': return assistantMessageHtml(n, names, interactionBar);
+    case 'intent': return interactionBar ? '' : intentHtml(n);
     case 'tool': return toolHtml(n);
     case 'turntail': return turnTailHtml(n);
     case 'todo': return todoHtml(n);

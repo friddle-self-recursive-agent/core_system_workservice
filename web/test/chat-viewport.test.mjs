@@ -51,7 +51,11 @@ test('session keeps the context rail optional and draft review outside the trans
   toggle.click();
   panel.querySelector('[data-cc-context-close]').click();
   assert.ok(panel.hidden);
-  for (const control of [review, text, get('send'), get('saved-draft')]) {
+  assert.equal(get('saved-draft'), null);
+  assert.equal(get('target-bar').nextElementSibling, get('composer'));
+  assert.equal(get('target-open').textContent, '');
+  assert.ok(get('target-open').querySelector('svg'));
+  for (const control of [review, text, get('send'), get('target-bar')]) {
     assert.ok(control.closest('.chat-dock'));
     assert.equal(control.closest('.chat-stream-area'), null);
   }

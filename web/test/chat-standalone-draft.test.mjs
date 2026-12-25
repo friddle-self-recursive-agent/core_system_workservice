@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mapTranscript } from '../src/screens/chat-nodes.js';
 import { CHAT } from '../src/screens/chat-state.js';
 import { mergeTranscriptRead } from '../src/screens/chat-stream.js';
-import { maybeAutoLand } from '../src/screens/chat-target.js';
+import { maybeAutoLand, finalizeTarget } from '../src/screens/chat-target.js';
 
 test('a completed standalone turn stages one bound draft', async (t) => {
   const previousChat = { ...CHAT };
@@ -31,7 +31,11 @@ test('a completed standalone turn stages one bound draft', async (t) => {
   assert.equal(saved.length, 0, 'a partial response must never stage a draft');
   CHAT.lastNodes = mapTranscript([...events, { type: 'turn/end', seq: 4, time: 2200, data: { turn: 1, reason: 'completed' } }]);
   maybeAutoLand(root);
-  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(saved.length, 0, 'completion only stages a preview');
+  assert.match(draftBar.innerHTML, /data-cc-target-confirm="4"/);
+  await finalizeTarget(root, 3);
+  assert.equal(saved.length, 0, 'stale confirmation');
+  await Promise.all([finalizeTarget(root, 4), finalizeTarget(root, 4)]);
   assert.equal(saved.length, 1);
   assert.equal(saved[0].name, 'bound-draft');
   assert.match(saved[0].content, /项目说明和验收要求/);

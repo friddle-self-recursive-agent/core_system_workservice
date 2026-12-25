@@ -513,6 +513,9 @@ export function mapTranscript(events) {
         const b = blocksOf(data.content);
         const text = b.text || String(data.reply || data.text || '');
         const receipt = Number.isSafeInteger(data.run) && data.run > 0 && typeof data.workflow === 'string' && data.workflow ? { run: data.run, workflow: data.workflow } : {};
+        if (ev.type === 'assistant/task' && receipt.run && typeof data.completedEvent === 'string' && data.completedEvent) {
+          Object.assign(receipt, { completedEvent: data.completedEvent, runStatus: data.runStatus });
+        }
         if (!text && !receipt.run) continue;
         nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null, ...receipt });
         break;
