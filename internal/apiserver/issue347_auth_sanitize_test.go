@@ -294,6 +294,11 @@ func Test347ErrorResponseSanitization(t *testing.T) {
 
 // Test347SanitizeAPIErrorCases 单测 writeJSON 兜底脱敏函数：命中泄露即脱敏，正常业务错误零误伤。
 func Test347SanitizeAPIErrorCases(t *testing.T) {
+	for _, detail := range []string{"mongodb://db.example.invalid", "mongodb+srv://db.example.invalid", "E11000 duplicate key error collection: docs.doc", "server selection error: timeout"} {
+		if got := sanitizeAPIError(500, "读取失败: "+detail); got != "读取失败" {
+			t.Fatalf("MongoDB detail leaked: %s", got)
+		}
+	}
 	// 500 SQL/表名泄露 → 只留安全业务前缀。
 	got := sanitizeAPIError(http.StatusInternalServerError,
 		"run 持久投影读取失败: runtimestore: rt_run_records 列举: Error 1054 (42S22): Unknown column 'title' in 'SELECT'")

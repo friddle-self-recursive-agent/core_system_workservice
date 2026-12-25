@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/mongodocs"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
@@ -158,7 +159,10 @@ func ctx37OpenIndex() (*contextidx.Index, error) {
 		return nil, fmt.Errorf("scheme 载入失败: %w", err)
 	}
 	var src repository.Repository
-	if ctx37Flag("docs-backend") != "git" {
+	if ctx37Flag("docs-backend") == "mongodb" {
+		sch.EnableDocuments()
+		src, err = repository.OpenMongoDB(mongodocs.FromEnv(), sch, nil, "")
+	} else if ctx37Flag("docs-backend") != "git" {
 		src, err = repository.OpenSQLite(ctx37Flag("docs-db"), sch, &repository.Options{}, ctx37Flag("docs"))
 	} else {
 		src, err = repository.NewGit(ctx37Flag("docs"), sch, &repository.Options{})

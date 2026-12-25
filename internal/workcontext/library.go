@@ -37,6 +37,7 @@ type Record struct {
 type Library struct {
 	mu      sync.Mutex
 	db      *sqlcompat.DB
+	mongo   *mongoLibrary
 	entries map[string]item
 	last    map[string]Record
 	builds  uint64
@@ -71,6 +72,11 @@ func (l *Library) report(err error) {
 func recipeID(s Slot) string { return ID([]any{"views-v1", s}) }
 func (l *Library) get(s Slot) (v item) {
 	key := recipeID(s)
+	if l.mongo != nil {
+		v, err := l.mongo.get(key)
+		l.report(err)
+		return v
+	}
 	if l.db == nil {
 		return l.entries[key]
 	}
@@ -85,7 +91,9 @@ func (l *Library) put(s Slot, hash, body string) views {
 	v.Check = ID([]any{v.Recipe, v.Hash, v.Value})
 	key := recipeID(s)
 	l.builds++
-	if l.db == nil {
+	if l.mongo != nil {
+		l.report(l.mongo.put(key, s.Ref, v))
+	} else if l.db == nil {
 		if len(l.entries) >= 1024 {
 			for k := range l.entries {
 				delete(l.entries, k)
@@ -129,7 +137,12 @@ func (l *Library) Refresh(ref string, src Source) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	affected := map[string]item{}
-	if l.db == nil {
+	if l.mongo != nil {
+		if err := l.mongo.affected(ref, affected); err != nil {
+			l.report(err)
+			return
+		}
+	} else if l.db == nil {
 		for k, v := range l.entries {
 			if v.Recipe.Ref == ref {
 				affected[k] = v
@@ -154,7 +167,9 @@ func (l *Library) Refresh(ref string, src Source) {
 	for k, v := range affected {
 		body, err := Select(src.Body, v.Recipe.Selector)
 		if err != nil || body == "" {
-			if l.db == nil {
+			if l.mongo != nil {
+				l.report(l.mongo.remove(k))
+			} else if l.db == nil {
 				delete(l.entries, k)
 			} else {
 				_, err = l.db.Exec("DELETE FROM work_context_views WHERE id=?", k)
@@ -176,7 +191,12 @@ func (l *Library) previous(key string, docs map[string]Source) (*Record, []strin
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var r Record
-	if l.db == nil {
+	if l.mongo != nil {
+		if ok, err := l.mongo.previous(key, &r); !ok {
+			l.report(err)
+			return nil, nil
+		}
+	} else if l.db == nil {
 		prev, ok := l.last[key]
 		if !ok {
 			return nil, nil
@@ -247,7 +267,7 @@ func (l *Library) Complete(p *Pack, r Record) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.db == nil {
+	if l.db == nil && l.mongo == nil {
 		if prev, ok := l.last[p.Key]; ok && prev.Event == r.Event {
 			return nil
 		}
@@ -268,11 +288,19 @@ func (l *Library) Complete(p *Pack, r Record) error {
 		return fmt.Errorf("invalid context record")
 	}
 	now := time.Now()
-	_, err = l.db.Exec("INSERT INTO work_context_records(id,bucket,stamp,payload) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING", ID([]string{p.Key, r.Event}), Hash(p.Key), now.UnixNano(), string(b))
+	if l.mongo != nil {
+		err = l.mongo.complete(p.Key, r.Event, now, string(b))
+	} else {
+		_, err = l.db.Exec("INSERT INTO work_context_records(id,bucket,stamp,payload) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING", ID([]string{p.Key, r.Event}), Hash(p.Key), now.UnixNano(), string(b))
+	}
 	if err == nil && now.After(l.cleanup) {
 		l.cleanup = now.Add(time.Hour)
 		cutoff := now.Add(-30 * 24 * time.Hour).UnixNano()
 		for _, table := range []string{"work_context_records", "work_context_views"} {
+			if l.mongo != nil {
+				l.report(l.mongo.expire(table, cutoff))
+				continue
+			}
 			_, gcErr := l.db.Exec("DELETE FROM "+table+" WHERE stamp<?", cutoff)
 			l.report(gcErr)
 		}

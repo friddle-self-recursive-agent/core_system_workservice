@@ -34,6 +34,13 @@ func (r *SQLiteRepo) Get(ctx context.Context, kind, scope, name string) (*Object
 	if _, err := scopeDir(scope); err != nil {
 		return nil, err
 	}
+	if r.mongo != nil {
+		row, err := r.mongo.current(ctx, docKey(kind, scope, name))
+		if err != nil {
+			return nil, err
+		}
+		return docObject(kind, []byte(row.Content), scope, name)
+	}
 	var raw, storedKind, storedScope string
 	err := r.db.QueryRow(`SELECT kind, scope, content FROM doc WHERE kind=? AND scope=? AND name=?`,
 		kind, scope, name).Scan(&storedKind, &storedScope, &raw)
@@ -65,6 +72,9 @@ func (r *SQLiteRepo) List(ctx context.Context, kind, scope string) ([]*Object, e
 	// #309 读面形态准入：kind 或 docType 注册命中皆可枚举（未注册=诚实 404）。
 	if !r.sch.ReadAdmitted(kind) {
 		return nil, fmt.Errorf("%w: scheme: kind %q not registered（读面准入=kind/docType 注册表）", ErrNotRegistered, kind)
+	}
+	if r.mongo != nil {
+		return r.mongo.list(ctx, kind, scope, false)
 	}
 	var rows *sql.Rows
 	var err error
@@ -112,6 +122,9 @@ func (r *SQLiteRepo) ListMeta(ctx context.Context, kind, scope string) ([]*Objec
 	if !r.sch.ReadAdmitted(kind) {
 		return nil, fmt.Errorf("%w: scheme: kind %q not registered（读面准入=kind/docType 注册表）", ErrNotRegistered, kind)
 	}
+	if r.mongo != nil {
+		return r.mongo.list(ctx, kind, scope, true)
+	}
 	var rows *sql.Rows
 	var err error
 	if scope == "" {
@@ -146,7 +159,7 @@ func (r *SQLiteRepo) ListMeta(ctx context.Context, kind, scope string) ([]*Objec
 
 // ListMetaPage bounds metadata reads with the primary key, independent of document size.
 func (r *SQLiteRepo) ListMetaPage(ctx context.Context, kind, scope, search, afterScope, afterName string, limit int) ([]*Object, int, error) {
-	if kind == scheme.DocumentKind || kind == schemelib.KindProvider {
+	if r.mongo != nil || kind == scheme.DocumentKind || kind == schemelib.KindProvider {
 		return r.documentMetaPage(ctx, kind, scope, search, afterScope, afterName, limit)
 	}
 	if !r.sch.ReadAdmitted(kind) {
@@ -213,7 +226,13 @@ func docObject(kind string, raw []byte, scope, keyName string) (*Object, error) 
 // 文件跳过（与只读面宽松口径一致），返回导入行数。
 func (r *SQLiteRepo) SeedFromLayout(root string) (int, error) {
 	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM doc`).Scan(&n); err != nil {
+	if r.mongo != nil {
+		count, err := r.mongo.count(context.Background())
+		if err != nil {
+			return 0, err
+		}
+		n = int(count)
+	} else if err := r.db.QueryRow(`SELECT COUNT(*) FROM doc`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("repository: docs DB 计数: %w", err)
 	}
 	if n > 0 {
@@ -231,6 +250,13 @@ func (r *SQLiteRepo) SeedFromLayout(root string) (int, error) {
 			}
 			if _, err := docObject(o.Kind, o.Content, o.Scope, o.Name); err != nil {
 				continue // 损坏文件跳过
+			}
+			if r.mongo != nil {
+				if err := r.mongo.seed(o); err != nil {
+					return inserted, err
+				}
+				inserted++
+				continue
 			}
 			if _, err := r.db.Exec(`INSERT INTO doc (kind, scope, name, content, resource_version, updated_at)
 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (kind, scope, name) DO NOTHING`,
@@ -288,6 +314,9 @@ func (r *SQLiteRepo) DocumentHistory(ctx context.Context, kind, scope, name stri
 	if _, err := objectKeyValidation(r.sch, kind, scope, name); err != nil {
 		return nil, err
 	}
+	if r.mongo != nil {
+		return r.mongo.history(ctx, docKey(kind, scope, name))
+	}
 	rows, err := r.db.Query(`SELECT rev, applied_at, field_manager, LENGTH(CAST(content AS BLOB)) FROM doc_history
 WHERE kind=? AND scope=? AND name=? ORDER BY rev DESC`, kind, scope, name)
 	if err != nil {
@@ -337,6 +366,9 @@ func (r *SQLiteRepo) RevContent(ctx context.Context, kind, scope, name string, r
 		return "", err
 	}
 	// 现行命中优先：现行正文即该 rv 时点正文（doc 表 resource_version 即该 rv）。
+	if r.mongo != nil {
+		return r.mongo.revision(ctx, docKey(kind, scope, name), rv)
+	}
 	var curRaw string
 	var curRV int64
 	err := r.db.QueryRow(`SELECT content, resource_version FROM doc WHERE kind=? AND scope=? AND name=?`,
@@ -367,7 +399,12 @@ func (r *SQLiteRepo) RevContent(ctx context.Context, kind, scope, name string, r
 
 // Source face 形态标注（与 git 后端
 // "git-backend" 分立：本面=doc_history 逐次账）。
-func (r *SQLiteRepo) Source() string { return "sqlite-doc-history" }
+func (r *SQLiteRepo) Source() string {
+	if r.mongo != nil {
+		return "mongodb-doc-history"
+	}
+	return "sqlite-doc-history"
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Watch：进程内写直通知（单权威在库——无外部进程可改库，无需轮询兜底）
@@ -379,7 +416,10 @@ func (r *SQLiteRepo) Source() string { return "sqlite-doc-history" }
 func (r *SQLiteRepo) Watch(ctx context.Context) (<-chan string, error) {
 	ch := make(chan string, 8)
 	var init string
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM doc`).Scan(&init); err != nil {
+	if r.mongo != nil {
+		count, _ := r.mongo.count(ctx)
+		init = fmt.Sprint(count)
+	} else if err := r.db.QueryRow(`SELECT COUNT(*) FROM doc`).Scan(&init); err != nil {
 		init = "0"
 	}
 	r.mu.Lock()

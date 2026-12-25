@@ -143,27 +143,11 @@ func (r *SQLiteRepo) CleanupRuntimeDocs(opts CleanupOptions) ([]CleanupResult, e
 // 超过保留期的陈旧行同样清理）→ 其余过年龄地板后真删。
 func (r *SQLiteRepo) cleanupKind(kind string, keep int, floor, maxAgeCutoff time.Time, logf func(string, ...any)) (CleanupResult, error) {
 	res := CleanupResult{Kind: kind}
-	rows, err := r.db.Query(`SELECT scope, name, resource_version, updated_at FROM doc WHERE kind=? ORDER BY updated_at DESC, resource_version DESC, name DESC`, kind)
+	all, err := r.cleanupRows(kind)
 	if err != nil {
 		logf("kind=%s 列举失败: %v", kind, err)
 		return res, err
 	}
-	type row struct {
-		scope, name string
-		rv          int64
-		updatedAt   string
-	}
-	var all []row
-	for rows.Next() {
-		var it row
-		if err := rows.Scan(&it.scope, &it.name, &it.rv, &it.updatedAt); err != nil {
-			rows.Close()
-			logf("kind=%s 读行失败: %v", kind, err)
-			return res, err
-		}
-		all = append(all, it)
-	}
-	rows.Close()
 	res.Total = len(all)
 	if len(all) <= keep && maxAgeCutoff.IsZero() {
 		res.Kept = res.Total
@@ -197,4 +181,31 @@ func (r *SQLiteRepo) cleanupKind(kind string, keep int, floor, maxAgeCutoff time
 	res.Kept = res.Total - res.Deleted
 	logf("kind=%s kept=%d deleted=%d（水位=%d）", kind, res.Kept, res.Deleted, keep)
 	return res, nil
+}
+
+type cleanupRow struct {
+	scope, name string
+	rv          int64
+	updatedAt   string
+}
+
+func (r *SQLiteRepo) cleanupRows(kind string) ([]cleanupRow, error) {
+	if r.mongo != nil {
+		return r.mongo.cleanupRows(kind)
+	}
+	rows, err := r.db.Query(`SELECT scope, name, resource_version, updated_at FROM doc WHERE kind=? ORDER BY updated_at DESC, resource_version DESC, name DESC`, kind)
+	if err != nil {
+		return nil, err
+	}
+	var all []cleanupRow
+	for rows.Next() {
+		var it cleanupRow
+		if err := rows.Scan(&it.scope, &it.name, &it.rv, &it.updatedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		all = append(all, it)
+	}
+	rows.Close()
+	return all, rows.Err()
 }

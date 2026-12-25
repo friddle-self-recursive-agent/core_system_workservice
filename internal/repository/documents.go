@@ -9,6 +9,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type documentAccessKey struct{}
@@ -70,24 +71,29 @@ func (r *SQLiteRepo) ImportDocuments(ctx context.Context, objects []*Object, act
 	if len(objects) == 0 || actor == "" {
 		return errors.New("document import requires documents and an authenticated actor")
 	}
+	for _, object := range objects {
+		if object == nil || object.Kind != scheme.DocumentKind && (object.Kind != schemelib.KindProvider || !ScopedRuntimeObject(object.Kind, object.Scope)) ||
+			!DocumentAllowed(ctx, object.Scope, "write") {
+			return errors.New("document import denied")
+		}
+	}
+	if r.mongo != nil {
+		return r.mongoImport(ctx, objects, actor)
+	}
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	for _, object := range objects {
-		if object.Kind != scheme.DocumentKind && (object.Kind != schemelib.KindProvider || !ScopedRuntimeObject(object.Kind, object.Scope)) ||
-			!DocumentAllowed(ctx, object.Scope, "write") {
-			return errors.New("document import denied")
-		}
-		if err := r.importDocument(ctx, tx, object, actor); err != nil {
+		if err := r.importDocument(ctx, tx, object, actor, 0); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
 }
 
-func (r *SQLiteRepo) importDocument(ctx context.Context, tx *sql.Tx, o *Object, actor string) error {
+func (r *SQLiteRepo) importDocument(ctx context.Context, tx *sql.Tx, o *Object, actor string, historyID int64) error {
 	kind, err := objectKeyValidation(r.sch, o.Kind, o.Scope, o.Name)
 	if err != nil {
 		return err
@@ -110,8 +116,16 @@ func (r *SQLiteRepo) importDocument(ctx context.Context, tx *sql.Tx, o *Object, 
 	}
 	var old string
 	var revision int64
-	err = tx.QueryRowContext(ctx, "SELECT content, resource_version FROM doc WHERE kind=? AND scope=? AND name=?",
-		o.Kind, o.Scope, o.Name).Scan(&old, &revision)
+	if r.mongo != nil {
+		row, e := r.mongo.current(ctx, docKey(o.Kind, o.Scope, o.Name))
+		old, revision, err = row.Content, row.RV, e
+		if errors.Is(e, ErrNotFound) {
+			err = sql.ErrNoRows
+		}
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT content, resource_version FROM doc WHERE kind=? AND scope=? AND name=?",
+			o.Kind, o.Scope, o.Name).Scan(&old, &revision)
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -137,6 +151,9 @@ func (r *SQLiteRepo) importDocument(ctx context.Context, tx *sql.Tx, o *Object, 
 	content, err := encodeDoc(doc, body, markdown)
 	if err != nil {
 		return err
+	}
+	if r.mongo != nil {
+		return r.mongo.save(ctx, o, revision+1, historyID, content, actor)
 	}
 	now := stampNow()
 	if revision == 0 {
@@ -168,6 +185,9 @@ func (r *SQLiteRepo) DocumentMediaApproved(ctx context.Context, scope, id string
 	if !DocumentAllowed(ctx, scope, "read") {
 		return false, ErrNotFound
 	}
+	if r.mongo != nil {
+		return r.mongo.approved(ctx, scope, id)
+	}
 	var found int
 	err := r.db.QueryRowContext(ctx, "SELECT 1 FROM doc_media_review WHERE scope=? AND media_id=?", scope, id).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -179,6 +199,9 @@ func (r *SQLiteRepo) DocumentMediaApproved(ctx context.Context, scope, id string
 func (r *SQLiteRepo) ApproveDocumentMedia(ctx context.Context, scope, id, actor string) error {
 	if !DocumentAllowed(ctx, scope, "media:review") || actor == "" {
 		return ErrNotFound
+	}
+	if r.mongo != nil {
+		return r.mongo.insertOnce(ctx, "doc_media_review", bson.M{"scope": scope, "media_id": id}, bson.M{"reviewed_by": actor, "reviewed_at": stampNow()})
 	}
 	_, err := r.db.ExecContext(ctx, `INSERT INTO doc_media_review (scope,media_id,reviewed_by,reviewed_at)
 		VALUES (?,?,?,?) ON CONFLICT (scope,media_id) DO NOTHING`, scope, id, actor, stampNow())

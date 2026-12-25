@@ -326,6 +326,9 @@ func (c SessionConfig) SchemeForScope(scope string) ([]SessionStageScheme, error
 
 // ensureSessionConfigTables 建 session_config（单行）与 session_writeback（账目）两表。
 func (r *SQLiteRepo) ensureSessionConfigTables(ctx context.Context) error {
+	if r.mongo != nil {
+		return nil
+	}
 	// DDL 双形态（issue #268）：MariaDB TEXT 列不得带 DEFAULT → VARCHAR；AUTOINCREMENT
 	// → AUTO_INCREMENT。列集与语义两后端一致（sqlcompat 方言层只管 DML 形态）。
 	// DDL 双形态（issue #268）：MariaDB TEXT 列不得带 DEFAULT → VARCHAR；AUTOINCREMENT
@@ -436,33 +439,37 @@ func (r *SQLiteRepo) GetSessionConfig(ctx context.Context) (SessionConfig, error
 	if err := r.ensureSessionConfigTables(ctx); err != nil {
 		return DefaultSessionConfig(), err
 	}
-	var s1, s2, s3, scope, provider, model, stageScheme, scopeScheme, updatedAt string
-	var maxChars, blockAttr, autoUpdate int
-	err := r.db.QueryRowContext(ctx,
-		`SELECT stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, stage_scheme, scope_scheme, updated_at FROM session_config WHERE id = 1`).
-		Scan(&s1, &s2, &s3, &maxChars, &blockAttr, &autoUpdate, &scope, &provider, &model, &stageScheme, &scopeScheme, &updatedAt)
+	var row sessionRow
+	var err error
+	if r.mongo != nil {
+		row, err = r.mongo.getConfig(ctx)
+	} else {
+		err = r.db.QueryRowContext(ctx,
+			`SELECT stage_s1, stage_s2, stage_s3, background_max_chars, block_attribution, meta_auto_update, meta_scope, provider, model, stage_scheme, scope_scheme, updated_at FROM session_config WHERE id = 1`).
+			Scan(&row.S1, &row.S2, &row.S3, &row.MaxChars, &row.BlockAttr, &row.AutoUpdate, &row.Scope, &row.Provider, &row.Model, &row.StageScheme, &row.ScopeScheme, &row.UpdatedAt)
+	}
 	if err != nil {
 		return DefaultSessionConfig(), err
 	}
 	def := DefaultSessionConfig()
 	cfg := SessionConfig{
-		Stages:             SessionStages{S1: s1, S2: s2, S3: s3},
-		BackgroundMaxChars: maxChars,
-		BlockAttribution:   blockAttr != 0,
-		MetaAutoUpdate:     autoUpdate != 0,
-		MetaScope:          splitCSV(scope),
-		Provider:           provider,
-		Model:              model,
-		UpdatedAt:          updatedAt,
+		Stages:             SessionStages{S1: row.S1, S2: row.S2, S3: row.S3},
+		BackgroundMaxChars: int(row.MaxChars),
+		BlockAttribution:   row.BlockAttr != 0,
+		MetaAutoUpdate:     row.AutoUpdate != 0,
+		MetaScope:          splitCSV(row.Scope),
+		Provider:           row.Provider,
+		Model:              row.Model,
+		UpdatedAt:          row.UpdatedAt,
 	}
 	if len(cfg.MetaScope) == 0 {
 		cfg.MetaScope = def.MetaScope
 	}
-	if strings.TrimSpace(stageScheme) != "" {
-		_ = json.Unmarshal([]byte(stageScheme), &cfg.Scheme)
+	if strings.TrimSpace(row.StageScheme) != "" {
+		_ = json.Unmarshal([]byte(row.StageScheme), &cfg.Scheme)
 	}
-	if strings.TrimSpace(scopeScheme) != "" {
-		_ = json.Unmarshal([]byte(scopeScheme), &cfg.ScopeScheme)
+	if strings.TrimSpace(row.ScopeScheme) != "" {
+		_ = json.Unmarshal([]byte(row.ScopeScheme), &cfg.ScopeScheme)
 	}
 	if len(cfg.Scheme) == 0 {
 		cfg.Scheme = def.Scheme
@@ -510,12 +517,16 @@ func (r *SQLiteRepo) SetSessionConfig(ctx context.Context, cfg SessionConfig) (S
 		return SessionConfig{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = r.db.ExecContext(ctx,
-		`UPDATE session_config SET stage_s1=?, stage_s2=?, stage_s3=?, background_max_chars=?, block_attribution=?, meta_auto_update=?, meta_scope=?, provider=?, model=?, stage_scheme=?, scope_scheme=?, updated_at=? WHERE id = 1`,
-		cfg.Stages.S1, cfg.Stages.S2, cfg.Stages.S3, cfg.BackgroundMaxChars,
-		boolInt(cfg.BlockAttribution), boolInt(cfg.MetaAutoUpdate),
-		strings.Join(cfg.MetaScope, ","), cfg.Provider, cfg.Model,
-		string(schemeJSON), string(scopeJSON), now)
+	if r.mongo != nil {
+		err = r.mongo.setConfig(ctx, cfg, string(schemeJSON), string(scopeJSON), now)
+	} else {
+		_, err = r.db.ExecContext(ctx,
+			`UPDATE session_config SET stage_s1=?, stage_s2=?, stage_s3=?, background_max_chars=?, block_attribution=?, meta_auto_update=?, meta_scope=?, provider=?, model=?, stage_scheme=?, scope_scheme=?, updated_at=? WHERE id = 1`,
+			cfg.Stages.S1, cfg.Stages.S2, cfg.Stages.S3, cfg.BackgroundMaxChars,
+			boolInt(cfg.BlockAttribution), boolInt(cfg.MetaAutoUpdate),
+			strings.Join(cfg.MetaScope, ","), cfg.Provider, cfg.Model,
+			string(schemeJSON), string(scopeJSON), now)
+	}
 	if err != nil {
 		return SessionConfig{}, err
 	}
@@ -539,6 +550,9 @@ func (r *SQLiteRepo) AppendSessionWriteback(ctx context.Context, wb SessionWrite
 		l, _ := json.Marshal(wb.Lessons)
 		files, lessons = string(f), string(l)
 	}
+	if r.mongo != nil {
+		return r.mongo.appendWriteback(ctx, wb, files, lessons)
+	}
 	query := `INSERT INTO session_writeback (at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`
 	args := []any{wb.At, wb.Resource, wb.Subject, wb.SessionID, wb.Mode, wb.ImportanceDelta,
 		strings.Join(wb.TagsAdded, ","), wb.Note, files, wb.Verdict, lessons}
@@ -552,7 +566,7 @@ func (r *SQLiteRepo) AppendSessionWriteback(ctx context.Context, wb SessionWrite
 
 // LastSessionWritebacks 最近 n 条回整账（新→旧）。
 func (r *SQLiteRepo) LastSessionWritebacks(ctx context.Context, n int) ([]SessionWriteback, error) {
-	return r.readWritebacks(ctx, "WHERE mode <> 'work-memory'", n)
+	return r.readWritebacks(ctx, "", n)
 }
 
 // MemoryRows narrows the partition before applying the limit. Private rows
@@ -561,14 +575,23 @@ func (r *SQLiteRepo) MemoryRows(ctx context.Context, key string, n int) ([]Sessi
 	if key == "" {
 		return nil, nil
 	}
-	return r.readWritebacks(ctx, "WHERE mode = 'work-memory' AND resource = ?", n, key)
+	return r.readWritebacks(ctx, key, n)
 }
-func (r *SQLiteRepo) readWritebacks(ctx context.Context, where string, n int, args ...any) ([]SessionWriteback, error) {
+func (r *SQLiteRepo) readWritebacks(ctx context.Context, key string, n int) ([]SessionWriteback, error) {
 	if err := r.ensureSessionConfigTables(ctx); err != nil {
 		return nil, err
 	}
 	if n <= 0 {
 		n = 10
+	}
+	if r.mongo != nil {
+		return r.mongo.writebacks(ctx, n, key)
+	}
+	where := "WHERE mode <> 'work-memory'"
+	var args []any
+	if key != "" {
+		where = "WHERE mode = 'work-memory' AND resource = ?"
+		args = append(args, key)
 	}
 	rows, err := r.db.QueryContext(ctx, `SELECT at, resource, subject, session_id, mode, importance_delta, tags_added, note, files_touched, verdict, lessons FROM session_writeback `+where+` ORDER BY id DESC LIMIT ?`, append(args, n)...)
 	if err != nil {
@@ -582,14 +605,7 @@ func (r *SQLiteRepo) readWritebacks(ctx context.Context, where string, n int, ar
 		if err := rows.Scan(&wb.At, &wb.Resource, &wb.Subject, &wb.SessionID, &wb.Mode, &wb.ImportanceDelta, &tags, &wb.Note, &files, &wb.Verdict, &lessons); err != nil {
 			return nil, err
 		}
-		wb.TagsAdded = splitCSV(tags)
-		if wb.Mode != "work-memory" || json.Unmarshal([]byte(files), &wb.FilesTouched) != nil {
-			wb.FilesTouched = splitCSV(files)
-		}
-		if wb.Mode != "work-memory" || json.Unmarshal([]byte(lessons), &wb.Lessons) != nil {
-			wb.Lessons = splitCSV(lessons)
-		}
-		out = append(out, wb)
+		out = append(out, decodeWriteback(wb, tags, files, lessons))
 	}
 	return out, rows.Err()
 }
@@ -846,4 +862,15 @@ func AggregateLessonsByRepo(rows []SessionWriteback) map[string][]string {
 		}
 	}
 	return out
+}
+
+func decodeWriteback(wb SessionWriteback, tags, files, lessons string) SessionWriteback {
+	wb.TagsAdded = splitCSV(tags)
+	if wb.Mode != "work-memory" || json.Unmarshal([]byte(files), &wb.FilesTouched) != nil {
+		wb.FilesTouched = splitCSV(files)
+	}
+	if wb.Mode != "work-memory" || json.Unmarshal([]byte(lessons), &wb.Lessons) != nil {
+		wb.Lessons = splitCSV(lessons)
+	}
+	return wb
 }

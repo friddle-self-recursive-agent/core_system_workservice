@@ -26,6 +26,7 @@ var (
 		regexp.MustCompile(`Error\s+\d{4}\s*\([0-9A-Z]{5}\)`),
 		regexp.MustCompile(`(?i)\b(SQLSTATE|Unknown column|Unknown table|no such table|no such column|SQLITE_[A-Z_]+|database is locked|syntax error near)\b`),
 		regexp.MustCompile(`(?i)\b(SELECT|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+TABLE)\b`),
+		regexp.MustCompile(`(?i)\b(E11000 duplicate key|server selection error|MongoServerError|mongo: |WriteConflict|TransientTransactionError)\b`),
 		// 运行态/审计内部表名与存储包前缀
 		regexp.MustCompile(`\b(rt_run_records|rt_trigger_records|rt_delivery_records|rt_wake_records|rt_dispatch_records|rt_service_spawns|rt_intake_sessions)\b`),
 		regexp.MustCompile(`\b(runtimestore|opslog):`),
@@ -37,7 +38,7 @@ var (
 		// #400 单点：核心形态=hostPathCoreRe 同源（此处仅加词边界前缀复合）。
 		regexp.MustCompile(`(?:^|[\s（(「【"'=:,])` + hostPathCoreRe.String()),
 		// 数据库连接串 / DSN
-		regexp.MustCompile(`@tcp\([^)]+\)|(?:mysql|mariadb|postgres|postgresql|sqlite)://[^\s]+`),
+		regexp.MustCompile(`@tcp\([^)]+\)|(?:mysql|mariadb|mongodb(?:\+srv)?|postgres|postgresql|sqlite)://[^\s]+`),
 	}
 	// parenthesizedDetailRe 用于 4xx 场景定向剥离尾部括号内的命令/存储原始输出，保留业务主句。
 	parenthesizedDetailRe = regexp.MustCompile(`（[^（）]*）|\([^()]*\)`)
@@ -106,7 +107,7 @@ func cleanErrorPrefix(msg string) string {
 	p := strings.TrimSpace(msg[:idx])
 	// 排除纯内部包名前缀（如 "runtimestore" / "opslog"）。
 	switch strings.ToLower(p) {
-	case "runtimestore", "opslog", "sql", "mysql", "mariadb", "sqlite", "git":
+	case "runtimestore", "opslog", "sql", "mysql", "mariadb", "mongodb", "mongo", "sqlite", "git":
 		return ""
 	}
 	return p

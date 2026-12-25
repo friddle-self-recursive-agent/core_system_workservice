@@ -31,13 +31,14 @@ import (
 	_ "modernc.org/sqlite" // 纯 Go sqlite 驱动（与 ops DB 同驱动；cored 单写者串行）
 )
 
-// SQLiteRepo 文档库 SQL 后端（sqlite 与 mariadb 双形态——issue #268：--docs-backend
-// mariadb 同接口实现，docs.db ↔ database docs）。写路径全部经单 goroutine 串行队列
+// SQLiteRepo 保留原类型名，供数据库后端共用校验、写队列、通知和审计。
+// db 与 mongo 只初始化一个。常规写入经单 goroutine 串行队列
 // （与 GitRepo 同范式）；文件库连接池放开为读侧并行（WAL 读者不阻塞写者；写者互斥由
 // busy_timeout 兜底——单写者语义由串行队列保证，池只在读路径并行）；内存库恒串行
 // （:memory: 每连接=独立库，池>1 即分裂）。mariadb 后端 DML 经 sqlcompat 方言层翻译
 // （upsert/INSERT IGNORE/FROM DUAL 等形态单点可测），DDL 显式双形态（mariadb.go）。
 type SQLiteRepo struct {
+	mongo    *mongoStore // 与 SQLite/MariaDB 共用写队列、校验和通知
 	db       *sqlcompat.DB
 	maxConns int // 读连接池上限（1=内存库串行；>1=文件库 WAL 读侧并行——G-15 机械判据锚）
 	sch      *scheme.Scheme
@@ -183,6 +184,9 @@ CREATE INDEX IF NOT EXISTS doc_history_key ON doc_history(kind, scope, name, rev
 func (r *SQLiteRepo) Close() error {
 	r.once.Do(func() { close(r.stop) })
 	<-r.done
+	if r.mongo != nil {
+		return r.mongo.close()
+	}
 	return r.db.Close()
 }
 
@@ -265,6 +269,9 @@ func (r *SQLiteRepo) applyDelete(req *writeReq) (int64, error) {
 		if !nameSeg.MatchString(d.name) {
 			return 0, fmt.Errorf("%w: 对象名 %q 不合命名规则（小写中划线）", ErrScope, d.name)
 		}
+	}
+	if r.mongo != nil {
+		return r.mongoDelete(req)
 	}
 	var storedRV int64
 	var storedCanon string
@@ -421,6 +428,14 @@ func (r *SQLiteRepo) applyWrite(req *writeReq) (int64, string, error) {
 		return 0, "", err
 	}
 
+	if r.mongo != nil {
+		return r.mongoWrite(req, inCanon, false, func(rv int64) ([]byte, error) {
+			if err := setResourceVersion(inContainer, rv); err != nil {
+				return nil, err
+			}
+			return encodeDoc(inDoc, inBody, inMD)
+		})
+	}
 	// L88-02/L88-01（loop-88 A 象修复）：SELECT 移入立即事务——BEGIN IMMEDIATE 即持写锁，
 	// 读到的现行行与翻页写入原子；跨进程第二写面（共享同一 docs 库的 authority/执行体）
 	// 在本事务持锁期间被拒（busy_timeout 等锁/超时重试），杜绝「读到基线 rv→他进程翻页→
@@ -433,52 +448,25 @@ func (r *SQLiteRepo) applyWrite(req *writeReq) (int64, string, error) {
 	}
 	err = tx.QueryRow(`SELECT content, resource_version FROM doc WHERE kind=? AND scope=? AND name=?`,
 		o.Kind, o.Scope, o.Name).Scan(&storedCanon, &storedRV)
-	switch {
-	case err == nil:
-		if o.CreateOnly {
-			_ = tx.Rollback()
-			return 0, "", ErrAlreadyExists
-		}
-		// 库内存的是入库后的完整原文（含 resourceVersion）；幂等比对用去 rv 规范文本。
-		cur, cerr := canonicalWithoutRV([]byte(storedCanon))
-		if cerr != nil {
-			_ = tx.Rollback()
-			return 0, "", fmt.Errorf("repository: docs DB 现行内容解析: %w", cerr)
-		}
-		if inCanon == cur {
-			_ = tx.Rollback()
-			r.logApply(o, storedRV, "noop", req) // 幂等重入：内容一致 → no-op
-			return storedRV, "noop", nil
-		}
-		if o.ResourceVersion == 0 {
-			_ = tx.Rollback()
-			return 0, "", fmt.Errorf("%w: %s/%s/%s 现版本 %d", ErrAlreadyExists, o.Kind, o.Scope, o.Name, storedRV)
-		}
-		if o.ResourceVersion != storedRV {
-			_ = tx.Rollback()
-			r.logApply(o, storedRV, "conflict", req)
-			return 0, "", &ConflictError{Kind: o.Kind, Scope: o.Scope, Name: o.Name,
-				Expected: o.ResourceVersion, Current: storedRV}
-		}
-	case errors.Is(err, sql.ErrNoRows):
-		if o.ResourceVersion != 0 {
-			// 写者读到过它、如今已不在：并发删除语义，按冲突处理（与 git 后端同口径）。
-			_ = tx.Rollback()
-			r.logApply(o, 0, "conflict", req)
-			return 0, "", &ConflictError{Kind: o.Kind, Scope: o.Scope, Name: o.Name,
-				Expected: o.ResourceVersion, Current: 0}
-		}
-	default:
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		_ = tx.Rollback()
 		return 0, "", fmt.Errorf("repository: docs DB 查询: %w", err)
 	}
-
-	action := "update"
-	newRV := storedRV + 1
-	if err == sql.ErrNoRows {
-		action = "create"
-		newRV = 1
+	action, err := planDocWrite(o, inCanon, storedCanon, storedRV, err == nil, false)
+	if err != nil || action == "noop" {
+		_ = tx.Rollback()
+		var conflict *ConflictError
+		if errors.As(err, &conflict) {
+			r.logApply(o, storedRV, "conflict", req)
+		}
+		if action == "noop" {
+			r.logApply(o, storedRV, "noop", req)
+			return storedRV, action, nil
+		}
+		return 0, "", err
 	}
+	newRV := storedRV + 1
+	defer tx.Rollback()
 	if err := setResourceVersion(inContainer, newRV); err != nil {
 		return 0, "", err
 	}
@@ -518,6 +506,40 @@ ON CONFLICT (kind, scope, name) DO UPDATE SET
 	r.logApply(o, newRV, "ok", req)
 	r.broadcast(fmt.Sprintf("%d", newRV))
 	return newRV, action, nil
+}
+
+// planDocWrite 在事务中比较已存版本和规范正文，SQL 与 MongoDB 共用同一冲突判定。
+func planDocWrite(o *Object, canon, stored string, rv int64, exists, unversioned bool) (string, error) {
+	conflict := &ConflictError{Kind: o.Kind, Scope: o.Scope, Name: o.Name, Expected: o.ResourceVersion, Current: rv}
+	if !exists {
+		if unversioned {
+			return "", ErrNotFound
+		}
+		if o.ResourceVersion != 0 {
+			return "", conflict
+		}
+		return "create", nil
+	}
+	if !unversioned && o.CreateOnly {
+		return "", ErrAlreadyExists
+	}
+	if unversioned && rv != 0 {
+		return "", conflict
+	}
+	cur, err := canonicalWithoutRV([]byte(stored))
+	if err != nil {
+		return "", fmt.Errorf("repository: docs DB 现行内容解析: %w", err)
+	}
+	if canon == cur {
+		return "noop", nil
+	}
+	if !unversioned && o.ResourceVersion == 0 {
+		return "", fmt.Errorf("%w: %s/%s/%s 现版本 %d", ErrAlreadyExists, o.Kind, o.Scope, o.Name, rv)
+	}
+	if o.ResourceVersion != rv {
+		return "", conflict
+	}
+	return "update", nil
 }
 
 // logApply ops DB 双写钩子（与 GitRepo.logApply 同契约：ok/noop/conflict 行，ops-log.md §2）。

@@ -179,7 +179,7 @@ func (boot *coredStartup) startEventBus(ctx context.Context) {
 		fmt.Fprintf(os.Stderr, "cored: Escalate 语义 dedup=on（#88 稳定键同因合并，窗口 %s）\n", *boot.flags.NotifyDedupWindow)
 	}
 	if ctxIndex != nil {
-		if *boot.flags.DocsBackend == "sqlite" || *boot.flags.DocsBackend == "mariadb" {
+		if *boot.flags.DocsBackend != "git" {
 			go ctxIndex.StartDesignUpdates(ctx, bus)
 		} else {
 			go ctxIndex.Start(ctx, bus)
