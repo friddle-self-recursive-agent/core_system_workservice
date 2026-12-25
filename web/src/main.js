@@ -393,6 +393,7 @@ function activeNavRoute(route, current = navRouteOf(router.current.route)) {
     const page = settingsSectionOf(router.current.params?.section);
     return current === 'system' && route === 'system/' + settingsGroupOf(page);
   }
+  if (section === 'chatlist') return ['chatlist', 'chat', 'session'].includes(current);
   if (section === 'activity') {
     const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals' };
     return route === 'activity/' + (current === 'activity' ? router.current.params.dimension : related[current]);

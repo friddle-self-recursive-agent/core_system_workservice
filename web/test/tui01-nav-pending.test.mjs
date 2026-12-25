@@ -77,6 +77,7 @@ test('系统、对象和运行时按使用场景归组，秘密管理与 Alias �
   assert.deepEqual(groups['系统管理'],['concepts','designdoc','work-traces']);
   assert.deepEqual(groups['对象编辑'],['obj','chatlist','tree','workflow-design','system/providers','secrets','aliases']);
   assert.deepEqual(groups['运行时'],['workflows','activity/events','activity/reports','activity/approvals','activity/sessions']);
+  assert.match(treeSrc[0], /\['chatlist', '会话列表',/);
   assert.doesNotMatch(treeSrc[0], /\['(?:welcome|skills|providers|connectors|report|builtins)',/);
   for(const route of ['approvals','chatlist','agent-design','proposals','tags','builtins','events']) {
     assert.ok(main.includes(".route('" + route + "'"),route+' 深链必须保留');
@@ -97,4 +98,17 @@ test('T-UI-01 全站源码零豆腐块字形 / 零黑话展示', () => {
     assert.ok(!s.includes('（规则 1）'), f + ' 零「（规则 1）」展示');
     assert.ok(!s.includes('原首页对话入口'), f + ' 零内部黑话展示');
   }
+});
+
+test('对象编辑的会话列表和运行时的 Agent 会话各自只选中自己的入口', () => {
+  const src = read('web/src/main.js');
+  const code = src.slice(src.indexOf('function activeNavRoute('), src.indexOf('function navItemHtml('));
+  const router = { current: { route: 'activity', params: { dimension: 'sessions' } } };
+  const active = Function('router', code + '\nreturn activeNavRoute;')(router);
+  for (const route of ['chatlist', 'chat', 'session']) {
+    assert.equal(active('chatlist', route), true);
+    assert.equal(active('activity/sessions', route), false);
+  }
+  assert.equal(active('activity/sessions'), true);
+  assert.equal(active('chatlist'), false);
 });

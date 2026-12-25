@@ -23,6 +23,16 @@ export const RUN_TERMINAL = Object.freeze(['done', 'converged', 'failed', 'cance
 /** run 终态判定单点（#398；在途=任何不在册形态）。 */
 export function isTerminalRunStatus(st) { return RUN_TERMINAL.includes(String(st || '')); }
 
+// The worker's sessionId can be a CLI resume key. Only an explicit chat
+// origin is a link to a conversation. Its normal owner checks still apply.
+export function runChatLink(run, trace) {
+  const anchor = run?.involved || trace?.trigger?.involved;
+  if (trace?.trigger?.involved && trace.trigger.involved !== anchor) return '';
+  const sid = /^Session\/cored\/(sc-[A-Za-z0-9_-]+)$/.exec(anchor || '')?.[1];
+  return sid ? '<a class="lk run-chat-origin" data-nogo="1" href="#/session/' + encodeURIComponent(sid) +
+    '" title="' + esc(tr('打开原会话查看上下文')) + '">' + esc(tr('返回 Chat 会话')) + '</a>' : '';
+}
+
 /** run 序号读取：run / no / runNo 三种投影兼容，缺号=空串。 */
 export function runSeqOf(run) {
   if (!run || typeof run !== 'object') return '';

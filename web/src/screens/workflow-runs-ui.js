@@ -1,7 +1,7 @@
 import { displayButton } from './workflow-display.js';
 import { catalogLabel } from './workflow-catalog.js';
 import { runActionsHtml } from './run-actions.js';
-import { phaseLabel } from './run-identity.js';
+import { phaseLabel, runChatLink } from './run-identity.js';
 /* workflow-runs-ui.js —— #154 运行记录一层 workflow tab + 真分页器（纯函数，node 直测）。
  * 从 workflows.js 拆出（R-ENG-7 #55 ≤800 行纪律）；形态：tab=名称+运行中徽标、「全部」恢复不过滤、
  * 分页器=上一页/下一页+计数形态+每页 25/50 可选。 */
@@ -102,7 +102,7 @@ export function wfRunRowHtml(r, workflowLabel) {
   const no = r && (r.run != null ? r.run : (r.no != null ? r.no : ''));
   if (!wf && (no == null || no === '')) return '';
   const started = r && (r.startedAt || r.at || r.ts);
-  const invChips = String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
+  const invChips = runChatLink(r) || String((r && r.involved) || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 3).map((x) => {
     const rt = involvedRoute(x);
     const chars=Array.from(x);
     const label=chars.length>32 ? '…'+chars.slice(-31).join('') : x;
