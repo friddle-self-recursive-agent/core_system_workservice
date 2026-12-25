@@ -6,16 +6,24 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
+
+// guardedKind reports whether deleting an object of this kind must check
+// references first. Every lifecycle input is guarded; a synced Doc page is a
+// projection, not a declaration.
+func guardedKind(kind string) bool {
+	return scheme.SystemInput(kind) && kind != schemelib.KindDoc && kind != "DesignDoc"
+}
 
 // Check in the writer transaction, not only in the console. A direct DELETE
 // or a stale plan cannot remove the target of a newly committed dependency.
 func guardReferences(tx interface {
 	Query(string, ...any) (*sql.Rows, error)
 }, kind, scope, name string) error {
-	if kind != schemelib.KindProvider && kind != schemelib.KindCapability && kind != schemelib.KindServiceDesc && kind != schemelib.KindSystemScheme {
+	if !guardedKind(kind) {
 		return nil
 	}
 	rows, err := tx.Query("SELECT kind,scope,name,content FROM doc WHERE kind NOT IN ('SessionLog','Report','Judge','DocumentDiff','User','Task','ChangePlan')")
@@ -38,7 +46,7 @@ func guardReferences(tx interface {
 }
 
 func (r *GitRepo) guardGitReferences(ctx context.Context, kind, scope, name string) error {
-	if kind != schemelib.KindProvider && kind != schemelib.KindCapability && kind != schemelib.KindServiceDesc && kind != schemelib.KindSystemScheme {
+	if !guardedKind(kind) {
 		return nil
 	}
 	target := kind + "/" + scope + "/" + name

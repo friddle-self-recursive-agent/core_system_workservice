@@ -143,6 +143,7 @@ type designLifecycleRequest struct {
 	Path         string          `json:"path"`
 	BaseSha      string          `json:"baseSha"` // 必填：打开时读到的 HEAD 正文 blob sha（乐观锁）
 	Confirm      bool            `json:"confirm"` // delete 必填 true：物理删除不可恢复，须二次确认
+	Force        bool            `json:"force,omitempty"` // delete：已有引用时仍要删除（引用方未清理，显式担责）
 	FieldManager string          `json:"fieldManager"`
 	ReasonRef    string          `json:"reasonRef"`
 	DryRun       bool            `json:"dryRun"`
@@ -837,6 +838,26 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		return http.StatusOK, out
 	}
+	// 引用查询：谁指向这篇文档（同仓文档的链接/地址 + 实例对象里的 descRef 等）。
+	// 只读；删除前的预检与发布前的一致性扫描都用它。
+	mux.HandleFunc("GET /v1/design-docs/impact", func(w http.ResponseWriter, r *http.Request) {
+		if designDocs == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "设计文档面未装配（cored 缺 --design-repo）"})
+			return
+		}
+		q := r.URL.Query()
+		repo, docPath := strings.TrimSpace(q.Get("repo")), strings.TrimSpace(q.Get("path"))
+		if repo == "" || docPath == "" || docrepo.ValidateDocPath(docPath) != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "需要 repo 与有效的文档 path"})
+			return
+		}
+		if _, err := designDocs.Read(repo, docPath); err != nil {
+			writeDesignDocErr(w, err)
+			return
+		}
+		refs := collectDesignDocReferences(r.Context(), designDocs, objects, sch, repo, docPath)
+		writeJSON(w, http.StatusOK, map[string]any{"repo": repo, "path": docPath, "documents": refs.Documents, "objects": refs.Objects})
+	})
 	mux.HandleFunc("POST /v1/design-docs/apply-batch", designBatchHandler(applyOne, logApproval))
 	mux.HandleFunc("POST /v1/design-docs/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req designApplyRequest
@@ -871,11 +892,29 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return http.StatusBadRequest, map[string]any{"error": "缺 baseSha——停用/恢复/删除须携带打开时读到的 HEAD sha"}
 		}
 		resource := docrepo.ObjectKey(req.Repo, req.Path)
+		var refs designDocReferences
+		withReferences := func(out map[string]any) map[string]any {
+			if action == docrepo.ActionDelete {
+				out["references"] = refs.Documents
+				out["objectReferences"] = refs.Objects
+			}
+			return out
+		}
+		if action == docrepo.ActionDelete {
+			refs = collectDesignDocReferences(r.Context(), designDocs, objects, sch, req.Repo, req.Path)
+		}
 		if action == docrepo.ActionDelete && !req.DryRun && !req.Confirm {
 			// 未确认=409 携 needsConfirm，零副作用；调用方据此弹二次确认后带 confirm=true 重发。
-			return http.StatusConflict, map[string]any{
+			return http.StatusConflict, withReferences(map[string]any{
 				"error": "物理删除不可恢复（正文与元数据侧车一并移除）——请二次确认", "needsConfirm": true, "resource": resource,
-			}
+			})
+		}
+		if action == docrepo.ActionDelete && !req.DryRun && !req.Force && len(refs.Documents)+len(refs.Objects) > 0 {
+			// 仍有对象或文档指向它：先清理引用再删，或显式 force 担责。
+			return http.StatusConflict, withReferences(map[string]any{
+				"error": fmt.Sprintf("仍有 %d 篇文档、%d 个对象引用该文档，请先更新引用后再删除；确认忽略时携带 force=true", len(refs.Documents), len(refs.Objects)),
+				"needsForce": true, "resource": resource,
+			})
 		}
 		prov := docrepo.Provenance{TriggerRun: req.TriggerRun, TriggerEvent: req.TriggerEvent, TriggerIssue: req.TriggerIssue}
 		if err := prov.Validate(); err != nil {
@@ -897,7 +936,10 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		out["resource"] = resource
 		out["dryRun"] = req.DryRun
 		out["sidecar"] = res.Sidecar
-		return http.StatusOK, out
+		if action == docrepo.ActionDelete && req.Force && len(refs.Documents)+len(refs.Objects) > 0 {
+			out["forced"] = true
+		}
+		return http.StatusOK, withReferences(out)
 	}
 	mux.HandleFunc("POST /v1/design-docs/lifecycle", func(w http.ResponseWriter, r *http.Request) {
 		var req designLifecycleRequest
@@ -913,7 +955,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 	mux.HandleFunc("DELETE /v1/design-docs/{repo}/{path...}", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		req := designLifecycleRequest{Action: docrepo.ActionDelete, Repo: r.PathValue("repo"), Path: r.PathValue("path"),
-			BaseSha: q.Get("baseSha"), Confirm: q.Get("confirm") == "true", FieldManager: q.Get("fieldManager"),
+			BaseSha: q.Get("baseSha"), Confirm: q.Get("confirm") == "true", Force: q.Get("force") == "true", FieldManager: q.Get("fieldManager"),
 			ReasonRef: q.Get("reasonRef"), DryRun: q.Get("dryRun") == "true"}
 		if r.ContentLength > 0 {
 			var body designLifecycleRequest
@@ -935,6 +977,9 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			}
 			if !body.DryRun {
 				body.DryRun = req.DryRun
+			}
+			if !body.Force {
+				body.Force = req.Force
 			}
 			body.Action, body.Repo, body.Path = docrepo.ActionDelete, req.Repo, req.Path
 			req = body

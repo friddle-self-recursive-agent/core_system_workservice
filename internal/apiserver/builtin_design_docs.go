@@ -173,6 +173,20 @@ func (b bundledDesignDocs) Lifecycle(ctx context.Context, action string, req doc
 	return writer.Lifecycle(ctx, action, req)
 }
 
+// References 引用查询转发：内置文档不来自可写仓，没有可扫描的同仓文档。
+func (b bundledDesignDocs) References(repo, target string) ([]docrepo.Reference, error) {
+	if strings.TrimSpace(repo) == builtinDesignRepo {
+		return nil, nil
+	}
+	reader, ok := b.DesignDocs.(interface {
+		References(string, string) ([]docrepo.Reference, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	return reader.References(repo, target)
+}
+
 func BuiltinFiles() (map[string][]byte, error) {
 	files := map[string][]byte{}
 	b := bundledDesignDocs{}
