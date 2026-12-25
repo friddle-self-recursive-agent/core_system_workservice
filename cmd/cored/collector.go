@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type collectedSignal struct {
@@ -43,29 +44,29 @@ func (b *nodeExecuteBridge) collectSource(ctx context.Context, p collector.Polic
 		return empty, "reader-unavailable"
 	}
 
-	agentScope, agentName, ok := qualifiedRuntimeRef(p.Agent, "Agent")
+	agentScope, agentName, ok := qualifiedRuntimeRef(p.Agent, schemelib.KindAgent)
 	if !ok {
 		return empty, "unsupported-reader"
 	}
-	agent, e := b.repo.Get(ctx, "Agent", agentScope, agentName)
+	agent, e := b.repo.Get(ctx, schemelib.KindAgent, agentScope, agentName)
 	if e != nil || agent == nil {
 		return empty, "reader-missing"
 	}
 	ctx = agentDocumentContext(ctx, agent, b.sch, b.runtimePermission.Load())
-	scope, name, ok := qualifiedRuntimeRef(s.Provider, "Provider")
-	opsScope, connector, valid := qualifiedRuntimeRef(s.Ops, "ConnectorOps")
+	scope, name, ok := qualifiedRuntimeRef(s.Provider, schemelib.KindProvider)
+	opsScope, connector, valid := qualifiedRuntimeRef(s.Ops, schemelib.KindConnectorOps)
 	if !ok || !valid || scope != opsScope {
 		return empty, "unsupported-binding"
 	}
 	if !repository.DocumentAllowed(ctx, scope, "read") || !repository.DocumentAllowed(ctx, scope, "call") {
 		return empty, "reader-denied"
 	}
-	provider, e := b.repo.Get(ctx, "Provider", scope, name)
+	provider, e := b.repo.Get(ctx, schemelib.KindProvider, scope, name)
 	if e != nil || provider == nil {
 		return empty, "provider-missing"
 	}
 
-	obj, e := b.repo.Get(ctx, "ConnectorOps", opsScope, connector)
+	obj, e := b.repo.Get(ctx, schemelib.KindConnectorOps, opsScope, connector)
 	if e != nil || obj == nil {
 		return empty, "ops-missing"
 	}
