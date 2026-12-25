@@ -428,7 +428,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				}
 				next.Warnings = append(next.Warnings, decision.reason+"。"+decision.action)
 			}
-			carryCycle(p, &next, decision.action == replan)
+			carryCycle(p, &next, decision.action == replan && !decision.launchFailure)
 			if len(next.Blockers) > 0 {
 				next.MarkFailed(strings.Join(next.Blockers, "；"))
 			}
@@ -460,6 +460,7 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	}
 	return lc.Map{"plan": p, "revision": rv}, nil
 }
+
 // noteLaunchRetry carries the automatic replacement of a confirmed launcher
 // failure into the next plan: one more counted attempt, after a backoff, so a
 // broken launcher cannot spin. judgeExit has already checked the budget.

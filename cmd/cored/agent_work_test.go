@@ -69,6 +69,9 @@ func (s *workerMemoryStore) AppendSessionWriteback(_ context.Context, wb reposit
 func (s *workerMemoryStore) MemoryRows(context.Context, string, int) ([]repository.SessionWriteback, error) {
 	return s.rows, nil
 }
+func (s *workerMemoryStore) Get(context.Context, string, string, string) (*repository.Object, error) {
+	return nil, repository.ErrNotFound
+}
 func TestAgentWorkExperienceReuse(t *testing.T) {
 	src := &workerMemoryStore{}
 	r := &connectorAgentRuntime{repo: src}

@@ -66,6 +66,11 @@ export const appDialogs = {
     }
     return confirmP;
   },
+  forceDelete: (refs, target) => confirmModal({
+    title: tr('仍有引用的文档'), confirmText: tr('仍要删除'), danger: true,
+    body: '<div class="lh-17">' + esc(tr('仍有引用指向')) + '<b>' + esc(target) + '</b>' +
+      esc(tr('：')) + '<b>' + esc(refs) + '</b>' + esc(tr('。删除后这些引用将悬空，确定仍要删除？')) + '</div>',
+  }),
 };
 
 /**
@@ -101,6 +106,13 @@ export function bindDesignLifecycle(host, ctx, doc, { dialogs = appDialogs, relo
   host.querySelector('[data-dd-delete]')?.addEventListener('click', async () => {
     const word = deleteConfirmWord(doc.path);
     if (!await dialogs.delete(word, doc.repo + '/' + doc.path)) return;
-    await run('正在删除…', () => ctx.api.designDocDelete(doc.repo, doc.path, body(), ctx.signal), () => deleted?.());
+    await run('正在删除…', async () => {
+      const res = await ctx.api.designDocDelete(doc.repo, doc.path, body(), ctx.signal);
+      if (res?.ok || res?.data?.needsForce !== true || typeof dialogs.forceDelete !== 'function') return res;
+      const refs = [...(res.data.references || []), ...(res.data.objectReferences || [])]
+        .map(r => r?.path || r?.object).filter(Boolean).join('、');
+      if (!await dialogs.forceDelete(refs, doc.repo + '/' + doc.path)) return res;
+      return ctx.api.designDocDelete(doc.repo, doc.path, { ...body(), force: true }, ctx.signal);
+    }, () => deleted?.());
   });
 }

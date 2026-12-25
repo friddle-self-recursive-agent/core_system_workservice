@@ -129,3 +129,31 @@ test('目录：已停用视图入口随筛选走，行上带「已停用」标�
   assert.match(designCatalogueQuery(designFilters({ disabled: '1' })), /disabled=1&view=catalog/);
   assert.equal(designOrigin({ disabled: '1' }).disabled, '1');
 });
+
+test('删除：仍有引用时需再确认 force 才重发；取消则原因可见', async t => {
+  const html = designDocActionsHtml({ repo: 'sample', path: 'systems/shop/docs/goal.md' });
+  for (const allow of [false, true]) {
+    const { root } = host(t, html);
+    const calls = [];
+    const api = {
+      designDocLifecycle: async () => ({ ok: true, data: {} }),
+      designDocDelete: async (repo, path, body) => {
+        calls.push(body);
+        if (!body.force) return { ok: false, status: 409, error: '仍有 1 篇文档引用', data: { needsForce: true, references: [{ path: 'systems/shop/docs/other.md', kind: 'link' }], objectReferences: [] } };
+        return { ok: true, data: { action: 'delete' } };
+      },
+    };
+    let left = 0, ask = null;
+    bindDesignLifecycle(root, { api }, { repo: 'sample', path: 'systems/shop/docs/goal.md', sha: 'sha-9' }, {
+      dialogs: { delete: async () => true, forceDelete: async (refs) => { ask = refs; return allow; } },
+      deleted: () => { left++; },
+    });
+    root.querySelector('[data-dd-delete]').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls.length, allow ? 2 : 1);
+    assert.equal('force' in calls[0], false);
+    assert.match(ask, /other\.md/);
+    assert.equal(left, allow ? 1 : 0);
+    if (!allow) assert.match(root.querySelector('[data-dd-export-status]').textContent, /未执行/);
+  }
+});
