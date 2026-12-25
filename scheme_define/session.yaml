@@ -47,6 +47,7 @@ spec:
         docValidate: ?object
         oneShotRef: ?ref
         sharedWorkflowsOnly: ?bool
+        systemGroupLimits: "?[]{systemGroup: string, maxConcurrent: int}"
         designSections: "?[]{scope: string, key: string, title: string, description: ?string}"
         legacyBindings: "?[]{sourceRef: ref, sourceRevision: int, systemGroup: ?string, family: string, designKey: ?string}"
         documentDiffRefs: ?[]ref
