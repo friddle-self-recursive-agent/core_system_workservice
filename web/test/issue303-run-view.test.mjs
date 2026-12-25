@@ -15,12 +15,8 @@ const delFn = () => listSrc.slice(listSrc.indexOf('export function deleteRunFlow
 
 test('#303 ①：删除运行记录收进「…」菜单 + run 号逐字确认（破坏性动作不再裸露一键直达）', () => {
   const body = runFn()
-  assert.match(body, /data-wf-run-menu/, '「…」操作菜单锚在场')
-  assert.match(body, /data-wf-run-menu-pop/, '菜单浮层锚在场（默认收起）')
-  assert.match(body, /data-wf-run-menu-pop hidden/, '浮层默认隐藏——不与 converged run 同屏裸露红钮')
-  assert.match(body, /aria-controls="run-actions"/, '菜单按钮无障碍标注')
-  // 删除项仍在菜单内（终态才渲染的同一委托形态）
-  assert.match(body, /data-wf-run-del=/, '删除项形态保留（走全局 deleteRunFlow 委托）')
+  assert.match(body, /actionBar\('run-actions'/, '运行操作使用共享菜单')
+  assert.match(body, /isTerminalRun\(run.status\) && \{label:'删除这条运行记录',variant:'danger',attrs:'data-wf-run-del=/, '仅终态允许删除，危险动作必须收在更多中')
   const del = delFn()
   assert.match(del, /data-run-del-input/, '确认弹层带 run 号输入框')
   assert.match(del, /okBtn\.disabled = true/, '确认键默认禁用（不逐字匹配不放行）')

@@ -2,6 +2,10 @@ import { esc } from '../core/format.js';
 
 // Decorative SVGs inherit the control's colour. The enclosing link or button supplies the label.
 const paths = new Map(Object.entries({
+  concepts: 'M2 12h4l3-8 5 16 3-8h5M4 5h1m14 14h1',
+  'system/pools': 'M2 6l10-4 10 4-10 4zM2 12l10 4 10-4M2 18l10 4 10-4',
+  folder: 'M3 6V4h6l3 3h9v13H3zM3 10h18',
+  component: 'M7 4h14v16H7v-4m0-6V8M3 7h8v4H3zM3 14h8v4H3z',
   home: 'M3 10 12 3l9 7v10H15v-7H9v7H3z',
   approvals: 'M8 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3M8 3h8v4H8zM8 14l3 3 6-6',
   tasks: 'm3 6 1.5 1.5L8 4m3 2h10M3 13l1.5 1.5L8 11m3 2h10M4 20h1m6 0h10',
@@ -23,6 +27,7 @@ const paths = new Map(Object.entries({
   next: 'm9 6 6 6-6 6',
   report: 'M4 3v18h16M9 16v-4m5 4V6m5 10V9',
   plus: 'M5 12h14M12 5v14',
+  'system/providers': 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4m-6 4v-4h12v4',
   'system/models': 'M12 2 3 8v8l9 6 9-6V8zM3 8l9 6 9-6M12 14v8M7.5 5l9 6',
   'system/agents': 'M15 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-3a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v3',
   'system/memory': 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0',
@@ -32,7 +37,7 @@ const paths = new Map(Object.entries({
 }));
 
 export function icon(name, fallback = '') {
-  const d = paths.get(name);
+  const d = paths.get(({ 'system/aliases': 'link', aliases: 'link', sessions: 'chatlist', reports: 'report' })[name] || name);
   return d ? '<svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
     'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'
     : esc(fallback);

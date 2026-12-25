@@ -211,7 +211,7 @@ export async function render(el, ctx) {
     <span>${admin ? '' : '登录系统管理员账号可查看系统及变更记录。'}</span><button class="btn" data-refresh>刷新</button></header>
     ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states, data.plans?.find(p=>p.receipt===current.stateReceipt)) + controls(data) :
       directory(rows, entry, !!ctx.api.systemFacets && !facets?.ok)}
-    ${current ? '<div data-plans></div>' : ''}
+    ${current && entry.tab!=='plans' ? '<div data-plans></div>' : ''}
     <details class="sm-extra" ${!admin || entry.designLoop==='1' || entry.tab==='plans'&&!current ? 'open' : ''}>
     <summary>${current ? '依赖关系' : '注册概念、依赖关系与全局操作'}</summary>
     ${admin && !current ? controls(data) : ''}

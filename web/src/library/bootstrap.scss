@@ -38,6 +38,7 @@ $enable-dark-mode: false;
 
 .cc-app {
   @import "bootstrap/scss/buttons";
+  @import "bootstrap/scss/dropdown";
   @import "bootstrap/scss/forms/labels";
   @import "bootstrap/scss/forms/form-control";
   @import "bootstrap/scss/forms/form-select";

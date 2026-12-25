@@ -1,11 +1,14 @@
-import { displayButton, editDisplay } from './workflow-display.js';
+import { actionBar } from '../ui/kit.js';
+import { createNodeInspector } from './workflow-node-inspector.js';
+import { renderAssistant } from './workflow-receipt.js';
+import { editDisplay } from './workflow-display.js';
 import { requestHtml } from './one-shot.js';
-import { runActionsHtml, performRunAction } from './run-actions.js';
+import { runActionItems, performRunAction } from './run-actions.js';
 import { readRunBugDoc, runBugDocHtml } from './workflow-bug-doc.js';
 import { detailScreen } from './workflow-definition-screen.js';
 import { esc, trunc, relAge } from '../core/format.js';
 import { runDisplayTitle } from './run-title.js';
-import { chip, chipGo, emptyBox } from '../render/chips.js';
+import { chip, chipGo, emptyBox, objRoute } from '../render/chips.js';
 import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
@@ -26,7 +29,7 @@ import { planReportHtml, readPlanRunReport, reportHeading } from './plan-run-rep
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { runGrantedInLedger } from './approvals-model.js';
 import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
-import { runConfigButton, runConfigEditorLink, openRunConfigPreview } from './run-config-preview.js';
+import { openRunConfigPreview } from './run-config-preview.js';
 // 原导出面原样保留（main.js / events.js / 既有测试均从本文件 import）。
 export {
   wfAnchorOfRoute, wfClock, wfElapsed, wfAttention, phaseGraphHtml, templatesSectionHtml,
@@ -87,11 +90,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   let traceError = false;
   el.innerHTML = '<div class="view-inner run-detail" data-run-detail></div>';
   const shell = el.querySelector('[data-run-detail]');
+  const inspector = createNodeInspector(shell, stamp, hydrateSection);
   const current = () => shell.isConnected && hashOf() === stamp;
   const back = chipGo(tr('返回工作流'), 'wf/' + encodeURIComponent(name), 'mute');
   shell.addEventListener('click', event => {
     if (!event.target.closest('[data-run-display]')) return;
-    shell.querySelector('[data-wf-run-menu]')?.click();
     void editDisplay(ctx, run, 'run', change => {
       Object.assign(run, change);
       paint();
@@ -117,8 +120,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
 
   function paint() {
     if (!current() || !run) return;
+    // A poll must not collapse expanded messages or discard scroll positions in archived sessions.
+    const transcripts = new Map([...shell.querySelectorAll('[data-run-transcript][data-loaded="true"]')]
+      .map(item => [item.dataset.runTranscript, item]));
     const open = new Set([...shell.querySelectorAll('[data-run-section][open]')].map((row) => row.dataset.runSection));
-    if (shell.querySelector('[data-wf-run-menu]')?.getAttribute('aria-expanded') === 'true') return;
+    if (shell.querySelector('[data-kit-more][aria-expanded=true]')) return;
     const wf = String(run.workflow || name);
     const planRun = String(run.involved || '').startsWith('ChangePlan/');
     const backRun = '#/wf/' + encodeURIComponent(wf) + '/r/' + runNo;
@@ -154,22 +160,21 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const control = manualControlCardHtml(run, tr);
     const sourceWorkflow = run.runRequest?.sourceWorkflow?.split('/').pop() || wf;
     const schemeTarget = { kind: 'Workflow', scope: run.workflowScope || 'global', name: wf };
-    const deleteAction = isTerminalRun(run.status)
-      ? '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-run-del="' + esc(no) +
-        '" data-nogo="1">' + esc(tr('删除这条运行记录')) + '</button>' : '';
-    const menu = '<div class="run-menu"><button type="button" class="btn btn-ghost sm" data-wf-run-menu aria-expanded="false" aria-controls="run-actions">' +
-      esc(tr('更多操作')) + '</button><div data-wf-run-menu-pop hidden id="run-actions">' +
-      displayButton('run', runNo) + runConfigButton(tr('查看工作流配置'), { ...schemeTarget, tab: 'scheme' }) +
-      runConfigButton(tr('设计文档'), { ...schemeTarget, tab: 'design' }) +
-      runConfigEditorLink(schemeTarget, tr('编辑工作流配置')) + deleteAction + '</div></div>';
+    const config = (label, tab) => ({ label, attrs:'data-run-config="' + esc(JSON.stringify({ ...schemeTarget,tab })) + '"' });
+    const menu = actionBar('run-actions', [
+      ...runActionItems(run),
+      !planRun && {label:'验收报告',route:backRun.slice(2)+'?tab=acceptance'},
+      (run.metrics || run.llmSnapshots?.length) && {label:'耗时与用量',route:'metrics/workflows?wf=' + encodeURIComponent(wf) + '&run=' + runNo},
+      config('查看工作流配置','scheme'), config('设计文档','design'),
+      {label:'编辑工作流配置',route:objRoute('Workflow',schemeTarget.scope,wf)+'/edit',attrs:'data-run-config-editor'},
+      {label:'编辑名称和介绍',attrs:'data-nogo="1" data-run-display="' + runNo + '"'},
+      isTerminalRun(run.status) && {label:'删除这条运行记录',variant:'danger',attrs:'data-wf-run-del="' + esc(no) + '" data-nogo="1"'},
+    ]);
     const rawTitle = (run.titleSource !== 'manual' && runTrace?.bugDoc?.title) || runDisplayTitle(run);
     const autoTitle = run.titleSource !== 'manual' && (rawTitle === wf || rawTitle.startsWith(wf + '@'));
     const heading = autoTitle ? run.workflowTitle || wfDecl?.title || wfDecl?.spec?.title || tr('工作流运行') : rawTitle || tr('工作流运行');
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '<div class="run-detail-actions">' +
-      (!planRun ? '<a class="btn sm" href="' + esc(backRun) + '?tab=acceptance">' + esc(tr('验收报告')) + '</a>' : '') +
-      (run.metrics || run.llmSnapshots?.length ? chipGo(tr('耗时与用量'), 'metrics/workflows?wf=' +
-        encodeURIComponent(wf) + '&run=' + runNo, 'mute') : '') + menu +
-      runActionsHtml(run) +
+      menu +
       '</div></div>' +
       '<header class="run-detail-heading"><div><h1><span data-run-title="1" data-run="' + runNo + '">' +
       esc(trunc(heading, 110)) + '</span></h1><div class="run-detail-meta"><span class="mono">#' + runNo +
@@ -189,16 +194,24 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         events: [...new Map([...(runTrace.events || []).map((e) => [e.eventId, e]), ...earlierEvents]).values()],
         eventNextUntil: nextEventPage ?? runTrace.eventNextUntil,
       }, wfDecl, children, ctx.store, control ? '<div data-run-control>' + control + '</div>' : '', approvalActions());
+    for (const placeholder of shell.querySelectorAll('[data-run-transcript]')) {
+      const previous = transcripts.get(placeholder.dataset.runTranscript);
+      if (previous) {
+        placeholder.replaceWith(previous);
+        transcripts.delete(placeholder.dataset.runTranscript);
+      }
+    }
     for (const node of shell.querySelectorAll('[data-run-node-toggle]')) {
       if (nodeChoices.has(node.dataset.runNodeToggle)) node.open = nodeChoices.get(node.dataset.runNodeToggle);
     }
     for (const section of shell.querySelectorAll('[data-run-section]')) {
       if (open.has(section.dataset.runSection)) {
         section.open = true;
-        void hydrateSection(section);
+        if (!section.closest('[data-node-page]') || section.querySelector(':scope > [data-run-llm]')) void hydrateSection(section);
       }
     }
-    if (runTrace && !originFocused) originFocused = focusQuestionOrigin(shell, stamp, hydrateSection);
+    inspector.restore();
+    if (runTrace && !originFocused) originFocused = focusQuestionOrigin(shell, stamp, inspector.reveal);
     paintRunControlBox();
   }
 
@@ -209,6 +222,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       panel.innerHTML = llmPanelHtml(snaps);
       bindLLMPanel(panel, snaps, { key: runNo + ':' + section.dataset.runSection });
     }
+    if (section.closest('[data-run-node][hidden], [data-node-page][hidden]')) return;
     const live = section.querySelector(':scope > [data-run-live-session]');
     if (live && !live.dataset.loaded) {
       live.dataset.loaded = 'true';
@@ -232,7 +246,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
             } else {
               const raw = events.map((e) => e.text || e.message || e.involved || e.type).join('\n');
               const model = { raw };
-              live.innerHTML = sessionLogTurnsHtml(parseSessionTurns(model), model);
+              live.innerHTML = sessionLogTurnsHtml(parseSessionTurns(model), model, { renderAssistant });
             }
           }
         } else if (spawn.logPath) {
@@ -267,7 +281,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     }
     own.dataset.loaded = 'true';
     if (!source) {
-      own.innerHTML = sessionLogTurnsHtml(parseSessionTurns(body), body);
+      own.innerHTML = sessionLogTurnsHtml(parseSessionTurns(body), body, { renderAssistant });
       bindSessionTranscript(own, ctx);
       return;
     }
@@ -364,7 +378,8 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   }
 
   shell.addEventListener('toggle', (e) => {
-    if (e.target.open && e.target.matches('[data-run-section]')) void hydrateSection(e.target);
+    if (e.target.matches('[data-run-node-toggle]')) nodeChoices.set(e.target.dataset.runNodeToggle,e.target.open);
+    if (e.target.open && e.target.matches('[data-run-section]') && !e.target.closest('[hidden]')) void hydrateSection(e.target);
   }, true);
   shell.addEventListener('click', async (e) => {
     if (e.target.closest('[data-report-download]') && planReport?.archive?.markdown) {
@@ -379,9 +394,6 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     if (summary) nodeChoices.set(summary.parentElement.dataset.runNodeToggle, !summary.parentElement.open);
     const config = e.target.closest('[data-run-config]');
     if (config) {
-      shell.querySelector('[data-wf-run-menu]')?.setAttribute('aria-expanded', 'false');
-      const pop = shell.querySelector('[data-wf-run-menu-pop]');
-      if (pop) pop.hidden = true;
       void openRunConfigPreview(ctx, config, run);
       return;
     }
@@ -407,12 +419,6 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         more.disabled = false;
       }
     }
-    const menu = e.target.closest('[data-wf-run-menu]');
-    if (menu) {
-      const open = menu.getAttribute('aria-expanded') !== 'true';
-      menu.setAttribute('aria-expanded', String(open));
-      shell.querySelector('[data-wf-run-menu-pop]').hidden = !open;
-    }
     const btn = e.target.closest('[data-gate-act]');
     if (!btn || !run || !isApprovalGate(run)) return;
     const grant = btn.dataset.gateAct === 'grant';
@@ -437,15 +443,6 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     void refreshFace();
     void ctx.api.snapshot().then((s) => { if (s.ok) ctx.store.init(s.data); });
   });
-  const controller = new AbortController();
-  window.addEventListener('hashchange', () => controller.abort(), { once: true });
-  document.addEventListener('keydown', (e) => {
-    if (!current()) return;
-    if (e.key === 'Escape' && shell.querySelector('[data-wf-run-menu][aria-expanded=true]')) {
-      shell.querySelector('[data-wf-run-menu]').setAttribute('aria-expanded', 'false');
-      shell.querySelector('[data-wf-run-menu-pop]').hidden = true;
-    }
-  }, { signal: controller.signal });
 
   const paintRunControlBox = () => {
     const cEl = shell.querySelector('[data-run-control]');

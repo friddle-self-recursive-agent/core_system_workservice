@@ -1,3 +1,4 @@
+import { actionBar, btn } from '../ui/kit.js';
 import { workFilters, proposalWork } from './work-ui.js';
 import { newProposal } from './new-proposal.js';
 import { designDocErrorHtml, showDesignReadFailure } from './design-reader-retry.js';
@@ -21,12 +22,12 @@ import { t as tr } from '../core/i18n.js';
 import { humanWord } from '../core/human-words.js';
 import { landingAnchorOf } from '../core/trace.js';
 import { seedSharedScope, setSharedScope, SCOPE_ALL } from '../core/scope-state.js';
-import { listPagerHtml, listRoute } from '../core/paged-list.js';
+import { listPagerHtml, listRoute, listStateOf } from '../core/paged-list.js';
 import { bindDesignFilters, designFiltersHtml, designScopeLabel, designTagRailHtml } from './design-filters.js';
 import { designFilters, designListRoute, designOrigin, withDesignOrigin, designDocRoute,
   designCatalogueQuery, saveDesignFilters, rememberDesignPage, bindDesignNavigation } from './design-navigation.js';
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
-import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, newReferenceLink, typeLabel } from './design-hierarchy.js';
+import { bindCatalogueTree, catalogueTree, bindFamily, familyDisclosure, hierarchyMeta, referenceRoute, newReferenceLink, typeLabel } from './design-hierarchy.js';
 
 /* ---------- 视图态 ---------- */
 // #161 系统树重做：tab 行 scope（与 #156 objlist 同源共享态）+ 全树即时搜索 + kind 列表分页。
@@ -381,16 +382,20 @@ function treeScreen(el, ctx) {
  * 纯函数无 DOM，供 node 单测直测。 */
 export function designDocActionsHtml(sel) {
   if (!sel || !sel.repo || !sel.path) return '';
-  const pdf = '<button type="button" class="btn btn-chip sm" data-dd-export-pdf>' + esc(tr('导出 PDF')) + '</button>' +
-    '<span class="small" role="status" data-dd-export-status></span>';
-  const history = '<button type="button" class="btn btn-chip sm" data-dd-history>' + esc(tr('查看历史')) + '</button>' + ' ' + pdf;
-  const fork = newReferenceLink({},sel) + ' <a class="lk" href="#/' + esc(listRoute('fork',{ref:'DesignDoc/'+sel.repo+'/'+sel.path})) + '">Fork</a> ';
-  if (sel.readOnly) return fork + history;
-  /* #280：功能巡检写入入口（异常/优化/失效分 scope 核对）。 */
-  return '<button type="button" class="btn btn-primary sm" data-dd-chatfix title="' +
-    esc(tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性')) + '">' + esc(tr('修改文档')) + '</button> ' + fork + history + ' ' +
-    '<a class="btn btn-chip sm" href="#/' + esc(withDesignOrigin('designdoc-inspection/' + encodeURIComponent(sel.repo) + '/' + encodeURIComponent(sel.path))) +
-    '" title="' + esc(tr('异常/优化/失效 分 scope 核对，结论以建议写入')) + '">' + esc(tr('功能巡检')) + '</a>';
+  const {repo, path, readOnly} = sel;
+  const system = /^systems\/([^/]+)\/docs\//.exec(path)?.[1];
+  const ref = 'DesignDoc/' + repo + '/' + path;
+  return actionBar('doc-actions', [
+    !readOnly && { label:'修改文档', variant:'primary', attrs:'data-dd-chatfix', title:tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性') },
+    { label:'查看历史', attrs:'data-dd-history' },
+    { label:'导出 PDF', attrs:'data-dd-export-pdf' },
+    { label:'新增下级资料', route:referenceRoute({},sel) },
+    { label:'Fork', route:listRoute('fork',{ref}) },
+    system && repo !== 'cored-builtin' && { label:'文档对齐修复', route:listRoute('document-alignment',{system,repo}) },
+    !readOnly && { label:'功能巡检', route:withDesignOrigin('designdoc-inspection/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path)),
+      title:tr('异常/优化/失效 分 scope 核对，结论以建议写入') },
+    repo === 'cored-builtin' && !readOnly && { label:'编辑、版本与还原', route:listRoute('builtins',{ref}) },
+  ]) + '<span class="small" role="status" data-dd-export-status></span>';
 }
 
 /** 2026-12-04 用户裁决：「修改文档」不再弹窗——进独立三栏详情页（左原文件 / 中对话 /
@@ -431,12 +436,6 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const actions = el.querySelector('[data-dd-actions]');
   if (actions) {
     actions.innerHTML = designDocActionsHtml({ repo, path, readOnly: res.data?.readOnly });
-    const system = /^systems\/([^/]+)\/docs\//.exec(path)?.[1];
-    if (system && repo !== 'cored-builtin') actions.insertAdjacentHTML('afterbegin', alignLink(system, repo));
-    if (repo === 'cored-builtin' && !res.data?.readOnly) {
-      actions.insertAdjacentHTML('afterbegin', '<a class="btn btn-chip sm" href="#/builtins?ref=' +
-        encodeURIComponent('DesignDoc/' + repo + '/' + path) + '">' + esc(tr('编辑、版本与还原')) + '</a> ');
-    }
     actions.querySelector('[data-dd-history]').addEventListener('click', () => showDesignDocumentHistory(ctx, repo, path));
     bindPDFExport(actions, ctx, repo, path, res.data?.sha);
     bindDesignDocChat(el, ctx, { repo, path });
@@ -524,11 +523,11 @@ function designDocScreen(el, ctx) {
     const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system_group, origin.system, typeLabel(origin.docType),
       origin.tag && '#' + origin.tag].filter(Boolean).join(' · ');
     el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
-      '<a class="btn btn-ghost sm" href="#/' + esc(back) + '">' + esc(tr('← 设计文档')) +
-      '</a><div data-dd-heading><h1>' + esc(path.split('/').at(-1).replace(/\.md$/i, '')) +
+      btn('← 设计文档', {route:back, variant:'ghost'}) +
+      '<div data-dd-heading><h1>' + esc(path.split('/').at(-1).replace(/\.md$/i, '')) +
       '</h1></div>' +
       (origin ? '<nav class="dd-neighbors" aria-label="' + esc(tr('文档导航')) + '"></nav>' : '') +
-      '<span data-dd-actions></span></div>' +
+      '<div data-dd-actions></div></div>' +
       '<div class="design-doc-ref small faint" data-dd-ref><code>' + esc(repo + '/' + path) + '</code>' +
       (source ? '<a class="dd-origin" href="#/' + esc(back) + '">' + esc(tr('来源') + ' · ' + source) + '</a>' : '') + '</div>' +
       '<section class="workspace-surface workspace-document" data-dd-body role="status">' + esc(tr('正在读取正文…')) + '</section></div>';
@@ -983,7 +982,10 @@ function systemScreen(el, ctx) {
 
 export function render(el, ctx) {
   const r = ctx.route;
-  if (r === 'tree') treeScreen(el, ctx);
+  if (r === 'tree') {
+    if (listStateOf().view === 'objects') treeScreen(el, ctx);
+    else void import('./system-directory.js').then(m => { if (!ctx.signal?.aborted) void m.render(el, ctx); });
+  }
   else if (r === 'designdoc') designDocScreen(el, ctx);
   else if (r === 'proposals' || r === 'prop' || r === 'proposal') proposalsScreen(el, ctx);
   else if (r === 's') systemScreen(el, ctx);

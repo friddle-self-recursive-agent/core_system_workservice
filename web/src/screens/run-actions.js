@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { oneShotDialog } from './one-shot.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -13,14 +14,20 @@ function actionLabel(action, status) {
   return '';
 }
 
-export function runActionsHtml(run) {
-  if (!Array.isArray(run?.controls) || !(run.run > 0) || !run.workflow) return '';
-  const buttons = run.controls.map(action => {
+export function runActionItems(run) {
+  if (!Array.isArray(run?.controls) || !(run.run > 0) || !run.workflow) return [];
+  return run.controls.map(action => {
     if (action === 'one-shot' && run.controls.includes('fork')) return '';
     const label = action === 'fork' && run.controls.includes('one-shot') ? 'Fork…' : actionLabel(action, run.status);
     if (!label) return '';
-    return `<button type="button" class="btn sm ${action === 'resume' ? 'btn-primary' : 'btn-chip'}" data-run-action="${action}" data-run-id="${Number(run.run)}" data-nogo="1"${pending.has(Number(run.run)) ? ' disabled' : ''}>${esc(label)}</button>`;
-  }).join('');
+    return { label, variant: action === 'resume' ? 'primary' : 'secondary',
+      attrs: 'data-run-action="' + action + '" data-run-id="' + Number(run.run) + '" data-nogo="1"' +
+        (pending.has(Number(run.run)) ? ' disabled' : '') };
+  }).filter(Boolean);
+}
+
+export function runActionsHtml(run) {
+  const buttons = runActionItems(run).map(item => btn(item.label, item)).join('');
   return buttons ? '<div class="wf-run-actions">' + buttons + '</div>' : '';
 }
 
@@ -33,8 +40,8 @@ export async function performRunAction(button, run, ctx, refresh) {
   const fork = action === 'fork';
   const retry = action === 'resume' && run.status === 'failed';
   pending.add(id);
-  const group = button.closest('.wf-run-actions');
-  const disable = value => group?.querySelectorAll('button').forEach(b => { b.disabled = value; });
+  const group = button.closest('.wf-run-actions,.kit-actions');
+  const disable = value => group?.querySelectorAll('[data-run-action]').forEach(b => { b.disabled = value; });
   disable(true);
   let reload = false;
   try {

@@ -81,7 +81,7 @@ test('侧栏保留文档与会话入口，关注报告可通过深链访问', ()
   assert.ok(!/💬|⑃|⧉/.test(treeSrc[0]), '零豆腐块');
   for (const w of ['（降级）', '（规则 1）']) assert.ok(!treeSrc[0].includes(w), '零黑话：' + w);
   /* #304：scheme 可调字段独立页退役——导航零入口，路由词从 NAV_TREE 移除（深链重定向到 Scheme 对象编辑器）。 */
-  for (const r of ['designdoc', 'chatlist']) {
+  for (const r of ['designdoc', 'activity/sessions']) {
     assert.match(treeSrc[0], new RegExp("\\['" + r + "', "), '路由词保留：' + r);
   }
   assert.match(main, /\.route\('report', \(\) => router\.go\(ATTENTION_OBJECT_ROUTE\)\)/);

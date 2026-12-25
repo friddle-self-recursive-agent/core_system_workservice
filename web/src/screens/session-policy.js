@@ -107,7 +107,7 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
         key + '" min="' + min + '" max="' + max + '" value="' + esc(m[key]) + '"><small>' + t(help) + '</small></label>').join('') +
       '</div></div></fieldset><div class="settings-actions"><span class="small faint" role="status">' + (saved ? t('Scheme 已保存') : '') +
       '</span>' + (canSave ? schemePreviewButton() + '<button class="btn btn-primary sm" type="submit" disabled>' + t('保存') + '</button>' : '') +
-      '</div></form>' +  + '</section>';
+      '</div></form>' + '</section>';
     const projection = (values) => ({ enabled: values.enabled, writeback: values.writeback, sources: values.sources,
       ...(full ? { mode: 'full', injectRules: values.injectRules, injectConcepts: values.injectConcepts, lessonsInChat: values.lessonsInChat } : {}),
       ...Object.fromEntries(fields.map(([key]) => [key, values[key]])) });

@@ -21,10 +21,14 @@ export function hierarchyMeta(file,filters) {
   return parts.length ? '<span class="small faint">' + parts.join(' · ') + '</span>' : '';
 }
 
-export function newReferenceLink(filters, parent) {
+export function referenceRoute(filters, parent) {
   const target = parent ? {ref:'DesignDoc/'+parent.repo+'/'+parent.path} :
     {system: filters.system || '',system_group: filters.system ? '' : filters.system_group || ''};
-  const route = listRoute('fork', {docType:'ReferenceDoc',...target});
+  return listRoute('fork', {docType:'ReferenceDoc',...target});
+}
+
+export function newReferenceLink(filters, parent) {
+  const route = referenceRoute(filters, parent);
   return '<a class="lk dd-new-reference" href="#/' + esc(route) + '">' +
     text(parent ? '新增下级资料' : '新建参考资料') + '</a>';
 }

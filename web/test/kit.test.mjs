@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { Window } from 'happy-dom';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import {
-  btn, btnGo, input, textarea, select, tabs,
+  actionBar, bindActionBars, btn, btnGo, input, textarea, select, tabs,
   chip, chipGo, card, emptyBox, screenHead, modal, confirmModal, toast,
 } from '../src/ui/kit.js';
 
@@ -45,7 +47,7 @@ test('R-UX-17 kit 门面导出：chips/modal/toast 经 kit 可达（页面只 im
 });
 
 test('R-UX-17 all generated screen markup uses classes or typed attributes', () => {
-  const root = new URL('../src/', import.meta.url).pathname;
+  const root = fileURLToPath(new URL('../src/', import.meta.url));
   function* walk(d) {
     for (const f of readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, f.name);
@@ -58,7 +60,7 @@ test('R-UX-17 all generated screen markup uses classes or typed attributes', () 
 });
 
 test('R-UX-17 拆分闸：screens 超 1000 行=债登记表在册，禁止新增（只减不增）', () => {
-  const dir = new URL('../src/screens/', import.meta.url).pathname;
+  const dir = fileURLToPath(new URL('../src/screens/', import.meta.url));
   const DEBT = new Set(['objects.js', 'approvals.js', 'workflow-parts.js', 'workflows.js']); // 2990/2335/1049/1003 行——待拆（2026-12-17 巡检补登记：相位过滤 tab 落点，拆分件=workflow-phase-tabs.js 新文件已隔离）
   const over = [];
   for (const f of readdirSync(dir)) {
@@ -74,7 +76,7 @@ test('R-UX-17 拆分闸：screens 超 1000 行=债登记表在册，禁止新增
 });
 
 test('component and screen styles keep color literals in the palette', () => {
-  const dir = new URL('../styles/', import.meta.url).pathname;
+  const dir = fileURLToPath(new URL('../styles/', import.meta.url));
   for (const file of readdirSync(dir).filter(f => f.endsWith('.css') && !['palette.css','base.css','theme-dsh.css'].includes(f))) {
     const css = readFileSync(path.join(dir,file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, file);
@@ -88,4 +90,33 @@ test('#511 kit submit is opt-in, including external form buttons', () => {
     const js = readFileSync(new URL('../src/screens/'+name+'.js', import.meta.url),'utf8');
     assert.doesNotMatch(js,/fg-(?:btn|primary|send)\b/);
   }
+});
+
+test('shared toolbar keeps three eligible actions, pins dangerous commands in More, and restores keyboard focus', t=>{
+  const win=new Window();
+  t.after(()=>win.close());
+  const root=win.document.body;
+  bindActionBars(root);
+  const items=[{label:'编辑',variant:'primary'},false,{label:'删除',variant:'danger'}, {label:'历史'}, {label:'导出'}, {label:'复制',route:'copy/a?x=1&q=<a>'}];
+  root.innerHTML=actionBar('sample-menu',items)+actionBar('other-menu',items.slice(0,3))+'<p>outside</p>';
+  const q=s=>root.querySelector(s);
+  const button=q('[aria-controls="sample-menu"]');
+  const menu=q('#sample-menu');
+  const key=k=>win.document.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true}));
+  assert.deepEqual([...q('.kit-actions').querySelectorAll(':scope > .btn')].map(el=>el.textContent),['编辑','历史','导出']);
+  assert.ok(menu.hidden);
+  assert.ok(q('#other-menu .kit-danger'));
+  button.focus();key('ArrowDown');
+  assert.equal(win.document.activeElement.textContent,'删除');
+  key('ArrowUp');
+  assert.equal(win.document.activeElement.getAttribute('href'),'#/copy/a?x=1&q=<a>');
+  key('Escape');
+  assert.equal(win.document.activeElement,button);
+  assert.ok(menu.hidden);
+  button.click();assert.equal(button.getAttribute('aria-expanded'),'true');
+  q('[aria-controls="other-menu"]').click();
+  assert.ok(menu.hidden);assert.ok(!q('#other-menu').hidden);
+  q('p').click();assert.ok(q('#other-menu').hidden);
+  button.click();q('#sample-menu button').click();assert.ok(menu.hidden);
+  assert.doesNotMatch(actionBar('short',[items[0],items[1],items[3]]),/data-kit-more/);
 });

@@ -1,17 +1,13 @@
-.cc-app .pt-tools, .cc-app .pt-row, .cc-app .pt-title, .cc-app [data-mihomo]:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-width:0 }
+.cc-app .pt-tools, .cc-app .pt-row, .cc-app .pt-title { display:flex; flex-wrap:wrap; align-items:center; gap:12px; min-width:0 }
 .cc-app .pt-tools { margin-bottom:16px }
 .cc-app .pt-tools b { margin-right:auto }
 .cc-app .pt-tools input { max-width:245px; flex: 1 1 170px }
-.cc-app [data-mihomo]:not([hidden]) { padding:16px; background:var(--panel-2); border-radius:12px; align-items:flex-end }
-.cc-app [data-mihomo] label { display:grid; gap:5px; min-width:0; flex:1 1 150px; font-size:13px }
-.cc-app [data-mihomo] label>* { width:100%; min-width:0 }
-.cc-app [data-mihomo] p { flex: 1 1 70%; font-size:13px; margin:0 }
 .cc-app [data-pt-list] ul { margin:0; padding:0; list-style:none }
 .cc-app .pt-tree>li { border-top: 1px solid var(--border) }
 .cc-app .pt-tree details>ul { margin:0 0 8px 12px; padding-left:24px; border-left:1px solid var(--border) }
-.cc-app .pt-tree ul>li { position:relative; background:var(--ds-brand-soft,var(--panel-2)); border-radius:8px }
+.cc-app .pt-tree ul>li { position:relative; margin-block:3px; background:var(--ds-brand-soft,var(--panel-2)); border-radius:8px }
 .cc-app .pt-tree ul>li::before { content:""; position:absolute; left:-24px; top:24px; width:24px; border-top:1px solid var(--border) }
-.cc-app .pt-tree summary,.cc-app .pt-leaf { display:flex; align-items:center; gap:8px; padding:12px 8px; border-radius:8px }
+.cc-app .pt-tree summary,.cc-app .pt-leaf { display:flex; align-items:center; gap:8px; padding:12px; border-radius:8px }
 .cc-app .pt-tree summary { cursor:pointer; list-style:none }
 .cc-app .pt-tree summary::-webkit-details-marker { display:none }
 .cc-app .pt-tree summary::before,.cc-app .pt-leaf::before { content:""; width:9px; flex-shrink:0 }
@@ -29,3 +25,8 @@
   .cc-app .pt-tree ul>li::before { left:-12px; width:12px }
   .cc-app .pt-title { align-items:flex-start }
 }
+
+.cc-app .pt-tree li.pt-secret { padding: 11px 16px; background: transparent; }
+.cc-app .pt-tree .pt-secret a { display: inline-flex; align-items: center; gap: 8px; font: var(--fs-small) var(--mono); }
+.cc-app .pt-tree li.pt-secret::before { top: 20px; }
+.cc-app [data-obj-secret] li[aria-current] { background: var(--accent-dim); }

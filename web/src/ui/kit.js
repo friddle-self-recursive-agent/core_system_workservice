@@ -12,11 +12,79 @@ import { htmlModal, confirmModal, toast } from '../screens/modal.js';
 
 /* ---------- button 四变体（style.md §3.1；Bootstrap 形态 + sm 尺寸） ----------
  * variant: primary（主操作，每屏至多一个）| secondary（次操作）| ghost（行内小操作）| chip（品牌帽）。 */
-export function btn(label, { variant = 'secondary', type = 'button', sm = true, attrs = '', title = '', icon = '' } = {}) {
-  const cls = 'btn ' + ({ primary: 'btn-primary', secondary: 'btn-secondary', ghost: 'btn-ghost', chip: 'btn-chip' }[variant] || 'btn-secondary') + (sm ? ' sm' : '');
-  return '<button type="' + (type === 'submit' ? 'submit' : 'button') + '" class="' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') +
+export function btn(label, { variant = 'secondary', type = 'button', sm = true, attrs = '', title = '', icon = '', route, menu = false, dropdown = false } = {}) {
+  const cls = menu ? 'dropdown-item' + (variant === 'danger' ? ' kit-danger' : '') : 'btn ' + ({ primary: 'btn-primary', secondary: 'btn-secondary', ghost: 'btn-ghost', chip: 'btn-chip' }[variant] || 'btn-secondary') + (sm ? ' sm' : '') + (dropdown ? ' dropdown-toggle' : '');
+  const start = route ? '<a href="#/' + esc(route) + '"' : '<button type="' + (type === 'submit' ? 'submit' : 'button') + '"';
+  return start + ' class="' + cls + '"' + (title ? ' title="' + esc(title) + '"' : '') +
     (attrs ? ' ' + attrs : '') + '>' + (icon ? '<span aria-hidden="true">' + esc(icon) + '</span>' : '') +
-    esc(tr(label)) + '</button>';
+    esc(tr(label)) + (route ? '</a>' : '</button>');
+}
+
+// Pass eligible actions in priority order. Infrequent and destructive
+// commands stay in the dropdown even if a primary command is unavailable.
+export function actionBar(id, actions) {
+  const visible = [], more = [];
+  for (const a of actions.filter(Boolean)) {
+    const menu = visible.length >= 3 || a.more || a.variant === 'danger';
+    (menu ? more : visible).push(btn(a.label, { ...a, menu }));
+  }
+  if (!visible.length && !more.length) return '';
+  const popup = more.length ? '<div class="dropdown">' + btn('更多', {
+    dropdown: true, attrs: 'data-kit-more aria-expanded="false" aria-controls="' + esc(id) + '"',
+  }) + '<div class="dropdown-menu dropdown-menu-end" id="' + esc(id) + '" hidden>' + more.join('') + '</div></div>' : '';
+  return '<div class="kit-actions">' + visible.join('') + popup + '</div>';
+}
+
+// Delegated once on the console host. Links keep native navigation and
+// existing action handlers, including when toolbars are replaced by polling.
+export function bindActionBars(root) {
+  const expanded = () => root.querySelector('[data-kit-more][aria-expanded="true"]');
+  const set = (button, open) => {
+    const menu = button.nextElementSibling;
+    button.setAttribute('aria-expanded', String(open));
+    menu.hidden = !open;
+    menu.classList.toggle('show', open);
+    if (open) {
+      menu.classList.remove('kit-align-start');
+      if (menu.getBoundingClientRect().left < 8) menu.classList.add('kit-align-start');
+    }
+  };
+  const dismiss = event => {
+    const current = expanded();
+    if (current && !current.parentElement.contains(event.target)) set(current, false);
+  };
+  root.addEventListener('focusin', dismiss);
+  root.addEventListener('click', event => {
+    dismiss(event);
+    const button = event.target.closest('[data-kit-more]');
+    if (button) set(button, button.getAttribute('aria-expanded') !== 'true');
+    else if (event.target.closest('.kit-actions .dropdown-item')) {
+      const current = expanded();
+      if (current) {
+        set(current, false);
+        current.focus();
+      }
+    }
+  }, true);
+  root.addEventListener('keydown', event => {
+    const button = event.target.closest('.kit-actions .dropdown')?.querySelector('[data-kit-more]');
+    if (!button) return;
+    const open = button.getAttribute('aria-expanded') === 'true';
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      set(button, false);
+      button.focus();
+    } else if (['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+      event.preventDefault();
+      if (!open) set(button, true);
+      const items = [...button.nextElementSibling.querySelectorAll('.dropdown-item:not(:disabled)')];
+      const i = items.indexOf(event.target);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 :
+        event.key === 'ArrowUp' ? (i <= 0 ? items.length - 1 : i - 1) : (i + 1) % items.length;
+      items[next]?.focus();
+    }
+  });
 }
 
 /** 链接版按钮（route=去 # 路径；data-go 全局委托接管）。 */

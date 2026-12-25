@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 import { explicitSubjectJson } from '../core/api.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
@@ -134,10 +135,9 @@ export async function bindDesignNavigation(nav, ctx, filters, file) {
     if (page.ids.length === 1 && !page.next && !page.cursor) return;
     const link = (step, label) => {
       const id = page.ids[index + step];
-      const text = esc(tr(label));
-      if (id) return '<a href="#/' + esc(withDesignOrigin(id, filters)) + '">' + text + '</a>';
+      if (id) return btn(label, {route:withDesignOrigin(id, filters)});
       const more = step > 0 ? page.next : page.cursor;
-      return '<button type="button" data-dd-step="' + step + '"' + (more ? '' : ' disabled') + '>' + text + '</button>';
+      return btn(label, {attrs:'data-dd-step="' + step + '"' + (more ? '' : ' disabled')});
     };
     const range = page.offset + page.ids.length <= page.count
       ? (page.offset + index + 1) + ' / ' + page.count

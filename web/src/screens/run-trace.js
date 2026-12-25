@@ -546,13 +546,14 @@ export function runNodeArtifactsOf(run, nodes, trace) {
   const seenUn = new Set();
   const pushTo = (key, a) => {
     const doc = { kind: String(a.kind), scope: String(a.scope || 'global'), name: String(a.name), role: String(a.role || ''), summary: String(a.summary || '') };
+    if (a.attempt) doc.attempt = String(a.attempt);
     if (key) {
       const k = String(key);
       const dedup = seenNode.get(k) || new Set();
-      const sig = doc.kind + '/' + doc.scope + '/' + doc.name;
+      const sig = JSON.stringify([doc.kind, doc.scope, doc.name, doc.attempt]);
       if (!dedup.has(sig)) { dedup.add(sig); seenNode.set(k, dedup); if (!ofNode.has(k)) ofNode.set(k, []); ofNode.get(k).push(doc); }
     } else {
-      const sig = doc.kind + '/' + doc.scope + '/' + doc.name;
+      const sig = JSON.stringify([doc.kind, doc.scope, doc.name, doc.attempt]);
       if (!seenUn.has(sig)) { seenUn.add(sig); unlocated.push(doc); }
     }
   };

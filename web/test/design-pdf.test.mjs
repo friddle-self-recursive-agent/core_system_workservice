@@ -32,3 +32,20 @@ test('PDF export remains available for read-only documents and handles version c
   assert.match(root.querySelector('[data-dd-export-status]').textContent,/刷新/);
  } finally {win.close()}
 });
+
+test('reader keeps navigation separate and moves contextual links to More without bypassing read-only controls',t=>{
+ const win=new Window();
+ t.after(()=>win.close());
+ const root=win.document.body;
+ const file={repo:'sample',path:'systems/shop/docs/goal.md'};
+ root.innerHTML=designDocActionsHtml(file);
+ const menu=root.querySelector('#doc-actions');
+ assert.ok(menu.hidden);
+ assert.deepEqual([...root.querySelectorAll('.kit-actions > .btn')].map(b=>b.textContent),['修改文档','查看历史','导出 PDF']);
+ assert.deepEqual([...menu.children].map(b=>b.textContent),['新增下级资料','Fork','文档对齐修复','功能巡检']);
+ assert.match(menu.children[0].getAttribute('href'),/docType=ReferenceDoc/);
+ assert.match(menu.children[2].getAttribute('href'),/system=shop&repo=sample/);
+ root.innerHTML=designDocActionsHtml({...file,readOnly:true});
+ assert.equal(root.querySelectorAll('.kit-actions > .btn').length,3);
+ assert.equal(root.querySelector('[data-dd-chatfix],a[href*="designdoc-inspection"]'),null);
+});

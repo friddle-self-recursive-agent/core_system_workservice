@@ -102,7 +102,7 @@ const res = await build({
         ).css + '\n' + readFileSync(filename, 'utf8'),
         loader: 'file',
       }));
-      builder.onLoad({ filter: /[\\/]styles[\\/](?:setup|user-workbench|console-workspace|screens|chat|chat-ask)\.css$/ }, ({ path: filename }) => ({
+      builder.onLoad({ filter: /[\\/]styles[\\/](?:setup|user-workbench|console-workspace|system-settings|screens|chat|chat-ask)\.css$/ }, ({ path: filename }) => ({
         contents: readFileSync(filename),
         loader: 'file',
       }));

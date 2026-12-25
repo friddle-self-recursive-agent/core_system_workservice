@@ -1,3 +1,4 @@
+import { actionBar } from '../ui/kit.js';
 /* system.js —— 系统页（issue #432：调度并发面板 + 保存并重启 cored 一体按钮）。
  *
  * 用户裁决（12-09）：「改值要重启 cored 才生效——这个 ok。加上自动重启按钮即可。」
@@ -13,18 +14,21 @@
  *      服务端同闸兜底（403 形态原样呈现，前端判定只是入口可见性）。
  * 数据纪律：零前端自建状态；409 no-supervisor=诚实形态（「需手动启动」）。 */
 
+import { icon } from '../library/icons.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { workspaceHeading } from './workspace-heading.js';
-import { SETTINGS_SECTIONS, settingsSectionOf } from '../core/settings-sections.js';
-import { mountCoreScheme } from './core-scheme-settings.js';
+import { SETTINGS_SECTIONS, SETTINGS_GROUPS, settingsSectionOf, settingsGroupOf } from '../core/settings-sections.js';
+import { mountParameters } from './settings-parameters.js';
+import { mountPools } from './settings-pools.js';
 import { confirmModal, toast } from './modal.js';
 import { currentIsAdmin } from '../core/admin.js';
 export { currentIsAdmin, isAdminRoles, isAdminSubjectJson } from '../core/admin.js';
 import { bindSpaceCleanup, spaceCleanupHtml } from './space-cleanup.js';
 import { mountMemorySettings } from './session-policy.js';
+import { mountAliases } from './settings-aliases.js';
 import { mountQuickSettings } from './quick-settings.js';
-import { CORE_SCHEME_REF, schemeButton, schemePreviewButton, showSettingsScheme } from './settings-scheme-view.js';
+import { CORE_SCHEME_REF, schemeButton, showSettingsScheme } from './settings-scheme-view.js';
 
 export const SYSTEM_ROUTE = 'system';
 
@@ -76,14 +80,15 @@ export function concurrencyPanelHtml(data, opts = {}) {
     '<div class="sys-limits">' + rows + '</div>' +
     '<label class="sys-designack" data-sys-designack-row><input type="checkbox" data-sys-designack />' +
     '<span>' + esc(tr('我已确认这些值与设计文档一致')) + ' <code>concepts/scheme.md</code></span></label>' +
-    '<div class="sys-panel-actions"><button type="button" class="btn btn-ghost sm" data-sys-reload>' + esc(tr('刷新配置')) + '</button>' +
-    '<button type="button" class="btn btn-secondary sm" data-sys-restart' + (writable ? '' : ' disabled') + '>' + esc(tr('保存并重启')) + '</button>' +
-    (writable ? schemePreviewButton() : '') +
-    '<button type="button" class="btn btn-primary sm" data-sys-save' + (writable ? '' : ' disabled') + '>' + esc(tr('保存')) + '</button>' +
-    '</div>' +
+    '<div class="sys-panel-actions">' + actionBar('scheduler-actions', [
+      { label:'刷新配置', attrs:'data-sys-reload' },
+      writable && { label:'预览变更', attrs:'data-settings-preview disabled' },
+      { label:'保存', variant:'primary', attrs:'data-sys-save' + (writable ? '' : ' disabled') },
+      { label:'保存并重启', more:true, attrs:'data-sys-restart' + (writable ? '' : ' disabled') },
+    ]) + '</div>' +
     '<div class="small faint" data-sys-restart-state></div>' +
     '<div class="sys-source" data-sys-source><span>' + esc(tr('配置来源')) + '</span><code>' +
-    esc(data.source || tr('（内存态，无落盘来源）')) + '</code></div>' +  + '</div></div>';
+    esc(data.source || tr('（内存态，无落盘来源）')) + '</code></div>' + '</div></div>';
 }
 
 /** 表单现值收集（DOM → {leaf: Number}；空串=未填不参与 diff）。 */
@@ -158,14 +163,44 @@ export async function pollVersionCommit(versionFn, prevCommit, opts = {}) {
 
 export function render(el, ctx) {
   const admin = currentIsAdmin();
-  const section = settingsSectionOf(ctx.params?.section);
-  const title = tr(SETTINGS_SECTIONS[section].label);
+  const section = ctx.route === 'aliases' ? 'aliases' : settingsSectionOf(ctx.params?.section);
+  const group = settingsGroupOf(section);
+  const title = group === 'providers' ? 'Provider 树' : SETTINGS_SECTIONS[group].label;
+  const nav = Object.entries(SETTINGS_GROUPS[group]).map(([key, label]) =>
+    '<a href="#/system/' + key + '"' + (section === key ? ' aria-current="page"' : '') + '>' +
+    icon('system/' + key) + esc(tr(label)) + '</a>').join('');
   const guide = admin ? '<button type="button" class="btn btn-secondary sm" data-settings-guide>' + esc(tr('重新开启引导')) + '</button>' : '';
-  el.innerHTML = '<div class="view-inner workspace-page sys-settings settings-screen">' +
-    workspaceHeading(title, guide, tr(SETTINGS_SECTIONS[section].description)) +
+  el.innerHTML = '<div class="view-inner workspace-page sys-settings settings-screen" data-section="' + section + '">' +
+    workspaceHeading(tr(title), group === 'providers' ? '' : guide, group === 'providers' ? tr('查看上下游服务、Agent 和 Secret 的引用关系。') : '') +
+    (group === 'providers' ? '' : '<nav class="settings-nav" aria-label="' + esc(tr('系统设置')) + '">' + nav + '</nav>') +
     (section === 'concurrency' ? '<div class="workspace-stack"><div data-sys-scheduler>' + concurrencyPanelHtml(null, { admin }) + '</div>' +
       (admin ? spaceCleanupHtml() : '') + '</div>' : '<section class="workspace-surface settings-quick" data-settings-quick></section>') + '</div>';
+  const screen = el.querySelector('.settings-screen');
+  const dirty = () => !!screen.querySelector('[data-settings-dirty]');
+  const view = el.ownerDocument.defaultView;
+  const guard = async event => {
+    if (!screen.isConnected || !dirty() || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const target = event.target.closest('a[href^="#/"],[data-go],[data-settings-guide]');
+    if (!target || target.closest('[data-cc-modal]') || target.target === '_blank') return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!await confirmModal({ title: tr('放弃未保存的修改？'), confirmText: tr('放弃并离开'), danger: true })) return;
+    if (!screen.isConnected || ctx.signal?.aborted) return;
+    if (target.hasAttribute('data-settings-guide')) void openGuide(target, ctx);
+    else ctx.go(target.dataset.go || target.hash.slice(2));
+  };
+  if (ctx.signal) {
+    const root = screen.closest('.cc-app') || screen;
+    root.addEventListener('click', guard, { capture: true, signal: ctx.signal });
+    view.addEventListener('beforeunload', event => {
+      if (screen.isConnected && dirty()) { event.preventDefault(); event.returnValue = true; }
+    }, { signal: ctx.signal });
+  }
   el.querySelector('[data-settings-guide]')?.addEventListener('click', (event) => void openGuide(event.currentTarget, ctx));
+  if (section === 'aliases') {
+    void mountAliases(el.querySelector('[data-settings-quick]'), ctx, admin);
+    return;
+  }
   if (section === 'providers') {
     const host = el.querySelector('[data-settings-quick]');
     void import('./provider-tree.js').then(m => m.mountProviderTree(host, ctx));
@@ -175,8 +210,12 @@ export function render(el, ctx) {
     void mountMemorySettings(el.querySelector('[data-settings-quick]'), ctx, admin);
     return;
   }
-  if (section === 'scheme') {
-    void mountCoreScheme(el.querySelector('[data-settings-quick]'), ctx, admin);
+  if (section === 'pools') {
+    void mountPools(el.querySelector('[data-settings-quick]'), ctx, admin);
+    return;
+  }
+  if (['scheme', 'work', 'chat', 'session', 'rule'].includes(section)) {
+    void mountParameters(el.querySelector('[data-settings-quick]'), ctx, section, admin);
     return;
   }
   if (section === 'runtime') {

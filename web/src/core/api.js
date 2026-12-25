@@ -144,7 +144,7 @@ export function createApi(base = '', paths = {}) {
          * 且非探测面自动跳登录页带 next（登录后回原视图）。 */
         if (res.status === 401 && !isAuthPath(p)) {
           const cred = !!explicitSubjectJson();
-          if (!cred && generation === authGeneration()) handleUnauthorized(p);
+          if (!cred && !opts.optional && generation === authGeneration()) handleUnauthorized(p);
           return { ok: false, status: 401, unauthorized: true,
             error: unauthorizedWordOf(cred, err, String((data && data.hint) || '')), data };
         }
@@ -202,8 +202,8 @@ export function createApi(base = '', paths = {}) {
       request('v1/objects/' + enc(kind) + '/' + enc(name) + '/related?scope=' + enc(scope || 'global')),
     /* #15 对象清单（REST 权威——切换器过滤/搜索的数据源；scope 恒显式，global 亦不省）。
      * #17 删除（DELETE /v1/objects/{kind}/{name}?scope=&expectRV=；乐观锁+主体头透传）。 */
-    listObjects: (kind, scope) =>
-      request('v1/objects/' + enc(kind) + '?scope=' + enc(scope || 'global')),
+    listObjects: (kind, scope, view = '') =>
+      request('v1/objects/' + enc(kind) + '?scope=' + enc(scope || 'global') + (view ? '&view=' + enc(view) : '')),
     deleteObject: (kind, scope, name, expectRV = 0, opts = {}) => {
       const q = new URLSearchParams({ scope: String(scope || 'global') });
       const rv = Number(expectRV) || 0;
@@ -345,7 +345,7 @@ export function createApi(base = '', paths = {}) {
     providerHealth: (scope, name, body) => request('v1/provider-health/' +
       encodeURIComponent(scope) + '/' + encodeURIComponent(name),
       body ? { method: 'POST', body, timeout: 35000 } : {}),
-    mihomoEnsure: body => request('v1/connectops-mihomo/ensure', { method: 'POST', body, timeout: 225000 }),
+    refreshProviderSubscription: name => request('v1/connectops-mihomo/ensure', { method: 'POST', body: { name }, timeout: 225000 }),
     secretsProbe: () => request('v1/secrets'),
     /* 同 workflow 首次授权记忆（T-SEC-01）：check/grant/revoke——rv 漂移自动 stale。 */
     authCheck: (payload) => request('v1/authorizations/check', { method: 'POST', body: { ...(payload || {}) } }),

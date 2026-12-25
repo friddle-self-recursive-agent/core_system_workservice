@@ -28,6 +28,8 @@ test('运行详情刷新后保留当前节点的页签和快照，正文使用�
   const settle = () => new Promise(resolve => setImmediate(resolve));
   const panel = () => app.querySelector('[data-llm-panel]');
   const open = () => {
+    assert.equal(panel(), null, '隐藏的模型页不提前读取快照');
+    app.querySelector('[data-node-tab="model"]').click();
     const section = app.querySelector('[data-run-llm]').parentElement;
     section.open = true;
     section.dispatchEvent(new Event('toggle'));

@@ -17,11 +17,11 @@ import {
 const read = (p) => readFileSync(fileURLToPath(new URL('../src/' + p, import.meta.url)), 'utf8');
 const readWeb = (p) => readFileSync(fileURLToPath(new URL('../' + p, import.meta.url)), 'utf8');
 
-test('#209 ①：系统栏目可直接打开事件页', () => {
+test('#209 ①：运行时栏目可直接打开事件页', () => {
   const main = read('main.js');
-  const systemGroup = main.match(/\{ label: '系统', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
+  const systemGroup = main.match(/\{ label: '运行时', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
   assert.ok(systemGroup);
-  assert.match(systemGroup[1], /\['events', '事件', '⚡'\]/);
+  assert.match(systemGroup[1], /\['activity\/events', '事件', '⚡'\]/);
 });
 
 test('#209 ②：公用水位行收搜索/排序/作用域/过滤回执，且事件流页只有这一处', () => {

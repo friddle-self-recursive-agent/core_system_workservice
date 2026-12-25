@@ -66,34 +66,21 @@ test('审批后到达的旧请求不会恢复已处理的提醒，缓存过期�
   }
 });
 
-test('侧栏系统组包含系统树、系统管理、事件和标签', () => {
+test('系统、对象和运行时按使用场景归组，秘密管理与 Alias 相邻', () => {
   const main = read('web/src/main.js');
   const treeSrc = main.match(/const NAV_TREE = \[[\s\S]*?\n  \},\n/);
-  assert.ok(treeSrc, 'NAV_TREE sys 段应可定位');
-  for (const route of ['home', 'approvals', 'tasks', 'workflows', 'workflow-design', 'agent-design', 'chatlist', 'designdoc', 'obj', 'secrets', 'work-traces', 'proposals', 'tree', 'events', 'tags']) {
-    assert.match(treeSrc[0], new RegExp("\\['" + route + "', "));
+  assert.ok(treeSrc);
+  const routes = group => [...group.matchAll(/\['([^']+)', '/g)].map(match=>match[1]);
+  assert.deepEqual(routes(treeSrc[0].split('{ label:')[0]).slice(0,2), ['home','tasks']);
+  const groups = Object.fromEntries([...treeSrc[0].matchAll(/\{ label: '([^']+)', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/g)]
+    .map(([,name,items])=>[name,routes(items)]));
+  assert.deepEqual(groups['系统管理'],['concepts','designdoc','work-traces']);
+  assert.deepEqual(groups['对象编辑'],['obj','tree','workflow-design','system/providers','secrets','aliases']);
+  assert.deepEqual(groups['运行时'],['workflows','activity/events','activity/reports','activity/approvals','activity/sessions']);
+  assert.doesNotMatch(treeSrc[0], /\['(?:welcome|skills|providers|connectors|report|builtins)',/);
+  for(const route of ['approvals','chatlist','agent-design','proposals','tags','builtins','events']) {
+    assert.ok(main.includes(".route('" + route + "'"),route+' 深链必须保留');
   }
-  for (const route of ['welcome', 'skills', 'providers', 'connectors', 'report']) {
-    assert.doesNotMatch(treeSrc[0], new RegExp("\\['" + route + "', "));
-  }
-  assert.match(treeSrc[0].split('{ label:')[0], /\['approvals', '人机协同', '✓'\]/);
-  const chatGroup = treeSrc[0].match(/\{ label: 'Chat', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
-  assert.ok(chatGroup);
-  assert.deepEqual([...chatGroup[1].matchAll(/\['([^']+)'/g)].map((match) => match[1]), ['agent-design', 'chatlist']);
-  const docGroup = treeSrc[0].match(/\{ label: '文档', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
-  assert.ok(docGroup);
-  assert.deepEqual([...docGroup[1].matchAll(/\['([^']+)'/g)].map((match) => match[1]), [
-    'designdoc', 'obj', 'secrets',
-  ]);
-  const workGroup = treeSrc[0].match(/\{ label: '工作台', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
-  assert.deepEqual([...workGroup[1].matchAll(/\['([^']+)', '([^']+)'/g)].map(m=>m.slice(1)), [
-    ['work-traces','工作报告'], ['proposals','提案'],
-  ]);
-  const systemGroup = treeSrc[0].match(/\{ label: '系统', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/);
-  assert.ok(systemGroup);
-  assert.deepEqual([...systemGroup[1].matchAll(/\['([^']+)', '([^']+)'/g)].map((match) => match.slice(1)), [
-    ['tree', '系统树'], ['concepts', '系统管理'], ['events', '事件'], ['tags', '标签'],
-  ]);
   assert.match(treeSrc[0], /label: '设置', icon: '⚙', items: Object\.entries\(SETTINGS_SECTIONS\)/);
   assert.doesNotMatch(treeSrc[0], /label: '(?:常用|更多)'/);
   /* 豆腐块字形清零（💬⑃⧉ 在无 emoji 字体的环境渲染为 ▯）。 */

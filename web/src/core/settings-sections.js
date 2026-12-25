@@ -1,13 +1,19 @@
 export const SETTINGS_SECTIONS = Object.freeze({
-  models: { label: '模型', icon: '◈', description: '设置模型服务的默认模型。调用方未指定模型时使用该值。' },
-  providers: { label: 'Provider 树', icon: '↳', description: '按上游到下游查看全局 Provider。展开分支可查看生成的代理地址和使用它的 Agent。' },
-  agents: { label: 'Agent', icon: '◇', description: '为每个 Agent 选择默认模型服务。' },
-  memory: { label: '记忆系统', icon: '▥', description: '设置引用默认记忆 Scheme 的会话和工作节点可以读取、保留和写回哪些记忆。' },
-  concurrency: { label: '并发', icon: '≋', description: '设置任务调度器的全局、服务和仓库并行上限。任务须同时满足适用的上限才能启动。' },
-  scheme: { label: '核心 Scheme', icon: '▤', description: '按运行模块查看 cored 的配置、当前值和生效方式。' },
-  runtime: { label: '运行配置', icon: '⚙', description: '三类配置的权威清单：哪些走启动命令、哪些在核心配置里声明调整、哪些只能用环境变量注入。' },
+  agents: { label: 'Agent 与模型', icon: '◇' },
+  scheme: { label: '核心配置', icon: '▤' },
+  aliases: { label: 'Alias 管理', icon: '↗' },
 });
 
+// Preserve old bookmarks while grouping editors by the task they perform.
+export const SETTINGS_GROUPS = {
+  agents: { agents: 'Agent', models: '模型服务', pools: 'Pool', aliases: 'Alias 管理' },
+  scheme: { scheme: '运行参数', session: '会话', work: '工作', chat: 'Chat', memory: '记忆', rule: '规则',
+    concurrency: '调度与维护', runtime: '启动与环境' },
+  providers: { providers: 'Provider 树' },
+};
 export function settingsSectionOf(value) {
-  return Object.hasOwn(SETTINGS_SECTIONS, value) ? value : 'models';
+  return Object.values(SETTINGS_GROUPS).some(group => Object.hasOwn(group, value)) ? value : 'agents';
+}
+export function settingsGroupOf(section) {
+  return Object.keys(SETTINGS_GROUPS).find(key => Object.hasOwn(SETTINGS_GROUPS[key], section)) || 'agents';
 }

@@ -75,6 +75,13 @@ async function hydrateSecrets(el, ctx) {
     wrap.innerHTML = secretPanelHtml(state);
     if (wrap.firstElementChild) slot.replaceWith(wrap.firstElementChild);
     bindSecretActions(el, ctx);
+    const name = new URLSearchParams(stamp.split('?')[1]).get('name');
+    const match = name && [...el.querySelectorAll('[data-sec-del]')].find(button => button.dataset.secDel === name);
+    if (match) {
+      const row = match.closest('li');
+      row.setAttribute('aria-current', 'true');
+      row.scrollIntoView?.({block:'center'});
+    }
   }
 }
 

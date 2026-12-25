@@ -1,3 +1,4 @@
+import { bindActionBars } from './ui/kit.js';
 import { bindLogout } from './core/auth-navigation.js';
 /* main.js —— 入口：装配 store+ws+router，挂载 app。
  * 产物形态（#260）：ESM 入口 + 按屏 dynamic import 分块；仍挂 window.CoreConsoleWeb
@@ -40,7 +41,7 @@ import { ensureLocale, getLocale, onLocaleChange, setLocale, t as tr } from './c
 import { getTheme, resolveTheme, systemPrefersDark, applyTheme, setTheme, onThemeChange, watchSystemTheme } from './core/theme.js';
 import { BRAND } from './core/brand.js';
 import { ATTENTION_OBJECT_ROUTE, objectBrowseRoute, tagRoute } from './core/object-browse-route.js';
-import { SETTINGS_SECTIONS, settingsSectionOf } from './core/settings-sections.js';
+import { SETTINGS_SECTIONS, settingsSectionOf, settingsGroupOf } from './core/settings-sections.js';
 import { parseAgentTerminalLocation } from './core/agent-terminal-route.js';
 import { wireChatEditEntry } from './core/chat-edit-entry.js';
 import { versionInfo, normalizeVersionPayload, mergeVersion, versionDrift, versionLabel, fullVersionString } from './core/build-version.js';
@@ -71,6 +72,7 @@ const SCREEN_LOADERS = Object.freeze({
   workloadHistory: () => loadWorkspaceScreen(import('./screens/workload-history.js')),
   objects: () => loadWorkspaceScreen(import('./screens/objects.js')),
   secrets: () => loadWorkspaceScreen(import('./screens/secrets.js')),
+  activity: () => loadWorkspaceScreen(import('./screens/system-resources.js')),
   workTraces: () => loadWorkspaceScreen(import('./screens/work-traces.js')),
   workflowManagement: () => loadWorkspaceScreen(import('./screens/workflow-management.js')),
   textFork: () => loadWorkspaceScreen(import('./screens/text-fork.js')),
@@ -83,7 +85,7 @@ const SCREEN_LOADERS = Object.freeze({
   tasks: () => loadWorkspaceScreen(import('./screens/tasks.js')),
   /* #432 系统页：调度并发面板 + 保存并重启 cored 一体按钮（admin-only）。 */
   concepts: () => loadWorkspaceScreen(loadStyledScreen(import('./screens/concepts.js'), import('./screens/design-reader-styles.js'))),
-  system: () => loadWorkspaceScreen(import('./screens/system.js')),
+  system: () => loadWorkspaceScreen(loadStyledScreen(import('./screens/system.js'), import('./screens/system-styles.js'))),
   editor: () => loadWorkspaceScreen(import('./screens/editor.js')),
   designdocEdit: () => loadWorkspaceScreen(import('./screens/designdoc-edit.js')),
   /* #280 设计文档功能巡检写入屏（异常/优化/失效分 scope 核对 → 草稿）。 */
@@ -143,72 +145,33 @@ if (typeof window !== 'undefined') {
   };
 }
 
-/* 两级控制台（2026-11-26 用户裁决）：系统控制台=系统视角（总览大屏+操作面）；
- * 业务控制台=占位级（后续 ServiceAgent 登录的业务面，先不加东西）。
- * Batch 3 IA 重构（2026-11-26 全页扫描——以人为本 4 主线 + 系统底层折叠）：
- *   主线四入口按用户心智（首页/工作与流程/Agent 辅助/文档与资产），研发钻取面收进
- *   「系统底层」折叠组（默认收起）。标签存源形态（中文原文）——locale 切换靠
- *   sidebarHtml 渲染期 tr(label) 现译。 */
-/* 三级菜单树（2026-11-26 四次裁决：学 dsh 原生侧栏——一级=分组头可折叠，二级=条目，
- * 三级=缩进子组；语言切换挪顶栏右上角）。标签存源形态；icon=单色 glyph。 */
-/* #207（2026-12-01 用户裁决）两级路由：#/chat = 会话 list 全屏页（默认落点）；点条目
- * 才进详情（#/session/<id>）。侧栏「会话」入口直接落 list，不再拼默认 agent 深链——
- * 旧的 #/chat/<agent>（如 core-headless）仍可用，按「agent 形态=list」归并（见 chat.render）。 */
-/* T-UI-01（2026-12-04 用户裁决）侧栏压减：19 项 → ~8 组。主线入口不再逐页平铺——
- *   开始 / 总览 / 工作流（工作与流程+流程运行+提案）/ 待处理（Agent 辅助+事件管控）/
- *   资产（文档与资产+设计文档+对象工作台+Skill+Provider+连接）/
- *   系统（系统树+标签+议题+关注报告+代码审核）+「系统底层」折叠组（会话+usage 追踪）。
- * 路由词全部保留（只重组 nav 数据结构，深链零变化）；子组折叠复用 foldState。 */
-/* #280（2026-12-06 用户令）左侧导航三层重构（以人为本精简首屏）：
- *   L1=人最常用（≤5 项平铺：开始/总览/待处理/工作与流程/流程运行——概览待办审批运行置顶）；
- *   L2=常用（提案/事件管控/会话——次高频工作入口一组）；
- *   L3=折叠两组（「资料」「系统」，默认折叠——低频运维面不淹首屏）。
- * 形态沿用 #288 人话化清理结果不回退；路由词全保留（深链零变化）；折叠复用 foldState。 */
-/* #391（2026-12-08 页面审计 #/home 判决）侧栏分组名去工程分面词（R-UX-3）：
- *   「工作面」是「X面」类分面词、「收纳」是工程行话——分组头改人话（常用/资料/系统）；
- *   L1 平铺与条目形态不动（深链零变化、折叠行为不变、折叠键与 data-fold 同步更名）。 */
-/* #389（2026-12-09 用户裁决）：
- *   1) 「工作与流程」更名「任务中心」；
- *   2) 新增一级 tab「Workflow」——聚合 workflow 相关注册表（在册 workflow 清单/新建/
- *      清理 job——#376 的清理面归此处 workflows 页；run 视图入口同页两区），路由词保留
- *      （深链 #/workflows 零变化）；
- *   3) 设计文档移到 tab1（sys 首屏 L1 平铺）改名「文档」（#387 编辑设计通路第一入口）。
- * 视觉规格沿用 #377 三级导航体系（一级=分组头可折叠，二级=条目）。 */
+/* System navigation is grouped by task. Former routes remain valid for deep links. */
 const NAV_TREE = [
   {
     level: 'sys', label: BRAND, icon: '▣', home: 'welcome',
     items: [
-      /* L1 人最常用（≤5）：首屏一眼可见。 */
       ['home', 'Welcome', '⌂'],
-      ['approvals', '人机协同', '✓'],
-      /* #389：更名「工作与流程」→「任务中心」。 */
-      ['tasks', '任务中心', '⊞'],
+      ['tasks', '任务工作台', '⊞'],
       ...(typeof __FIO_TICKET_LOOP__ !== 'undefined' && __FIO_TICKET_LOOP__ ? [['ticket-loop', '工单系统', '⇄']] : []),
-      /* #389：新增一级 tab「Workflow」——workflow 相关页签聚合（在册清单/新建/清理
-       * job + run 视图入口，均在 #/workflows 页内）。 */
-      { label: 'Workflow', icon: '⤳', items: [
-        ['workflows', 'Workflow 运行', '⟳'],
-        ['workflow-design', 'Workflow 管理', '✎'],
-        ['builtins', '内置方案与版本', '▤'],
-      ] },
-      { label: 'Chat', icon: '◇', items: [
-        ['agent-design', 'Agent 设计', '✎'],
-        ['chatlist', 'Agent 会话', '✧'],
-      ] },
-      { label: '文档', icon: '▤', items: [
+      { label: '系统管理', icon: '☷', items: [
+        ['concepts', '系统状态', '⎇'],
         ['designdoc', '设计文档', '✎'],
-        ['obj', '对象工作台', '▭'],
-        ['secrets', '秘密管理', '◆'],
-      ] },
-      { label: '工作台', icon: '◷', items: [
         ['work-traces', '工作报告', '◷'],
-        ['proposals', '提案', '✦'],
       ] },
-      { label: '系统', icon: '☷', items: [
+      { label: '对象编辑', icon: '▭', items: [
+        ['obj', '对象编辑器', '▭'],
         ['tree', '系统树', '▦'],
-        ['concepts', '系统管理', '⎇'],
-        ['events', '事件', '⚡'],
-        ['tags', '标签', '#'],
+        ['workflow-design', 'Workflow', '✎'],
+        ['system/providers', 'Provider 树', '↳'],
+        ['secrets', '秘密管理', '◆'],
+        ['aliases', 'Alias 管理', '↗'],
+      ] },
+      { label: '运行时', icon: '◷', items: [
+        ['workflows', 'Workflow 运行', '⟳'],
+        ['activity/events', '事件', '⚡'],
+        ['activity/reports', 'Report', '▤'],
+        ['activity/approvals', '审批事件', '✓'],
+        ['activity/sessions', 'Agent 会话', '✧'],
       ] },
       { label: '设置', icon: '⚙', items: Object.entries(SETTINGS_SECTIONS).map(([id, { label, icon }]) =>
         ['system/' + id, label, icon]) },
@@ -416,27 +379,31 @@ function currentUserNavRoute() {
 function activeNavRoute(route, current = router.current.route) {
   const section = route.split('/')[0];
   if (section === 'user') return current === 'user' && route === currentUserNavRoute();
-  if (section === 'system') return current === 'system' && route === 'system/' + settingsSectionOf(router.current.params?.section);
+  if (section === 'system') {
+    const page = settingsSectionOf(router.current.params?.section);
+    return current === 'system' && route === 'system/' + (page === 'aliases' ? page : settingsGroupOf(page));
+  }
+  if (section === 'activity') {
+    const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals',
+      chatlist: 'sessions', chat: 'sessions', session: 'sessions' };
+    return route === 'activity/' + (current === 'activity' ? router.current.params.dimension : related[current]);
+  }
   return current === section || (section === 'home' && current === 'welcome') ||
-    (section === 'tasks' && current === 'task') ||
-    (section === 'events' && current === 'event') ||
+    (section === 'tasks' && (current === 'task' || current === 'proposals' || current === 'prop')) ||
     (section === 'workflows' && current === 'wf') ||
-    (section === 'proposals' && (current === 'prop' || (current === 'doc' && router.current.params?.kind === 'Proposal'))) ||
-    (section === 'approvals' && (current === 'approval' || current === 'inbox')) ||
-    (section === 'obj' && (current === 'objlist' || (current === 'doc' && router.current.params?.kind !== 'Proposal'))) ||
-    (section === 'chatlist' && (current === 'session' || current === 'chat'));
+    (section === 'obj' && ['objlist', 'doc', 'builtins', 'tags', 'agent-design'].includes(current));
 }
 
 function navItemHtml(route, label, icon, cls) {
-  const badge = route === 'approvals' ? approvalBadge() : '';
+  const badge = (route === 'approvals' || route === 'activity/approvals') ? approvalBadge() : '';
   const text = esc(tr(label));
-  const title = route === 'approvals'
+  const title = route === 'approvals' || route === 'activity/approvals'
     ? esc(tr('数字表示收件箱中的审批通知数，含待核对的历史记录'))
     : text;
   const current = activeNavRoute(route);
   return '<a class="nav-item ' + cls + (current ? ' active' : '') + '" href="#/' + esc(route) + '" aria-label="' + text + '" title="' + title +
     '" data-nav="' + esc(route.split('/')[0]) + '" data-go="' + esc(route) + '"' + (current ? ' aria-current="page"' : '') +
-    '><span class="nav-ico" aria-hidden="true">' + navIcon(route, icon) + '</span><span class="nav-text">' + text + '</span>' + badge + '</a>';
+    '><span class="nav-ico" aria-hidden="true">' + navIcon(route.replace(/^activity\//, ''), icon) + '</span><span class="nav-text">' + text + '</span>' + badge + '</a>';
 }
 
 function navEntryHtml(entry) {
@@ -727,6 +694,7 @@ async function hydrateDocs() {
 
 export function mount(root, opts = {}) {
   if (!root) return null;
+  bindActionBars(root);
   wireChatEditEntry(root); // 「编辑」=chat 对话编辑（R-UX-18 全局委托——任意屏注入的钮都接）
   root.classList.add('cc-app');
   const terminalRoute = parseAgentTerminalLocation((opts.location || root.ownerDocument.defaultView?.location)?.search);
@@ -1057,6 +1025,8 @@ export function mount(root, opts = {}) {
     .route('obj/:kind/:scope/:name', lazyScreen('objects'))
     .route('obj/:kind/:scope/:name/edit', lazyScreen('objects', 'renderEdit'))
     .route('secrets', lazyScreen('secrets'))
+    .route('aliases', lazyScreen('system'))
+    .route('activity/:dimension', lazyScreen('activity'))
     .route('work-traces', lazyScreen('workTraces'))
     .route('fork', lazyScreen('textFork'))
     .route('builtins', lazyScreen('builtins'))

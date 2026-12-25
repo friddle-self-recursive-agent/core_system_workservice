@@ -189,7 +189,7 @@ function disclosure(label, html, className = '') {
     '</summary><div class="sesslog-disclosure-body">' + html + '</div></details>';
 }
 
-function turnHtml(turn, idx) {
+function turnHtml(turn, idx, renderAssistant) {
   const { role } = turn;
   const speaker = { user: '用户', assistant: '助手', tool: '工具输出', system: '系统消息', output: '会话输出' };
   const label = tr(turn.workflowContext ? '工作流指令' : turn.ctxPack && !turn.text ? '装配上下文' : speaker[role]);
@@ -201,7 +201,7 @@ function turnHtml(turn, idx) {
     body += disclosure(tr('工具调用（') + turn.tools.length + tr('）'), tools);
   }
   if (turn.text) {
-    const content = bodyHtml(turn.text);
+    const content = (role === 'assistant' && renderAssistant?.(turn.text, idx)) || bodyHtml(turn.text);
     if (role === 'tool' || role === 'system' || role === 'output') {
       body += disclosure(label, role === 'tool' || role === 'output' ? '<pre class="sesslog-pre">' + esc(turn.text) + '</pre>' : content);
     } else {
@@ -217,7 +217,7 @@ function turnHtml(turn, idx) {
     '<div class="sesslog-turn-b">' + body + '</div></article>';
 }
 
-export function sessionLogTurnsHtml(parsed, model) {
+export function sessionLogTurnsHtml(parsed, model, { renderAssistant } = {}) {
   const p = parsed || { uncaptured: true };
   const m = model || {};
   const attachments = messageFilesHtml(m.attachments);
@@ -234,5 +234,5 @@ export function sessionLogTurnsHtml(parsed, model) {
     ? '<p class="sesslog-partial-note small faint" data-sesslog-partial-note>' + esc(m.transcriptNote) + '</p>' : '';
   const meta = p.sessionMeta
     ? disclosure(tr('会话来源'), '<pre class="sesslog-pre">' + esc(p.sessionMeta) + '</pre>') : '';
-  return '<div class="sesslog-turns" data-sesslog-turns>' + p.turns.map(turnHtml).join('') + attachments + note + meta + '</div>';
+  return '<div class="sesslog-turns" data-sesslog-turns>' + p.turns.map((turn, idx) => turnHtml(turn, idx, renderAssistant)).join('') + attachments + note + meta + '</div>';
 }

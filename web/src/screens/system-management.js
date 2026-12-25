@@ -1,3 +1,6 @@
+import { actionBar } from '../ui/kit.js';
+import { icon } from '../library/icons.js';
+import { dimensions, mountResource } from './system-resources.js';
 import { planReason } from './plan-run-links.js';
 import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
@@ -10,7 +13,7 @@ const systemCount = count => count === 1 ? t('1 个系统') : count + t(' 个系
 const options = (values, selected) => sortedNames(values).map(v =>
   `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const url = args => '#' + '/' + esc(listRoute('concepts', args));
-const filters = ({scope='', system_group='', q=''}) => ({scope, system_group, q});
+const filters = ({scope='', system_group='', q='', state=''}) => ({scope, system_group, q, state});
 const label = s => s.activity || s.stateLabel || s.state || '未登记状态';
 
 export function systemRows(data, facets) {
@@ -27,6 +30,7 @@ export function directory(rows, entry, unavailable) {
   return `<div class="sm-filters">
     <label>Scope<select class="inp" data-filter="scope"><option value="">全部 Scope</option>${options([...rows.flatMap(s=>s.scopes), f.scope], f.scope)}</select></label>
     <label>${esc(t('系统组'))}<select class="inp" data-filter="system_group"><option value="">${esc(t('全部系统组'))}</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
+    <label>系统状态<select class="inp" data-filter="state"><option value="">全部状态</option>${options([...rows.map(s=>s.state),f.state],f.state)}</select></label>
     <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
     <button class="btn" data-clear-filters>清空筛选</button>
     <span data-count aria-live="polite"></span></div>
@@ -59,7 +63,7 @@ export function bindDirectory(root, rows) {
   const fields = Array.from(root.querySelectorAll('[data-filter]'));
   const draw = (sync = true) => {
     const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
-    const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) &&
+    const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) && (!f.state || s.state===f.state) &&
       (!f.system_group || s.group === f.system_group) && s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
     root.querySelector('[data-count]').textContent = `${results.length} / ${systemCount(rows.length)}`;
     root.querySelector('[data-directory]').innerHTML = groupedSystems(results, f);
@@ -76,20 +80,27 @@ export function systemDetail(s, entry, rules, plan) {
   const next = rules?.find(r=>r.state===s.state)?.next || [];
   const route = tab => url({...filters(entry),system:s.name,tab});
   const tab = entry.tab || 'overview';
+  const tabs = { ...dimensions, overview:['运行状态','concepts'], plans:['变更计划','tasks'],
+    workflows:['相关工作流','workflow-design'], reports:['运行记录','workflows'], workReports:['工作报告','report'] };
+  const sections = [['系统',['overview','documents','plans','workflows','proposals']],
+    ['关联对象',['providers','agents','aliases','pools','secrets']],
+    ['运行时',['reports','events','workReports','approvals','sessions']]];
+  const navigation = sections.map(([label,keys])=>'<section><h3>'+esc(t(label))+'</h3>'+keys.map(k=>
+    '<a class="btn" href="'+route(k)+'"'+(tab===k?' aria-current="page"':'')+'>'+icon(tabs[k][1])+esc(t(tabs[k][0]))+'</a>'
+  ).join('')+'</section>').join('');
   return `<a class="lk" href="${url(filters(entry))}">‹ 返回系统管理</a>
     <section class="sm-summary">
     <div class="cg-bar"><h2>${esc(s.name)}</h2>
       <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
-    <p>system_group　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
+    <p>系统组　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
-    <div class="cg-bar">
-      <a class="btn" href="#/document-alignment?system=${encodeURIComponent(s.name)}">文档对齐</a>
-      <a class="btn" href="${route('plans')}">查看计划</a>
-      ${next.length ? '<button class="btn" data-edit-state>修改状态</button>' : ''}
-      ${next.includes('disable') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="disable" title="暂停新任务，保留在途任务回执">暂停</button>` : ''}
-      ${s.state==='outofsync' && next.includes('syncing') ? `<button class="btn" data-system="${esc(s.name)}" data-switch="syncing">重试同步</button>` : ''}
-      <a class="lk" href="#/designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md">状态规则</a>
-    </div>
+    ${actionBar('system-actions', [
+      {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},
+      next.length && {label:'修改状态',attrs:'data-edit-state'},
+      s.state==='outofsync' && next.includes('syncing') && {label:'重试同步',attrs:'data-system="'+esc(s.name)+'" data-switch="syncing"'},
+      {label:'状态规则',route:'designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md'},
+      next.includes('disable') && {label:'暂停',more:true,attrs:'data-system="'+esc(s.name)+'" data-switch="disable"',title:t('暂停新任务，保留在途任务回执')},
+    ])}
     ${tab==='plans' && s.state==='syncing' && s.planPhase==='AwaitingEvidence' && s.stageRun>0 ? `<details class="sm-extra">
       <summary>补报执行机失败证据 · #${esc(s.stageRun)}</summary>
       <p>请先核实本次执行机日志、进程已退出、工作区已解锁且未交付。未产生会话时填 launchFailure。已有失败回执但缺执行机观察时填 sessionFailure 和原 session。两种证据只能选一种。</p>
@@ -98,9 +109,8 @@ export function systemDetail(s, entry, rules, plan) {
       <button type="button" class="btn" data-launch-submit>提交失败证据</button>
       <p role="status" data-launch-feedback></p></details>` : ''}
     </section>
-    <nav class="cg-bar sm-tabs" aria-label="系统详情">${Object.entries({overview:'运行状态',plans:'变更计划',workflows:'相关工作流',reports:'相关报告'}).map(([k,title])=>
-      `<a class="btn" href="${route(k)}" ${tab===k?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
-    <section data-system-panel></section>`;
+    <div class="sm-dimensions"><nav class="sm-tabs" aria-label="系统详情">${navigation}</nav>
+    <div><section data-system-panel></section>${tab==='plans'?'<div data-plans></div>':''}</div></div>`;
 }
 
 function workflowPanel(data,s) {
@@ -167,6 +177,8 @@ export async function bindDetail(root,api,data,s,entry) {
   if(entry.tab==='plans') return;
   if(entry.tab==='workflows') { panel.innerHTML=workflowPanel(data,s);return; }
   if(entry.tab==='reports') return reports(panel,api,s);
+  const key = entry.tab === 'workReports' ? 'reports' : entry.tab;
+  if (Object.hasOwn(dimensions,key)) return mountResource(panel, api, key, {system:s.name,nodes:data.nodes});
   panel.innerHTML='<p>正在读取实例与指标…</p>';
   const result=await api.systemObservations?.(s.name).catch(()=>null);
   if(!result?.ok || result.data?.system!==s.name) {

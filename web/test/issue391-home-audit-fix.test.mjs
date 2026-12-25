@@ -56,11 +56,11 @@ test('欢迎页示例最多三条，每条可填入输入框', () => {
 
 /* ---------- ② R-UX-3：侧栏分组头零工程分面词/工程行话 ---------- */
 
-test('侧栏依次展示 Workflow、Chat、文档、工作台、系统和设置', () => {
+test('侧栏依次展示 系统管理、对象编辑、运行时和设置', () => {
   const main = read('main.js');
   const tree = main.match(/const NAV_TREE = \[[\s\S]*?\n  \},\n/)[0];
-  assert.deepEqual([...tree.matchAll(/\{ label: '([^']+)'/g)].map((match) => match[1]), ['Workflow', 'Chat', '文档', '工作台', '系统', '设置']);
-  assert.match(tree, /label: '系统'[\s\S]*label: '设置'/);
+  assert.deepEqual([...tree.matchAll(/\{ label: '([^']+)'/g)].map((match) => match[1]), ['系统管理', '对象编辑', '运行时', '设置']);
+  assert.match(tree, /label: '系统管理'[\s\S]*label: '设置'/);
   assert.match(tree, /\['home', 'Welcome'/);
   assert.doesNotMatch(tree, /\['(?:skills|providers|connectors)',/);
 });

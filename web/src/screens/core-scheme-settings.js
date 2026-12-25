@@ -5,7 +5,7 @@ import { objRoute } from '../render/chips.js';
 import { filterRail } from '../render/list-filters.js';
 import { CORE_SCHEME_REF, schemeButton, schemeValue, showSettingsScheme } from './settings-scheme-view.js';
 
-const groupsOfSettings = {
+export const groupsOfSettings = {
   taskScheduler: ['任务调度', '配置任务调度器是否运行、可以同时执行多少任务，以及失败重试的上限。'],
   scheduler: ['工作流调度', '控制定时巡检、工作流推进和巡检发现转议题的频率与门槛。'],
   runGovernance: ['运行治理', '控制工作流运行的受理速度、节点超时和历史归档。'],

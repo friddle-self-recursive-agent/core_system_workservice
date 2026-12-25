@@ -1,10 +1,12 @@
+import { inspectorHtml, nodeTabsHtml } from './workflow-node-inspector.js';
+import { receiptBrief, receiptData, resultHtml } from './workflow-receipt.js';
 import { collectorFinding } from './workflow-bug-doc.js';
 import { esc, trunc, issueExternalURL } from '../core/format.js';
 import { chip, chipGo, docRoute, involvedRoute, safeLink } from '../render/chips.js';
 import { loadYaml, renderMarkdown } from '../render/md.js';
 import { t as tr } from '../core/i18n.js';
 import { incidentEvidenceOf, workloadRoute } from './incident-evidence.js';
-import { isApprovalGate, runStatusWord } from './run-identity.js';
+import { runStatusWord } from './run-identity.js';
 import { wfNodeVerdictsHtml } from './workflow-node-verdicts.js';
 import { wfRunSpecNodes } from './workflow-parts.js';
 import { runConfigButton } from './run-config-preview.js';
@@ -65,7 +67,9 @@ function taskBody(note) {
 }
 
 function summaryCopy(value, key, markdown = false) {
-  const text = String(value);
+  const data = receiptData(value);
+  const text = data ? receiptBrief(data) : String(value);
+  if (data) markdown = false;
   const end = key === 'action' ? text.search(/\s+(?:filesTouched:|\[decision:)/i) : -1;
   const body = end > 0 ? text.slice(0, end) : text;
   const html = markdown ? '<div class="chat-md">' + renderMarkdown(body) + '</div>' : '<p>' + esc(body) + '</p>';
@@ -414,31 +418,29 @@ function renderArtifact(a, key) {
     (a.summary ? info(trunc(a.summary, 240)) : '') + '</div>';
 }
 
-function sessionPanel(raw, key, sid, receipt, node) {
+function sessionPanel(raw, key, sid, receipt, node, caption) {
   if (!raw && !sid && !receipt && !node) return '';
   const route = sid && /^session[-_]/i.test(sid) ? 'headless/' + encodeURIComponent(sid) : '';
   const target = raw && JSON.stringify({ kind: raw.docKind || 'SessionLog', scope: raw.docScope || 'global', name: raw.docName });
-  const summary = typeof receipt?.summary === 'string' && receipt.summary
-    ? '<div class="chat-md">' + renderMarkdown(receipt.summary) + '</div>' : '';
-  const commands = Array.isArray(receipt?.successfulCommands) && receipt.successfulCommands.length
-    ? '<details><summary>' + esc(tr('已执行命令')) + '</summary>' +
-      rawText(receipt.successfulCommands.join('\n')) + '</details>' : '';
-  const steps = Array.isArray(receipt?.steps) && receipt.steps.length
-    ? '<details><summary>' + esc(tr('会话步骤')) + '</summary>' +
-      rawText(receipt.steps.map((step) => [step.type, step.exitCode].filter((value) => value != null).join(' · ')).join('\n')) +
-      '</details>' : '';
+  const commands = receipt?.successfulCommands;
+  const steps = receipt?.steps;
+  const archive = raw?.docName ? chipGo(tr('打开归档'), docRoute(raw.docKind || 'SessionLog', raw.docScope || 'global', raw.docName), 'acc') : '';
   const rawCandidates = raw?.docName ? [raw.docName] : [];
-  const body = (sid ? (route ? chipGo(sid, route + '?logs=' + encodeURIComponent(rawCandidates.join(',')), 'llm') : '<code>' + esc(sid) + '</code>') : '') +
-    summary + steps + commands +
+  const identity = sid ? (route ? chipGo(sid, route + '?logs=' + encodeURIComponent(rawCandidates.join(',')), 'llm') : '<code>' + esc(sid) + '</code>') : '';
+  const body = '<div class="run-session-bar">' + identity + archive + '</div>' +
     (raw?.docName ?
-      '<div class="run-source" data-run-transcript="' + esc(target) + '">' + info(tr('展开读取原始会话')) + '</div>' +
-      chipGo(tr('打开归档'), docRoute(raw.docKind || 'SessionLog', raw.docScope || 'global', raw.docName), 'acc')
+      '<div class="run-source" data-run-transcript="' + esc(target) + '">' + info(tr('展开读取原始会话')) + '</div>'
       : '<div data-run-live-session="' + esc(JSON.stringify({ session: sid, node })) + '">' +
         info(tr('原始会话正文未归档')) + '</div>') +
-    (receipt ? '<details><summary>' + esc(tr('原始回执')) + '</summary>' + rawText(JSON.stringify(receipt, null, 2)) + '</details>' : '');
+    '<div class="run-session-records">' +
+    (Array.isArray(steps) && steps.length ? details(tr('会话步骤') + ' · ' + steps.length,
+      rawText(steps.map(step => [step?.type, step?.exitCode].filter(v => v != null).join(' · ')).join('\n')), key + '-steps', 'run-output') : '') +
+    (Array.isArray(commands) && commands.length ? details(tr('已执行命令') + ' · ' + commands.length,
+      rawText(commands.join('\n')), key + '-commands', 'run-output') : '') +
+    (receipt ? details(tr('原始回执'), rawText(JSON.stringify(receipt, null, 2)), key + '-receipt', 'run-output') : '') + '</div>';
   const label = /-briefing$/.test(raw?.docName || '') ? tr('会话输入') : tr('Agent 会话');
   const anchor = sid ? '<span hidden data-agent-session-id="' + esc(sid) + '"></span>' : '';
-  return details(label, anchor + body, key, 'run-output');
+  return details(caption ? label + ' · ' + caption : label, anchor + body, key, 'run-output run-session');
 }
 
 function eventPanel(event, key) {
@@ -466,6 +468,8 @@ const stepLabels = {
   'fork-queued': 'Fork 重新排队',
   'queue-start': '开始执行',
   'advance': '继续流程',
+  'agentcli-spawn': '启动 Agent 会话', 'agentcli-resume': '收到 Agent 回执', 'agentcli-error': 'Agent 执行异常',
+  'service-spawn': '启动服务', 'service-resume': '收到服务回执', 'converged': '运行结束',
 };
 
 function stepList(rows) {
@@ -483,23 +487,20 @@ function stepList(rows) {
   }).join('') + '</ol>';
 }
 
-function nodeOutcome(receipts, rows, sourceNode, nodes) {
-  const receipt = [...receipts.values()].at(-1);
-  if (!receipt) return '';
-  const decision = receipt.decision;
-  const transition = rows.findLast((row) => row.on === decision && row.to && row.to !== sourceNode.phase);
-  const next = nodes.filter((node) => node.phase === transition?.to);
+function nodeOutcome(receipt, rows, node, nodes, failure, key) {
+  const transition = rows.findLast(row => row.to && row.to !== node.phase);
+  const next = nodes.filter(n => n.phase === transition?.to);
   const destination = next.length === 1 ? nodeDisplayTitle(next[0]) : transition?.to;
-  const action = decision === 'advance'
-    ? (destination ? tr('继续到') + '「' + destination + '」' : tr('继续流程'))
-    : decision === 'blocked' ? tr('无法继续') : '';
-  const firstParagraph = typeof receipt.summary === 'string'
-    ? receipt.summary.trim().split(/\n\s*\n/, 1)[0] : '';
-  const excerpt = trunc(firstParagraph, 360);
-  if (!action && !excerpt) return '';
+  const blocked = receipt?.decision === 'blocked' || transition?.to === 'Failed' || failure;
+  const action = blocked ? tr('无法继续') : transition?.on === 'advance' && destination
+    ? tr('继续到') + '「' + destination + '」' : receipt?.decision === 'advance' ? tr('继续流程') : '';
+  const output = resultHtml(failure || receipt?.summary, key);
+  if (!action && !output) return '';
+  const go = !blocked && transition?.on === 'advance' && next.length === 1;
+  const label = !action ? '' : go ? '<button type="button" data-node-pick="' + esc(next[0].key) + '">' +
+    esc(action) + '<span aria-hidden="true"> →</span></button>' : '<strong>' + esc(action) + '</strong>';
   return '<div class="run-node-conclusion" data-run-node-conclusion>' +
-    (action ? chip(action, decision === 'blocked' ? 'danger' : 'acc') : '') +
-    (excerpt ? '<div class="chat-md">' + renderMarkdown(excerpt) + '</div>' : '') + '</div>';
+    (label ? '<div class="run-transition">' + label + '</div>' : '') + output + '</div>';
 }
 
 function hasReached(node, history, current, artifacts, rawSessions) {
@@ -537,31 +538,30 @@ function childWorkflowHtml(node, { nodes, subRuns, children, unresolved, childRo
 }
 
 function sessionOutputsHtml(node, { run, rows, oldSessions, receipts, raw, nKey }) {
-  let output = '';
-  const ids = new Set([...rows.filter((h) => sessionEdges.test(h.on || '')).map((h) => h.sessionId), ...oldSessions, ...receipts.keys(),
+  const ids = new Set([...rows.filter(h => sessionEdges.test(h.on || '')).map(h => h.sessionId), ...oldSessions,
     run.phase === node.phase && /^(agent|service)$/.test(node.unit) ? run.sessionId : ''].filter(Boolean));
-  raw.forEach((item, index) => {
+  const matched = new Set();
+  const panels = raw.map(item => {
     const sid = item.sessionId;
     ids.delete(sid);
-    output += sessionPanel(item, nKey + '-raw-' + index, sid, receipts.get(sid), node.name);
+    const byID = [...receipts.values()].filter(r => r.sid === sid);
+    const result = byID.find(r => r.attempt === item.attempt) ||
+      (byID.length === 1 && (!item.attempt || !byID[0].attempt) ? byID[0] : null);
+    if (result) matched.add(result);
+    return {item, sid, receipt:result?.receipt, attempt:item.attempt};
   });
-  for (const sid of ids) {
-    output += sessionPanel(null, nKey + '-session-' + sid, sid, receipts.get(sid), node.unit === 'service' ? node.name : '');
+  for (const result of receipts.values()) {
+    ids.delete(result.sid);
+    if (!matched.has(result)) panels.push(result);
   }
-  if (node.unit === 'service' && !raw.length && !ids.size) {
-    output += sessionPanel(null, nKey + '-live-session', '', null, node.name);
-  }
-  return output;
-}
-
-// A receipt or raw session may be archived under any unit. Keep those panels
-// independent of the extra fields specific to an agent or child workflow.
-function unitOutputHtml(node, output, context) {
-  switch (node.unit) {
-    case 'agent': return agentOutputHtml(node, context.run, context.nKey, output);
-    case 'workflow': return output + childWorkflowHtml(node, context);
-    default: return output;
-  }
+  for (const sid of ids) panels.push({sid});
+  if (node.unit === 'service' && !panels.length) panels.push({sid:''});
+  const html = panels.map(({item,sid,receipt,attempt},i) => {
+    const key = nKey + '-session-' + JSON.stringify([sid,attempt,item?.docScope,item?.docName]);
+    const caption = panels.length > 1 ? [i + 1,sid || item?.docName,attempt].filter(Boolean).join(' · ') : '';
+    return sessionPanel(item,key,sid,receipt,item || node.unit === 'service' ? node.name : '',caption);
+  }).join('');
+  return {html,count:panels.length};
 }
 
 function nodePanels(node, output, context) {
@@ -579,7 +579,8 @@ function nodePanels(node, output, context) {
   const source = node.nodeExecute && sourceFromRef(node.nodeExecute);
   const settings = source
     ? '<div class="run-node-settings">' + runConfigButton(tr('节点配置'), { kind: 'NodeExecuteOps', ...source }) + '</div>' : '';
-  output = unitOutputHtml(node, output, context);
+  const meta = node.unit === 'agent' ? agentOutputHtml(node, context.run, nKey, '')
+    : node.unit === 'workflow' ? childWorkflowHtml(node, context) : '';
   if (!arts.some((a) => a.kind === 'NodeExecutionSource' && a.role === 'source') && node.nodeExecute) {
     const source = sourceFromRef(node.nodeExecute);
     if (source) output = sourcePanel(source, nKey + '-current-source') + output;
@@ -587,24 +588,19 @@ function nodePanels(node, output, context) {
   if (node.prerequisiteRef && !arts.some((a) => a.role === 'prerequisite-source')) {
     output = sourcePanel(sourceFromRef(node.prerequisiteRef), nKey + '-prerequisite', tr('节点前置脚本')) + output;
   }
-  return { output, settings };
+  return { output, settings, meta };
 }
 
 function nodeHistoryHtml(node, { nodes, run, nKey, ec, rows, interventions }) {
-  let output = '';
-  if (run.llmSnapshots?.some((s) => s.node === node.name)) {
-    output += details(tr('模型与会话上下文'), '<div data-run-llm="' + esc(node.name) + '"></div>', nKey + '-model', 'run-output');
-  }
-  if (ec.length) {
-    output += details(tr('关联事件') + ' · ' + ec.length, ec.map((e, i) =>
-      eventPanel(e, nKey + '-event-' + i)).join(''), nKey + '-events', 'run-output');
-  }
+  const model = run.llmSnapshots?.some(s => s.node === node.name)
+    ? details(tr('模型与会话上下文'), '<div data-run-llm="' + esc(node.name) + '"></div>', nKey + '-model', 'run-output') : '';
+  const events = ec.length ? details(tr('关联事件') + ' · ' + ec.length, ec.map((e, i) =>
+    eventPanel(e, nKey + '-event-' + (e.eventId || i))).join(''), nKey + '-events', 'run-output') : '';
   const verdicts = wfNodeVerdictsHtml(run, node);
-  if (verdicts) output += details(tr('节点结论'), verdicts, nKey + '-verdict', 'run-output');
-  if (rows.length) output += details(tr('执行日志') + ' · ' + rows.length, stepList(rows), nKey + '-history', 'run-output');
   const notes = forNode(interventions, node, nodes);
-  if (notes.length) output += wfRunInterventionRowsHtml(notes, tr);
-  return output;
+  const history = (rows.length ? details(tr('执行日志') + ' · ' + rows.length, stepList(rows), nKey + '-history', 'run-output') : '') +
+    (notes.length ? wfRunInterventionRowsHtml(notes, tr) : '');
+  return { model, events, history, verdicts: verdicts ? details(tr('节点结论'), verdicts, nKey + '-verdict', 'run-output') : '' };
 }
 
 function runEventsHtml(trace, leftoverEvents) {
@@ -636,8 +632,7 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
   const entryNode = nodes.find((node) => node.phase === entryPhase);
   const unresolved = new Set(subRuns);
   const leftoverEvents = new Set(events);
-  const visible = [];
-  const unvisited = [];
+  const steps = [];
   const active = run.phase;
   let placedControls = false;
   let placedVerification = false;
@@ -657,21 +652,28 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
     const rows = histories.filter((h) => h.from === node.phase);
     const ec = forNode(events.filter((e) => e.eventId !== triggerId), node, nodes);
     if (!hasReached(node, histories, active, arts, raw) && !ec.length && !rows.length) {
-      unvisited.push(node);
+      const title = nodeDisplayTitle(node), status = tr('未到达');
+      steps.push({ key: node.key, title, status, tone: 'skipped',
+        html: '<li class="run-node run-node-list-compact" data-node-tone="skipped" data-run-node="' + esc(node.key) +
+          '"><div class="run-node-heading"><span class="run-node-name">' + esc(title) + '</span>' +
+          '<span class="run-node-status">' + esc(status) + '</span></div>' +
+          info(tr('该节点尚无执行记录')) + '</li>' });
       continue;
     }
     for (const e of ec) leftoverEvents.delete(e);
     const retry = histories.findLastIndex(h => h.on === 'operator-retry' && h.to === node.phase);
     const currentRows = retry < 0 ? rows : histories.slice(retry + 1).filter(h => h.from === node.phase);
-    const failed = currentRows.some(h => failedEdge.test(h.on || ''));
-    const held = active === node.phase && ['paused','queued'].includes(run.status);
-    const running = active === node.phase && (run.status === 'suspended' || run.status === 'running');
+    const current = active === node.phase;
+    const held = current && ['paused', 'queued', 'canceled', 'cancelled'].includes(run.status);
+    const running = current && ['suspended', 'running'].includes(run.status);
+    const failed = (current && ['failed', 'error'].includes(run.status)) ||
+      currentRows.some(h => h.to === 'Failed' || failedEdge.test(h.on || ''));
     const completed = currentRows.some(h => h.to && h.to !== node.phase) ||
-      (run.status === 'converged' && active === node.phase);
-    const status = held ? runStatusWord(run) : failed ? tr('执行异常') : running ? tr(run.status === 'suspended' ? '等待回执' : '执行中')
-      : tr(completed ? '已完成' : '已到达');
+      (current && ['converged', 'done', 'success', 'ok'].includes(run.status));
+    const tone = held || (running && run.status === 'suspended') ? 'waiting' : running ? 'running'
+      : failed ? 'failed' : completed ? 'done' : 'reached';
+    const status = held || running ? runStatusWord(run) : tr(failed ? '执行异常' : completed ? '已完成' : '已到达');
     const nKey = 'node-' + node.key;
-    const tone = held ? 'reached' : failed ? 'failed' : running ? 'running' : completed ? 'done' : 'reached';
     const duration = fmtDurationWords(elapsed.get(node.phase));
     const receipts = new Map();
     const oldSessions = arts.filter((a) => a.kind === 'AgentSession').map((a) => a.name);
@@ -679,43 +681,54 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
       if (a.kind === 'NodeResult' && a.role === 'event' && triggerEvent) return false;
       const receipt = a.kind === 'AgentSessionReceipt' ? readJSON(a.summary) : resultOf(a);
       if (!receipt?.sessionId) return a.kind !== 'AgentSession';
-      if (a.kind === 'AgentSessionReceipt' || !receipts.has(receipt.sessionId)) receipts.set(receipt.sessionId, receipt);
+      const sid = receipt.sessionId, attempt = a.attempt;
+      const id = JSON.stringify([sid,attempt]);
+      if (a.kind === 'AgentSessionReceipt' || !receipts.has(id)) receipts.set(id, {sid,attempt,receipt});
       return false;
     });
-    let output = nodeOutputs.map((a, index) => renderArtifact(a, nKey + '-out-' + index)).join('');
-    const conclusion = held || retry >= 0 && running ? '' : nodeOutcome(receipts, currentRows, node, nodes);
+    const output = nodeOutputs.map((a, i) => renderArtifact(a, nKey + '-out-' + i)).join('');
+    const latest = [...receipts.values()].at(-1)?.receipt;
+    const result = nodeOutputs.findLast(a => resultOf(a));
+    const data = result && resultOf(result);
+    const receipt = latest || (data ? {summary: receiptData(data.summary) || data} : null);
+    const failure = tone === 'failed' ? currentRows.findLast(h => h.to === 'Failed' || failedEdge.test(h.on))?.note || (current ? run.failureReason : '') : '';
+    const conclusion = held || (retry >= 0 && running) ? '' : nodeOutcome(receipt, currentRows, node, nodes, failure, nKey);
     const panels = nodePanels(node, output, { run, nKey, nodes, subRuns, children, unresolved, childRows,
       arts, triggerEvent, entryNode, leftoverEvents });
     const settings = panels.settings;
-    output = panels.output;
-    output += sessionOutputsHtml(node, { run, rows, oldSessions, receipts, raw, nKey });
-    output += nodeHistoryHtml(node, { nodes, run, nKey, ec, rows, interventions });
+    const sessions = sessionOutputsHtml(node, { run, rows, oldSessions, receipts, raw, nKey });
+    const records = nodeHistoryHtml(node, { nodes, run, nKey, ec, rows, interventions });
+    let overview = conclusion + records.verdicts;
     switch (node.phase) {
       case 'AwaitingApproval':
         if (approvalActions) {
-          output += approvalActions;
+          overview += approvalActions;
           placedApproval = true;
         }
         break;
       case 'Verifying':
-        if (!arts.some((a) => typeof resultOf(a)?.verified === 'boolean')) output += runVerifyEvidenceHtml(run);
+        if (!arts.some((a) => typeof resultOf(a)?.verified === 'boolean')) overview += runVerifyEvidenceHtml(run);
         placedVerification = true;
         break;
     }
-    if (running && controls) {
-      output += controls;
-      placedControls = true;
-    }
-    const technical = [node.title && tr(node.title) !== nodeDisplayTitle(node) ? node.title : '',
-      node.connector || node.nodeExecute || node.service, node.op].filter(Boolean).join(' · ');
-    visible.push('<li class="run-node' + (settings ? ' has-settings' : '') + '" data-node-tone="' + tone +
+    const actions = running && !placedControls ? controls : '';
+    if (actions) placedControls = true;
+    const title = nodeDisplayTitle(node);
+    const technical = [node.title && tr(node.title) !== title ? node.title : '',
+      node.nodeExecute || node.service, node.op || node.name].filter(Boolean).join(' · ');
+    const fallback = running ? tr('等待节点返回结果') : held ? status : tr('该节点未归档执行明细');
+    const contents = nodeTabsHtml({ ...records, overview: (overview || info(fallback)) + panels.meta +
+      (technical ? '<p class="run-node-technical">' + esc(technical) + '</p>' : ''),
+      sessions: sessions.html, outputs: panels.output }, {
+      sessions: sessions.count > 1 ? sessions.count : 0, events: ec.length, history: rows.length,
+    });
+    const html = '<li class="run-node' + (settings ? ' has-settings' : '') + '" data-node-tone="' + tone +
       '" data-run-node="' + esc(node.key) + '"><details data-run-node-toggle="' + esc(node.key) +
-      '"' + (failed || running || !!conclusion ? ' open' : '') +
-      '><summary class="run-node-heading"><span class="run-node-name">' + esc(nodeDisplayTitle(node)) + '</span>' +
+      '" open><summary class="run-node-heading"><span class="run-node-name">' + esc(title) + '</span>' +
       '<span class="run-node-badges"><span class="run-node-status">' + esc(status) + '</span>' +
       (duration ? '<span class="run-node-duration">' + esc(duration) + '</span>' : '') + '</span></summary>' +
-      '<div class="run-node-outputs">' + (technical ? '<p class="run-node-technical">' + esc(technical) + '</p>' : '') +
-      (conclusion + output || info(tr('该节点未归档执行明细'))) + '</div></details>' + settings + '</li>');
+      '<div class="run-node-outputs">' + contents + actions + '</div></details>' + settings + '</li>';
+    steps.push({ key: node.key, title, status, tone, duration, current, html });
   }
 
   const leftoverRaw = rawSessions.filter((raw) => !nodes.some((node) => forNode([raw], node, nodes).length));
@@ -741,18 +754,7 @@ export function workflowNodesHtml(run, trace, definition, children, store, contr
     !nodes.some((n) => n.phase === active && /^(agent|service)$/.test(n.unit))) {
     other += sessionPanel(null, 'unlocated-session', run.sessionId);
   }
-  return '<section class="run-flow"><header class="run-flow-heading"><h2>' + esc(tr('执行过程')) + '</h2>' +
-    (visible.length ? '<span>' + esc(tr('已到达') + ' ' + visible.length + ' / ' + nodes.length + ' ' + tr('个步骤')) + '</span>' : '') +
-    '</header><div class="run-flow-body">' + (visible.length ? '<ol class="run-node-list">' + visible.join('') + '</ol>'
-      : info(tr('尚无节点执行记录'))) +
-    (unvisited.length ? details(tr('未执行的步骤') + ' · ' + unvisited.length,
-      '<ol class="run-node-list run-node-list-compact">' + unvisited.map((n) =>
-        '<li class="run-node" data-node-tone="skipped"><div class="run-node-heading">' +
-        '<span class="run-node-name">' + esc(nodeDisplayTitle(n)) + '</span>' +
-        '<span class="run-node-badges"><span class="run-node-status">' + esc(tr('未到达')) + '</span></span></div></li>').join('') +
-      '</ol>', 'unvisited', 'run-output') : '') +
-    (other ? details(tr('本次运行的其他记录'), other, 'run-level', 'run-output') : '') +
-    '</div></section>';
+  return inspectorHtml(steps, info(tr('尚无节点执行记录')), other ? details(tr('本次运行的其他记录'), other, 'run-level', 'run-output') : '');
 }
 
 export function executionLocationHtml(loc) {
@@ -762,6 +764,8 @@ export function executionLocationHtml(loc) {
   const fields = [['计划', loc.plan], ['交付单元', loc.unit], ['阶段', loc.stage || loc.phase], ['执行尝试', loc.attempt],
     ['执行器', loc.executor], ['执行节点', loc.node], ['Worker', w?.workerId], ['Pod', w?.pod], ['远程会话', w?.session],
     ['工作区锁', w?.workspaceLock], ['最近观测', w?.observedAt]];
-  return '<section data-run-location><h3>' + esc(states[loc.state] || '执行位置') + '</h3>' +
-    fields.filter(([, value]) => value).map(([label, value]) => '<div>' + esc(label) + ' · ' + esc(value) + '</div>').join('') + '</section>';
+  return '<details data-run-location data-run-section="location"><summary>' + esc(tr(states[loc.state] || '执行位置')) +
+    '<span>' + esc([loc.stage || loc.phase, loc.node, w?.workerId].filter(Boolean).join(' · ')) + '</span></summary>' +
+    '<dl class="run-facts">' + fields.filter(([, v]) => v).map(([k, v]) => '<div><dt>' + esc(tr(k)) +
+      '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl></details>';
 }

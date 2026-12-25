@@ -1,11 +1,15 @@
+import { icon } from '../library/icons.js';
+import { filterSearch } from '../render/list-filters.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
-const link = (kind, name) => '<a class="lk" href="#/obj/' + kind + '/global/' + esc(encodeURIComponent(name)) + '">' + esc(name) + '</a>';
+const link = (kind, name) => kind === 'Agent'
+  ? '<a class="lk" href="#/system/agents?object=' + encodeURIComponent('global/' + name) + '">' + esc(name) + '</a>'
+  : '<a class="lk" href="#/obj/' + kind + '/global/' + esc(encodeURIComponent(name)) + '">' + esc(name) + '</a>';
 
 // Keep each Provider expandable once. Additional parents get a link to the
 // shared child. An orphan or a cycle must never disappear from the view.
-export function providerTreeHtml(rows, canManage, query = '') {
+export function providerTreeHtml(rows, canManage, query = '', type = '') {
   const byName = new Map(rows.map(r => [r.name, r]));
   const children = new Map(rows.map(r => [r.name, []]));
   const parents = r => (r.parents || []).filter(p => byName.has(p));
@@ -17,7 +21,8 @@ export function providerTreeHtml(rows, canManage, query = '') {
     visible.add(r.name);
     parents(r).forEach(p => include(byName.get(p)));
   }
-  rows.filter(r => [r.name, r.type, r.endpoint, ...(r.consumers || [])].join(' ').toLowerCase().includes(q)).forEach(include);
+  rows.filter(r => (!type || type === r.type) &&
+    [r.name, r.type, r.endpoint, ...(r.parents || []), ...(r.consumers || []), ...(r.secrets || [])].join(' ').toLowerCase().includes(q)).forEach(include);
   const seen = new Set();
   const render = (r, branch) => {
     const name = link('Provider', r.name);
@@ -25,10 +30,12 @@ export function providerTreeHtml(rows, canManage, query = '') {
     if (seen.has(r.name)) return '<li class="pt-alias">' + name + ' · ' + esc(tr(branch.has(r.name) ? '循环引用' : '共享引用')) + '</li>';
     seen.add(r.name);
     const next = new Set([...branch, r.name]);
-    const nested = children.get(r.name).map(child => render(child, next)).join('');
+    const leaves = (r.secrets || []).map(name => '<li class="pt-secret"><a class="lk" href="#/secrets?name=' +
+      esc(encodeURIComponent(name)) + '">' + icon('secrets') + 'Secret · ' + esc(name) + '</a></li>').join('');
+    const nested = children.get(r.name).map(child => render(child, next)).join('') + leaves;
     const missing = (r.parents || []).filter(p => !byName.has(p));
     const meta = [
-      r.managed ? 'Mihomo' : '',
+      r.managed ? esc(tr('订阅托管')) : '',
       r.endpoint ? '<code>' + esc(r.endpoint) + '</code>' : '',
       r.nodeCount ? esc(r.nodeCount + tr(' 个节点')) : '',
       missing.length ? '<span class="pt-error">' + esc(tr('找不到上游 ') + missing.join(', ')) + '</span>' : '',
@@ -44,72 +51,81 @@ export function providerTreeHtml(rows, canManage, query = '') {
   const roots = rows.filter(r => parents(r).length === 0).sort((a, b) => children.get(b.name).length - children.get(a.name).length);
   let html = roots.map(r => render(r, new Set())).join('');
   for (const r of rows) if (!seen.has(r.name)) html += render(r, new Set());
-  return html ? '<ul class="pt-tree">' + html + '</ul>' : '<p class="faint">' + esc(tr(q ? '未找到匹配的 Provider' : '暂无 Provider')) + '</p>';
+  return html ? '<ul class="pt-tree">' + html + '</ul>' : '<p class="faint">' + esc(tr(q || type ? '未找到匹配的 Provider' : '暂无 Provider')) + '</p>';
 }
 
 export async function mountProviderTree(el, ctx) {
   const api = ctx.api;
-  el.innerHTML = '<div class="pt-tools"><b data-count></b><input type="search" class="input" aria-label="搜索 Provider" placeholder="搜索名称、类型或 Agent">' +
-    '<button type="button" class="btn btn-secondary sm" data-toggle>全部折叠</button>' +
-    '<button type="button" class="btn btn-primary sm" data-new hidden>接入 Mihomo</button></div>' +
-    '<form data-mihomo hidden><label>上游名称<input class="input" name="name" pattern="[a-z][a-z0-9\\-]{0,38}[a-z0-9]" required placeholder="my-mihomo"></label>' +
-    '<label>运行方式<select class="input" name="mode"><option value="cli">CLI · Linux</option><option value="docker">Docker</option></select></label>' +
-    '<label>订阅 Secret<select class="input" required name="secretRef"></select></label><label>端口<input class="input" name="port" type="number" min="1024" max="65535" required value="17890"></label>' +
-    '<p>仅监听本机。通过 HTTPS 检查后生成下游 HTTP 代理。<a class="lk" href="#/secrets">管理 Secret</a></p><button class="btn btn-primary sm">初始化并验证</button></form>' +
-    '<p role="status">读取 Provider…</p><div data-pt-list></div>';
+  el.innerHTML = '<div class="pt-tools"><b data-count></b>' + filterSearch({ label: tr('搜索 Provider、Agent 或 Secret') }) +
+    '<select class="inp" aria-label="' + esc(tr('服务类型')) + '" data-pt-type></select>' +
+    '<button type="button" class="btn btn-secondary sm" data-toggle disabled>' + esc(tr('全部折叠')) + '</button>' +
+    '<a class="btn btn-secondary sm" href="#/obj/Provider">' + esc(tr('管理 Provider')) + '</a></div>' +
+    '<p role="status">' + esc(tr('读取 Provider…')) + '</p><div data-pt-list></div>';
   const find = s => el.querySelector(s);
-  const status = find('[role=status]'), list = find('[data-pt-list]'), form = find('form'), search = find('[type=search]');
+  const status = find('[role=status]'), list = find('[data-pt-list]'), search = find('[type=search]');
+  const type = find('[data-pt-type]');
   let rows = [], manage = false, busy = false;
   const paint = () => {
-    list.innerHTML = providerTreeHtml(rows, manage, search.value);
-    find('[data-toggle]').textContent = '全部折叠';
+    list.innerHTML = providerTreeHtml(rows, manage, search.value, type.value);
+    find('[data-toggle]').textContent = tr('全部折叠');
     find('[data-toggle]').disabled = !list.querySelector('details');
-    find('[data-count]').textContent = rows.length + ' 个 Provider · ' + rows.reduce((n, r) => n + r.parents.length, 0) + ' 条引用';
+    const visible = list.querySelectorAll('.pt-row').length;
+    find('[data-count]').textContent = (visible < rows.length ? visible + ' / ' : '') + rows.length +
+      tr(' 个 Provider · ') + rows.reduce((n, r) => n + (r.parents?.length || 0) + r.secrets.length, 0) + tr(' 条引用');
   };
   const load = async () => {
-    const res = await api.providerTree();
-    if (!res.ok) { status.textContent = res.error || '读取失败'; return; }
-    rows = res.data.providers; manage = res.data.canManage;
-    find('[data-new]').hidden = !manage;
-    status.textContent = '';
+    const [res, credentials] = await Promise.all([
+      api.providerTree().catch(() => null),
+      api.request?.('v1/secrets?view=providers', { signal: ctx.signal, optional: true }).catch(() => null),
+    ]);
+    if (!el.isConnected || ctx.signal?.aborted) return;
+    if (!res?.ok) {
+      status.innerHTML = esc(res?.error || tr('读取失败')) + ' <button class="btn btn-secondary sm">' + esc(tr('重新读取')) + '</button>';
+      status.querySelector('button').onclick = () => void load();
+      return;
+    }
+    const edges = new Map();
+    for (const secret of credentials?.ok ? credentials.data?.secrets || [] : []) {
+      for (const parent of secret.providers || []) {
+        if (!edges.has(parent)) edges.set(parent, []);
+        edges.get(parent).push(secret.name);
+      }
+    }
+    rows = (res.data.providers || []).map(row => ({ ...row, secrets: edges.get(row.name) || [] }));
+    manage = res.data.canManage;
+    const selected = type.value;
+    type.innerHTML = '<option value="">' + esc(tr('全部类型')) + '</option>' +
+      [...new Set(rows.map(row => row.type))].sort().map(value => '<option' +
+        (value === selected ? ' selected' : '') + '>' + esc(value) + '</option>').join('');
+    status.textContent = credentials && !credentials.ok ? tr('Secret 引用暂不可读') : '';
     paint();
   };
   search.addEventListener('input', paint);
+  type.addEventListener('change', paint);
+  list.addEventListener('toggle', () => {
+    find('[data-toggle]').textContent = tr(list.querySelector('details[open]') ? '全部折叠' : '全部展开');
+  }, true);
   find('[data-toggle]').onclick = e => {
     const expand = !list.querySelector('details[open]');
     list.querySelectorAll('details').forEach(d => { d.open = expand; });
-    e.currentTarget.textContent = expand ? '全部折叠' : '全部展开';
+    e.currentTarget.textContent = tr(expand ? '全部折叠' : '全部展开');
   };
-  find('[data-new]').onclick = async () => {
-    form.hidden = !form.hidden;
-    if (form.hidden) return;
-    const res = await api.secretsProbe();
-    form.elements.secretRef.innerHTML = '<option value="">选择已保存的 Secret</option>' + (res.data?.secrets || [])
-      .map(s => '<option value="secret:' + esc(s.name) + '">' + esc(s.name) + '</option>').join('');
-    if (!res.ok) status.textContent = '无法读取 Secret 名称';
-  };
-  const ensure = async payload => {
-    if (busy) return;
-    busy = true;
-    const lock = v => el.querySelectorAll('button, input, select').forEach(x => { x.disabled = v; });
-    lock(true);
-    status.textContent = '正在初始化 Mihomo 并验证代理连接…';
-    try {
-      const r = await api.mihomoEnsure(payload);
-      if (r.ok) { form.hidden = true; search.value = ''; }
-      await load();
-      status.textContent = r.ok ? '已验证 ' + r.data.result.endpoint + '，订阅包含 ' + r.data.result.count + ' 个节点' : (r.error || '初始化失败');
-    } finally { busy = false; lock(false); paint(); }
-  };
-  form.onsubmit = e => {
-    e.preventDefault();
-    const payload = Object.fromEntries(new FormData(form));
-    payload.port = Number(payload.port);
-    void ensure(payload);
-  };
-  list.onclick = e => {
+  list.onclick = async e => {
     const button = e.target.closest('[data-pt-refresh]');
-    if (button) { e.preventDefault(); void ensure({ name: button.dataset.ptRefresh }); }
+    if (!button) return;
+    e.preventDefault();
+    const name = button.dataset.ptRefresh;
+    if (busy || !manage || !rows.some(row => row.name === name && row.managed)) return;
+    busy = true;
+    button.disabled = true;
+    status.textContent = tr('正在刷新订阅…');
+    try {
+      const result = await api.refreshProviderSubscription(name);
+      if (ctx.signal?.aborted || !el.isConnected) return;
+      if (!result?.ok) status.textContent = result?.error || tr('刷新失败');
+      else await load();
+    } catch { status.textContent = tr('刷新失败'); }
+    finally { busy = false; button.disabled = false; }
   };
   await load();
 }

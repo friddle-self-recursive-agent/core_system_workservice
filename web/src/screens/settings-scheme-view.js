@@ -1,3 +1,4 @@
+import { btn } from '../ui/kit.js';
 /* settings-scheme-view.js —— Scheme 展示组件（2026-12-17 用户裁决批）：
  * 双 mount（弹窗 showSettingsScheme / 详情页内嵌 mountSchemeView）共用 schemeViewHtml；
  * 版型=左结构化 / 右文字版：左侧分组 details **默认全部折叠**（逐个点击展开——「东西这么多，
@@ -15,11 +16,11 @@ import { htmlModal } from './modal.js';
 export const CORE_SCHEME_REF = 'Scheme/builtin/default';
 
 export function schemeButton(label = '查看 Scheme') {
-  return '<button class="btn btn-secondary sm" type="button" data-settings-scheme>' + esc(tr(label)) + '</button>';
+  return btn(label, {attrs:'data-settings-scheme'});
 }
 
 export function schemePreviewButton() {
-  return '<button class="btn btn-secondary sm" type="button" data-settings-preview disabled>' + esc(tr('预览变更')) + '</button>';
+  return btn('预览变更', {attrs:'data-settings-preview disabled'});
 }
 
 export function settingsNotes(rows) {
@@ -96,7 +97,7 @@ export function schemeColumnsHtml(left, right) {
 }
 
 /** 组件本体：左结构化（全折叠）/ 右 YAML 自适应 textarea + 编辑跳转。compare 模式=只列变更字段。 */
-export function schemeViewHtml({ ref, description, fields, document, route, routeLabel = '打开完整对象', compare = false, title } = {}) {
+export function schemeViewHtml({ ref, description, fields, document, route, routeLabel = '打开完整对象', compare = false, editable = true, title } = {}) {
   const rows = compare ? fields.filter(({ value, next }) => JSON.stringify(value) !== JSON.stringify(next)) : fields;
   const rowHtml = ({ path, label, value, next, help, hotReload }) => '<div><dt>' + esc(tr(label)) +
     '<code>' + esc(path) + '</code></dt>' + valueNodeHtml(value, '', '当前值') +
@@ -111,14 +112,14 @@ export function schemeViewHtml({ ref, description, fields, document, route, rout
     items.map(rowHtml).join('') + '</dl>')).join('');
   // 弹窗和内嵌详情都可能在挂载前渲染。按全文行数兜底，换行后的高度由 CSS 计算。
   const yaml = document ? dumpYaml(document) : '';
-  const yamlLabel = esc(tr(compare ? '修改后 Scheme 全文' : 'Scheme 文字版'));
+  const yamlLabel = esc(tr(compare ? '修改后的配置片段' : 'Scheme 文字版'));
   const right = '<div class="scheme-view-right"><div class="scheme-yaml-head"><span class="small faint">' +
     yamlLabel + '</span>' +
     '<button type="button" class="btn btn-ghost sm" data-scheme-copy>' + esc(tr('复制')) + '</button></div>' +
     '<textarea class="scheme-yaml-text" readonly spellcheck="false" data-scheme-yaml aria-label="' + yamlLabel +
     '" rows="' + yaml.split('\n').length + '">' + esc(yaml) + '</textarea></div>';
   const editTarget = schemeEditTargetOf(ref);
-  const editBtn = editTarget && !compare
+  const editBtn = editable && editTarget && !compare
     ? '<button type="button" class="btn btn-secondary sm" data-scheme-edit=\'' + esc(JSON.stringify(editTarget)) + '\'>' +
       esc(tr('在会话中编辑')) + '</button>'
     : '';
@@ -199,4 +200,3 @@ export function editEntryHtml(ref, label = '编辑', primary = true) {
     esc(JSON.stringify({ kind: ref.kind, scope: ref.scope || 'global', name: ref.name, path: ref.name, label: [ref.kind, ref.scope || 'global', ref.name].join('/') })) +
     '\' title="' + esc(tr('通过对话修改，预览并确认后生效')) + '">' + esc(tr(label)) + '</button>';
 }
-
