@@ -308,6 +308,9 @@ func (r *RunLog) Advance() int {
 		// 经 AgentCLILoginTimeout 收口（原因更精确——「等待 openai 登录超时」），本闸兜底
 		// 其余无回执路径。OpenAICLISpawns 缺席=零翻转既有行为面（nil 闸不作用）。
 		waitingForCLI := run.Status == RunSuspended && run.SuspendWhy == SuspendAgentCLI
+		if waitingForCLI && r.closeQueueRejectionLocked(run, true) {
+			continue
+		}
 		proxyFailure := waitingForCLI && agentCLIProxyRetryDue(run, time.Now())
 		retryDue := proxyFailure || waitingForCLI && agentCLISuspendedTooLong(run.History, r.agentCLITimeoutOf())
 		reviewExpired := false

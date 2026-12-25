@@ -658,12 +658,8 @@ func (r *RunLog) AgentCLISignal(rec TriggerRecord, session string) {
 			run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase, On: EdgeAgentCLIError,
 				At: stampNano(time.Now()), SessionID: session,
 				Note: truncateRunNote("openai CLI 会话失败退出（level=" + rec.Level + "）——run 保持挂起缺口可见")})
-			if QueueRejection(*run) {
-				h := &run.History[len(run.History)-1]
-				h.On, h.Note = EdgeQueueRejected, QueueRejectedReason
-				landNodeVerdict(run, run.PhaseNodeOf(""), EdgeQueueRejected, QueueRejectedReason)
-				run.Status, run.SuspendWhy = RunFailed, ""
-				r.notifyParentLocked(run)
+			if r.closeQueueRejectionLocked(run, false) {
+				return
 			}
 			if r.opts.Store != nil {
 				persistAppend("run agent-cli 失败退出留痕", r.opts.Store.AppendRun(runToRow(*run)))

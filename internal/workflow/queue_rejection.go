@@ -3,6 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -42,6 +43,9 @@ func QueueRejection(r RunRecord) bool {
 	if attempt == "" || session == "" {
 		return false
 	}
+	if w := r.Worker; w != nil && w.Attempt == attempt && (w.Process != "exited" || w.WorkspaceLock != "released") {
+		return false
+	}
 	matched := false
 	for _, a := range r.NodeArtifacts {
 		if a.Phase != r.Phase || a.Attempt != attempt {
@@ -69,4 +73,26 @@ func QueueRejection(r RunRecord) bool {
 		}
 	}
 	return matched
+}
+
+// Close only a bound admission error. A restored signal is part of the audit
+// history, so append the terminal edge instead of changing the stored event.
+func (r *RunLog) closeQueueRejectionLocked(run *RunRecord, restored bool) bool {
+	if len(run.History) == 0 || run.History[len(run.History)-1].On != EdgeAgentCLIError || !QueueRejection(*run) {
+		return false
+	}
+	h := &run.History[len(run.History)-1]
+	if restored {
+		run.History = append(run.History, HistoryRow{From: run.Phase, To: run.Phase,
+			At: stampNano(time.Now()), SessionID: h.SessionID})
+		h = &run.History[len(run.History)-1]
+	}
+	h.On, h.Note = EdgeQueueRejected, QueueRejectedReason
+	landNodeVerdict(run, run.PhaseNodeOf(""), EdgeQueueRejected, QueueRejectedReason)
+	run.Status, run.SuspendWhy = RunFailed, ""
+	if r.opts.Store != nil {
+		persistAppend("run queue rejection", r.opts.Store.AppendRun(runToRow(*run)))
+	}
+	r.notifyParentLocked(run)
+	return true
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func TestRefusedAdmission(t *testing.T) {
-	for _, tc := range []string{"explicit", "legacy", "timeout", "stale", "other-session", "unbound", "busy", "different-node", "contradiction"} {
+	for _, tc := range []string{"explicit", "legacy", "timeout", "stale", "other-session", "unbound", "busy", "different-node", "contradiction", "active-worker"} {
 		t.Run(tc, func(t *testing.T) {
 			attempt := time.Now().UTC().Format(time.RFC3339Nano)
 			session := "worker-lock-check-73"
@@ -27,6 +27,8 @@ func TestRefusedAdmission(t *testing.T) {
 				receipt["sessionId"] = session
 			case "busy":
 				receipt["summary"] = "workspace busy with different attempt"
+			case "active-worker":
+				r.Worker = &WorkerReport{Run: r.Run, Attempt: attempt, Process: "running", WorkspaceLock: "held"}
 			}
 			raw, _ := json.Marshal(receipt)
 			a := NodeArtifact{Kind: "AgentSessionReceipt", Node: "prepare", Role: "session", Name: "prepare:" + session, Phase: r.Phase, Attempt: attempt, Summary: string(raw)}
@@ -47,9 +49,25 @@ func TestRefusedAdmission(t *testing.T) {
 			if (got.Status == RunFailed) != want || QueueRejection(got) != want || RecoveryReady(got) {
 				t.Fatal(got.Status, got.History)
 			}
-			// A historical receipt must be attributed the same way after a restart.
+			r.History = append(r.History, HistoryRow{To: r.Phase, On: EdgeAgentCLIError, SessionID: session})
+			restart := &RunLog{ring: []RunRecord{RunRecordFromRow(runToRow(r))}}
+			restart.ring[0].operatorPaused = true
+			restart.Advance()
+			if restart.ring[0].Status != RunSuspended || len(restart.ring[0].History) != 2 {
+				t.Fatal("manual pause must be preserved")
+			}
+			restart.ring[0].operatorPaused = false
+			restart.Advance()
+			restart.Advance()
+			after := restart.ring[0]
+			if (after.Status == RunFailed) != want || after.History[1].On != EdgeAgentCLIError ||
+				want && (len(after.History) != 3 || after.History[2].On != EdgeQueueRejected) ||
+				!want && len(after.History) != 2 {
+				t.Fatal(after.Status, after.History)
+			}
+			// An already terminal record must retain the original timeout.
 			r.Status = RunFailed
-			r.History = append(r.History, HistoryRow{To: r.Phase, On: EdgeAgentCLIError, SessionID: session}, HistoryRow{To: r.Phase, On: EdgeAgentCLITimeout})
+			r.History = append(r.History, HistoryRow{To: r.Phase, On: EdgeAgentCLITimeout})
 			saved := RunRecordFromRow(runToRow(r))
 			if QueueRejection(saved) != want || saved.History[2].On != EdgeAgentCLITimeout {
 				t.Fatal(saved.History)
