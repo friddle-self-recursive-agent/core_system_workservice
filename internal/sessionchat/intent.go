@@ -36,7 +36,7 @@ func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {
 const intentGuidance = `
 本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变意图时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。撰写文档用 doc-edit，准备执行工作流用 task。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
 
-const documentSchema = `{"type":"function","function":{"name":"present_document","description":"在对话中展示完整 Markdown 草稿，等待用户审阅。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"}}}}}`
+const documentSchema = `{"type":"function","function":{"name":"present_document","description":"将完整 Markdown 草稿交给文档编辑器，等待用户校验和确认，不写入。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"docType":{"type":"string","description":"用户明确指定的设计文档类型，如 Rule。未指定时省略","maxLength":64},"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"}}}}}`
 const workflowSchema = `{"type":"function","function":{"name":"propose_workflow","description":"用户希望运行某个已知名称的工作流，向用户展示待确认的运行命令，绝不执行。","parameters":{"type":"object","additionalProperties":false,"required":["workflow"],"properties":{"workflow":{"type":"string"}}}}}`
 
 var workflowToken = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
@@ -54,7 +54,7 @@ func (i *turnIntent) available() []string {
 }
 
 func (i *turnIntent) canDraft() bool {
-	return i.current.Name == ModeDocEdit && i.route.Gate(ModeDocEdit, CapabilityDocEdit) && i.route.AllowsTool(ModeDocEdit, ToolDocumentEdit)
+	return i.current.Name == ModeDocEdit && i.route.allowsDocumentEdit()
 }
 func (i *turnIntent) canPropose() bool {
 	return i.current.Name == ModeTask && i.route.AllowsTask()
@@ -147,7 +147,7 @@ func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round i
 }
 
 func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
-	var args struct{ Title, Content, Workflow, Ref string }
+	var args struct{ Title, Content, Workflow, Ref, DocType string }
 	if len(call.Arguments) > 1<<20 || json.Unmarshal([]byte(call.Arguments), &args) != nil {
 		return "", errUnexecutedCall
 	}
@@ -163,8 +163,16 @@ func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
 		if !i.canDraft() || title == "" || len([]rune(title)) > 160 || strings.TrimSpace(args.Content) == "" {
 			return "", errUnexecutedCall
 		}
-		i.document = map[string]string{"title": title, "content": args.Content}
-		return "文档草稿已整理好，可以在这里预览。", nil
+		// 作用域来自本轮会话，模型只提供内容和可选的类型建议。后续切换意图不改绑会话。
+		scope := i.route.Scope
+		if scope == "" {
+			scope = "global"
+		}
+		i.document = map[string]string{"title": title, "content": args.Content, "kind": schemelib.KindDoc, "scope": scope}
+		if typ := strings.TrimSpace(args.DocType); typ != "" && len(typ) <= 64 {
+			i.document["docType"] = typ
+		}
+		return "文档草稿已生成，可以编辑并校验。", nil
 	case "propose_workflow":
 		if !i.canPropose() || !workflowToken.MatchString(args.Workflow) {
 			return "", errUnexecutedCall

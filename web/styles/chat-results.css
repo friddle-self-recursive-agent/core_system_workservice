@@ -48,3 +48,76 @@
 .cc-app .modal[data-cc-dialog]:has(.chat-document-preview) .modal-header {
   padding-block: var(--sp-2);
 }
+
+.cc-app .chat-target-bar:has([data-cc-document-intent]) { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.cc-app .modal[data-cc-dialog]:has(.chat-document-preview) .modal-footer { padding: var(--sp-3) var(--sp-4); }
+.cc-app .chat-preview-editor .chat-preview-actions {
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+.cc-app .chat-preview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-4);
+}
+.cc-app .chat-preview-columns .chat-document-preview {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: var(--sp-4);
+  max-height: 68vh;
+  overflow: auto;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .cc-app .chat-preview-columns { grid-template-columns: minmax(0, 1fr); }
+  .cc-app .chat-preview-columns .chat-document-preview {
+    padding: var(--sp-3) 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    max-height: none;
+  }
+}
+.cc-app .chat-preview-actions, .cc-app .chat-preview-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.cc-app .chat-preview-actions { width: 100%; margin: 0; justify-content: flex-end; }
+.cc-app .chat-preview-actions span { margin-inline-end: auto; }
+.cc-app .chat-preview-summary { overflow-wrap: anywhere; }
+.cc-app .chat-preview-summary strong { color: var(--text); }
+.cc-app .chat-preview-summary code { font-size: inherit; color: var(--text); }
+.cc-app .chat-preview-summary span { margin-inline-start: auto; font-family: var(--mono); }
+.cc-app .chat-preview-editor .diff { margin-top: var(--sp-3); }
+.cc-app .chat-preview-editor .diff-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.cc-app .chat-preview-form, .cc-app .chat-preview-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+.cc-app .chat-preview-fields { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.cc-app .chat-preview-form label {
+  display: grid;
+  gap: var(--sp-1);
+  min-width: 0;
+  font-size: var(--fs-small);
+  font-weight: 500;
+}
+.cc-app .chat-preview-form .inp { width: 100%; min-width: 0; font-weight: 400; }
+.cc-app .chat-preview-form textarea.inp {
+  height: clamp(9rem, 34vh, 24rem);
+  font-size: var(--fs-small);
+  line-height: 1.65;
+  resize: vertical;
+}
+.cc-app .chat-preview-hint { color: var(--text-2); font-size: var(--fs-small); }
+.cc-app .chat-preview-error { color: var(--danger); font-size: var(--fs-small); margin-bottom: var(--sp-3); }
+@media (max-width: 540px) {
+  .cc-app .chat-preview-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cc-app .chat-preview-fields label:has(input) { grid-column: 1 / -1; }
+  .cc-app .chat-preview-actions:has(button + button) span { flex-basis: 100%; }
+  .cc-app .chat-preview-editor .chat-preview-actions { padding: var(--sp-2); }
+}

@@ -63,10 +63,11 @@ func leakedReply(ev Event) bool {
 	return dsmlCall.MatchString(text.String())
 }
 
-func projectReplies(events []Event) {
+func projectReplies(events []Event, scope string) {
 	for i := range events {
 		ev := &events[i]
 		if !leakedReply(*ev) {
+			projectPreview(ev, scope)
 			continue
 		}
 		ev.Type = schemelib.ChatEventTypeNoticeError

@@ -1,4 +1,4 @@
-import { btnGo } from '../ui/kit.js';
+import { btn, btnGo } from '../ui/kit.js';
 /* session-log-view.js —— #333 SessionLog raw 会话页重构与「会话」维度清单。
  *
  * 用户六点裁决（2026-12-07，28477 检查）：
@@ -341,13 +341,16 @@ export function sessionLogViewHtml(model, rawYaml, opts) {
     lockControls +
     resume +
     '</div></div>' +
-    '<div class="sesslog-meta-badges" data-sesslog-badges>' + badges.join(' ') + '</div>' +
+    '<div class="sesslog-meta-badges" data-sesslog-badges>' + badges.join(' ') +
+    btn(o.hideRefs ? '显示相关资料' : '隐藏相关资料', {
+      attrs: 'data-sesslog-toggle-refs aria-controls="sesslog-related" aria-expanded="' + !o.hideRefs + '"',
+    }) + '</div>' +
     '</header>' +
     noticeHtml +
     unlockEditor +
     '<div class="sesslog-grid">' +
     '<main class="sesslog-main" data-sesslog-body>' + sessionLogTurnsHtml(parsed, m) + '</main>' +
-    '<aside class="sesslog-aside">' + sessionLogRefsHtml(m) + '</aside>' +
+    '<aside class="sesslog-aside" id="sesslog-related"' + (o.hideRefs ? ' hidden' : '') + '>' + sessionLogRefsHtml(m) + '</aside>' +
     '</div>' +
     '<details class="sesslog-raw-details" data-sesslog-raw-yaml>' +
     '<summary class="small faint">' + esc(tr('原始数据（调试用 YAML）')) + '</summary>' +
@@ -401,6 +404,9 @@ export async function renderSessionLogScreen(el, ctx, ref) {
   const stamp = typeof location !== 'undefined' ? location.hash : '';
   // #359 ③：run 任务名（trace 读面 run.title=#339 全链路任务名）——缺席留空由 issue 锚合成兜底。
   let runTitle = '';
+  const refsKey = 'cc.sessionLog.hideRefs';
+  let hideRefs = false;
+  try { hideRefs = window.sessionStorage.getItem(refsKey) === '1'; } catch { /* 本页仍可切换 */ }
 
   const paint = (rawYaml, rv, noticeText) => {
     if (!el.isConnected || (typeof location !== 'undefined' && location.hash !== stamp)) return;
@@ -410,7 +416,16 @@ export async function renderSessionLogScreen(el, ctx, ref) {
       unlocked: u.unlocked,
       unlockReason: u.reason,
       notice: noticeText || '',
-      runTitle,
+      runTitle, hideRefs,
+    });
+    const toggle = el.querySelector('[data-sesslog-toggle-refs]');
+    const related = el.querySelector('#sesslog-related');
+    toggle?.addEventListener('click', () => {
+      hideRefs = !hideRefs;
+      related.hidden = hideRefs;
+      toggle.textContent = tr(hideRefs ? '显示相关资料' : '隐藏相关资料');
+      toggle.setAttribute('aria-expanded', String(!hideRefs));
+      try { window.sessionStorage.setItem(refsKey, hideRefs ? '1' : '0'); } catch { /* 仅在当前页保留 */ }
     });
     bindSessionTranscript(el, ctx);
     const resume = el.querySelector('[data-sesslog-resume]');

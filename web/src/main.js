@@ -92,6 +92,7 @@ const SCREEN_LOADERS = Object.freeze({
   docAlignment: () => loadWorkspaceScreen(import('./screens/doc-alignment.js')),
   designInspection: () => loadWorkspaceScreen(import('./screens/design-inspection.js')),
   chat: () => loadWorkspaceScreen(import('./screens/chat.js')),
+  chatDocument: () => loadWorkspaceScreen(import('./screens/chat-document-apply.js')),
   headlessChat: () => loadWorkspaceScreen(import('./screens/headless_chat.js')),
   approvals: () => loadWorkspaceScreen(import('./screens/approvals.js')),
   approvalDetail: () => loadWorkspaceScreen(import('./screens/approval-detail.js')),
@@ -1084,6 +1085,7 @@ export function mount(root, opts = {}) {
       if (isUuid(a)) return lazyScreen('chat')(el, params); // 旧深链 #/chat/<uuid> 仍进详情
       return router.go(a ? 'chatlist/' + encodeURIComponent(a) : 'chatlist');
     })
+    .route('session/:id/document/:seq', lazyScreen('chatDocument'))
     .route('session/:id', lazyScreen('chat'))
     /* #51 run→session 下钻：执行体（headless agent）会话视图——复用 chat 渲染管线，
      * 与 chat 人挂会话分立；run 详情会话 chip 指向本路由。 */

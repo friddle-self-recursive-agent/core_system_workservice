@@ -24,7 +24,7 @@ func TestIntentConversation(t *testing.T) {
 		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
 		{"doc-edit", "switch_chat_mode", `{"mode":"talk"}`},
 		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
-		{"doc-edit", "present_document", `{"title":"发布说明","content":"# 验收步骤\n检查日志"}`},
+		{"doc-edit", "present_document", `{"title":"发布说明","docType":"ReferenceDoc","content":"# 验收步骤\n检查日志"}`},
 		{"talk", "switch_chat_mode", `{"mode":"task"}`},
 		{"task", "propose_workflow", `{"workflow":"release-check"}`},
 		{"talk", "", "继续讨论"},
@@ -91,7 +91,10 @@ func TestIntentConversation(t *testing.T) {
 	}
 	send("帮我写一份发布文档")
 	events := sess.Events
-	doc := events[len(events)-2].Data["documentPreview"]
+	doc, _ := events[len(events)-2].Data["documentPreview"].(map[string]string)
+	if doc["kind"] != "Doc" || doc["scope"] != "global" || doc["docType"] != "ReferenceDoc" {
+		t.Fatalf("missing document destination: %v", doc)
+	}
 	if sess.ModeDecision.Mode != ModeDocEdit || sess.ModeDecision.Source != "function_call" || !strings.Contains(fmt.Sprint(doc), "检查日志") || sess.Target != nil {
 		t.Fatalf("invalid preview: %v", doc)
 	}
@@ -107,6 +110,15 @@ func TestIntentConversation(t *testing.T) {
 	send("讲讲执行工作流 release-check 的原理")
 	if runner.calls != 1 || sess.ModeDecision.Mode != ModeTalk || index != len(steps) {
 		t.Fatal("chat did not return to talk")
+	}
+	// A completed draft can still be opened after later turns switch intent.
+	r := httptest.NewRequest("POST", "/v1/design-docs/apply", nil)
+	if err := s.CheckDocumentPreview(r, sess.ID, events[len(events)-2].Seq); err != nil {
+		t.Fatal(err)
+	}
+	sess.Creator = "other"
+	if err := s.CheckDocumentPreview(r, sess.ID, events[len(events)-2].Seq); err == nil {
+		t.Fatal("another user's preview was accepted")
 	}
 }
 
