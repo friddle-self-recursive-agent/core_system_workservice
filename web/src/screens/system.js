@@ -18,7 +18,7 @@ import { icon } from '../library/icons.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { workspaceHeading } from './workspace-heading.js';
-import { SETTINGS_SECTIONS, SETTINGS_GROUPS, settingsSectionOf, settingsGroupOf } from '../core/settings-sections.js';
+import { OBJECT_SECTIONS, SETTINGS_SECTIONS, SETTINGS_GROUPS, settingsSectionOf, settingsGroupOf } from '../core/settings-sections.js';
 import { mountParameters } from './settings-parameters.js';
 import { mountPools } from './settings-pools.js';
 import { confirmModal, toast } from './modal.js';
@@ -165,14 +165,14 @@ export function render(el, ctx) {
   const admin = currentIsAdmin();
   const section = ctx.route === 'aliases' ? 'aliases' : settingsSectionOf(ctx.params?.section);
   const group = settingsGroupOf(section);
-  const title = group === 'providers' ? 'Provider 树' : SETTINGS_SECTIONS[group].label;
-  const nav = Object.entries(SETTINGS_GROUPS[group]).map(([key, label]) =>
+  const title = OBJECT_SECTIONS[group] || SETTINGS_SECTIONS[group].label;
+  const nav = Object.entries(SETTINGS_GROUPS[group] || {}).map(([key, label]) =>
     '<a href="#/system/' + key + '"' + (section === key ? ' aria-current="page"' : '') + '>' +
     icon('system/' + key) + esc(tr(label)) + '</a>').join('');
   const guide = admin ? '<button type="button" class="btn btn-secondary sm" data-settings-guide>' + esc(tr('重新开启引导')) + '</button>' : '';
   el.innerHTML = '<div class="view-inner workspace-page sys-settings settings-screen" data-section="' + section + '">' +
-    workspaceHeading(tr(title), group === 'providers' ? '' : guide, group === 'providers' ? tr('查看上下游服务、Agent 和 Secret 的引用关系。') : '') +
-    (group === 'providers' ? '' : '<nav class="settings-nav" aria-label="' + esc(tr('系统设置')) + '">' + nav + '</nav>') +
+    workspaceHeading(tr(title), nav ? guide : '', group === 'providers' ? tr('查看上下游服务、Agent 和 Secret 的引用关系。') : '') +
+    (nav ? '<nav class="settings-nav" aria-label="' + esc(tr('系统设置')) + '">' + nav + '</nav>' : '') +
     (section === 'concurrency' ? '<div class="workspace-stack"><div data-sys-scheduler>' + concurrencyPanelHtml(null, { admin }) + '</div>' +
       (admin ? spaceCleanupHtml() : '') + '</div>' : '<section class="workspace-surface settings-quick" data-settings-quick></section>') + '</div>';
   const screen = el.querySelector('.settings-screen');
@@ -218,10 +218,6 @@ export function render(el, ctx) {
     void mountParameters(el.querySelector('[data-settings-quick]'), ctx, section, admin);
     return;
   }
-  if (section === 'runtime') {
-    void mountRuntimeConfig(el.querySelector('[data-settings-quick]'), ctx, admin);
-    return;
-  }
   if (section !== 'concurrency') {
     void mountQuickSettings(el.querySelector('[data-settings-quick]'), ctx, section, admin);
     return;
@@ -238,99 +234,6 @@ export function render(el, ctx) {
     if (!concurrencyValid(el)) return;
     if (hit.hasAttribute('data-sys-save')) { void saveOnly(el, ctx); return; }
     void saveAndRestart(el, ctx);
-  });
-}
-
-/* ---------- 运行配置权威清单（2026-12-17 用户令：env→scheme 迁移收口） ----------
- * 三层口径（唯一权威，随本页静态在册 + GET /v1/scheme/tunable 现读活值）：
- *   ① 启动项=flag（只有最基础的启动命令才是 flag；env 可作 flag 缺省——部署事实）；
- *   ② 行为参数=必须 scheme 声明（runGovernance/pageAudit/notify/connectops/nodeExecute/
- *      innerJudge——2026-12-17 起 env 形态 CORE_SYSTEM_* 全部作废，cored 不读 env）；
- *   ③ 保留 env=凭据与外部服务锚（秘密不进 scheme/git——GH_TOKEN/MAGPIE_GATEWAY_KEY/
- *      FEISHU_*、CORE_SECRETS_DB、AUTH_TOKEN/AUTH_GRANTS_FILE 等部署事实）。 */
-const RUNTIME_SCHEMA_LEAVES = [
-  ['runGovernance.sweep.apply', '挂起 run 超时收敛是否真写（缺省 false=dry-run）'],
-  ['runGovernance.sweep.archiveDays', '终态 Run 清理天数（默认 0，永久保留）'],
-  ['runGovernance.sweep.stuckTTL', 'running 无推进 sweep 候选阈值（缺省 6h）'],
-  ['runGovernance.runRate.max', '产出限速窗口内最多受理 run 数（0=关断，缺省 30）'],
-  ['runGovernance.runRate.window', '产出限速滑动窗口（缺省 1m）'],
-  ['runGovernance.nodeExecute.timeout', '单节点执行预算（缺省 5m）'],
-  ['runGovernance.service.suspendTimeout', 'service 会话挂起阈值（缺省 30m）'],
-  ['runGovernance.service.probeInterval', '挂起 pid 探活先行间隔（缺省 5m）'],
-  ['runGovernance.service.budget.default', '会话预算缺省档（缺省 60m）'],
-  ['runGovernance.service.budget.large', '大件档会话预算（缺省 120m）'],
-  ['runGovernance.sprint.enabled', '冲刺模式总开关（缺省 false）'],
-  ['runGovernance.sprint.tickInterval', '冲刺期扫描轮间隔（缺省 5m）'],
-  ['runGovernance.sprint.fanoutMaxConcurrent', '冲刺期派发并发上限（缺省 6）'],
-  ['runGovernance.ingest.semanticDedup', 'Escalate 语义 dedup 总线（缺省 false；改后需重启）'],
-  ['runGovernance.debug.fanoutJoin', 'fanout join 诊断日志（缺省 false；改后需重启）'],
-  ['runGovernance.debug.sweep', 'sweep 扫描诊断（缺省 false；改后需重启）'],
-  ['runGovernance.judgeOnlyVisibility', '仅判定 run 列表默认可见性（default-hidden/default-visible；缺省=收起）'],
-  ['pageAudit.evidenceDir', '审计证据目录（空=包内临时目录）'],
-  ['pageAudit.maxChrome', 'chrome 并发闸上限（缺省 2）'],
-  ['notify.pushEvents', '用户推送白名单（空=默认不推送）'],
-  ['notify.wake.cooldown', '唤醒点火节流（0=关闭）'],
-  ['connectops.run', '交付类执行面挂接 on|off（fail-closed）'],
-  ['nodeExecute.run', 'nodeExecute 执行单元挂接 on|off'],
-  ['innerJudge.agent', '判决内置 agent 声明名'],
-  ['innerJudge.timeout', '单次判决独立超时（缺省 60s）'],
-];
-
-const RUNTIME_FLAG_ITEMS = [
-  ['--addr', 'HTTP 监听地址（env 缺省 CORE_SYSTEM_ADDR）'],
-  ['--scheme', 'scheme 声明文件路径（env 缺省 CORE_SYSTEM_SCHEME）'],
-  ['--docs', 'core_design 仓检出目录（env 缺省 CORE_SYSTEM_DOCS）'],
-  ['--ops-db / --db-dsn', 'ops/runtime DB 路径（部署事实）'],
-  ['--media-root / --skills-dir', '媒体与技能目录（部署事实）'],
-  ['--allow-apply', '写面总闸（scheme 可调写/Apply 面前置）'],
-];
-
-const RUNTIME_ENV_KEEP = [
-  ['CORE_SYSTEM_AUTH_TOKEN / AUTH_GRANTS_FILE', 'API 鉴权凭据（秘密不进 scheme/git）'],
-  ['CORE_SECRETS_DB', 'secrets-db 路径（secretRef 解析锚——部署事实）'],
-  ['GH_TOKEN / MAGPIE_GATEWAY_KEY / FEISHU_*', '外部服务凭据（env 注入，不入声明面）'],
-  ['CORE_SYSTEM_SERVICE_SPAWN_ADDR / SELFHEAL_ADDR / WAKE_ADDR', 'spawn 桥地址（start-cored.sh 三源探活回写——启动接线）'],
-  ['CORE_SYSTEM_SINGLE_INSTANCE', '单实例锁（仅排障绕过用）'],
-];
-
-/** 运行配置面板（活值随 GET /v1/scheme/tunable 现读；声明缺席=「未声明（落缺省）」）。 */
-export async function mountRuntimeConfig(slot, ctx, admin) {
-  if (!slot) return;
-  const r = await ctx.api.request('v1/scheme/tunable', { signal: ctx.signal });
-  if (!slot.isConnected || ctx.signal?.aborted) return;
-  const values = (r.ok && r.data && r.data.values) || {};
-  // tunable GET values 形态=段→叶子点路径键（"sweep.apply"）——平铺非嵌套。
-  const valOf = (path) => {
-    const i = path.indexOf('.');
-    const sec = path.slice(0, i), leaf = path.slice(i + 1);
-    const cur = values[sec] && values[sec][leaf];
-    return cur == null || cur === '' ? '' : String(cur);
-  };
-  const rows = RUNTIME_SCHEMA_LEAVES.map(([p, desc]) => {
-    const v = valOf(p);
-    return '<tr><td class="mono small">' + esc(p) + '</td><td class="small">' + esc(desc) + '</td>' +
-      '<td class="small mono">' + (v ? esc(v) : '<span class="faint">' + esc(tr('未声明（落缺省）')) + '</span>') + '</td></tr>';
-  }).join('');
-  const flagRows = RUNTIME_FLAG_ITEMS.map(([f, d]) =>
-    '<tr><td class="mono small">' + esc(f) + '</td><td class="small">' + esc(d) + '</td></tr>').join('');
-  const envRows = RUNTIME_ENV_KEEP.map(([e, d]) =>
-    '<tr><td class="mono small">' + esc(e) + '</td><td class="small">' + esc(d) + '</td></tr>').join('');
-  slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('运行配置权威清单')) + '</span>' +
-    '<span class="h-right">' + (admin ? schemeButton(tr('查看核心 Scheme')) : '') + '</span></div><div class="card-b">' +
-    '<div class="small faint mb-1">' + esc(tr('三类配置各有各的入口：启动命令只管把进程启动来；日常行为参数都在核心配置里改（本页列出的每一项都可以在这里看到当前生效值）；只有凭据类秘密才用环境变量注入。')) + '</div>' +
-    '<h3 class="sec-title">' + esc(tr('① 行为参数（在核心配置里声明与调整）')) + '</h3>' +
-    '<div class="table-responsive"><table class="tbl"><thead><tr><th>' + esc(tr('配置项')) + '</th><th>' + esc(tr('说明')) + '</th><th>' + esc(tr('当前生效值')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-    '<h3 class="sec-title mt-2">' + esc(tr('② 启动项（flag——基础启动命令）')) + '</h3>' +
-    '<div class="table-responsive"><table class="tbl"><thead><tr><th>' + esc(tr('flag')) + '</th><th>' + esc(tr('说明')) + '</th></tr></thead><tbody>' + flagRows + '</tbody></table></div>' +
-    '<h3 class="sec-title mt-2">' + esc(tr('③ 保留 env（凭据/部署事实）')) + '</h3>' +
-    '<div class="table-responsive"><table class="tbl"><thead><tr><th>' + esc(tr('env')) + '</th><th>' + esc(tr('说明')) + '</th></tr></thead><tbody>' + envRows + '</tbody></table></div>' +
-    '</div></div>';
-  slot.querySelector('[data-settings-scheme]')?.addEventListener('click', () => {
-    void showSettingsScheme({
-      ref: CORE_SCHEME_REF, title: '核心 Scheme（运行段）', route: 'system/scheme?group=runGovernance', routeLabel: tr('查看核心 Scheme'),
-      description: tr('行为参数全部走 scheme 声明面；本页清单为唯一权威口径。'),
-      fields: [], document: {},
-    });
   });
 }
 

@@ -491,6 +491,12 @@
 .cc-app .md-code-block .md-pre { margin: 0; border: 0; background: transparent; }
 .cc-app .md-code-block.wrap .md-pre code { white-space: pre-wrap; word-break: break-all; }
 .cc-app .md-code-block:not(.wrap) .md-pre code { white-space: pre; }
+.cc-app .json-output-summary {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  margin-top: 5px; color: var(--text); font-weight: 400; line-height: 1.6; overflow-wrap: anywhere;
+}
+.cc-app .run-assistant-output .md-code-block { margin: 0; border: 0; }
+.cc-app .run-assistant-output .md-pre { max-height: 420px; overflow: auto; }
 .cc-app .md-pre { margin: 10px 0; padding: 10px 12px; border-radius: var(--rad-sm); background: var(--panel-2); font-size: var(--fs-small); overflow-x: auto; }
 
 /* B 批：引用条（图2 形态 chip+打开）；#136 移到右侧第三栏顶部——composer 区不再被挤占，
