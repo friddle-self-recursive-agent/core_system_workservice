@@ -327,6 +327,7 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 	}
 	reply := task.message()
 	s.mu.Lock()
+	s.trackTaskLocked(sess, task.EventID)
 	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantTask, map[string]any{
 		"taskVersion": taskVersion(request),
 		"content":     []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}},

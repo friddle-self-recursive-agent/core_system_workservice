@@ -61,7 +61,7 @@ func activeDecisions(s *Session, ttl int, now time.Time) []Decision {
 }
 
 func continuesDiscussion(text string) bool {
-	for _, v := range []string{"按上面", "按刚才", "按上述", "按这个方案", "按这个思路", "按前面", "按讨论", "按之前", "根据上面", "延续上次", "按照上面"} {
+	for _, v := range []string{"创建这个任务", "执行这个任务", "提交这个任务", "按上面", "按刚才", "按上述", "按这个方案", "按这个思路", "按前面", "按讨论", "按之前", "根据上面", "延续上次", "按照上面"} {
 		if strings.Contains(text, v) {
 			return true
 		}

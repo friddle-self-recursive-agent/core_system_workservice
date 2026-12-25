@@ -1459,3 +1459,24 @@ func (r *RunLog) ChatTaskRun(involved, dedup string) (int64, string, string) {
 	}
 	return 0, "", ""
 }
+
+// ChatTaskUpdates returns only public receipt fields for requested root events.
+// It avoids a deep copy of the run history on each notification check.
+type ChatTaskUpdate struct {
+	EventID, Involved, Workflow, Status string
+	Run                                 int64
+}
+
+func (r *RunLog) ChatTaskUpdates(events map[string]string) []ChatTaskUpdate {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []ChatTaskUpdate
+	for i := len(r.ring) - 1; i >= 0; i-- {
+		record := &r.ring[i]
+		if record.Type != ChatTaskEvent || record.ParentRun != 0 || events[record.EventID] == "" {
+			continue
+		}
+		out = append(out, ChatTaskUpdate{record.EventID, record.Involved, record.Workflow, string(record.Status), record.Run})
+	}
+	return out
+}

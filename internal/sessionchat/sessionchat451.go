@@ -24,7 +24,7 @@ const ChatTaskSessionScopePrefix = "Session/cored/"
 
 // taskWords 任务提交句式形态（submit-task 模式的 chat 侧判据——中英混排；与 intake
 // modeCorrectionWords[IntakeModeSubmitTask] 同族词表单点扩展，避免第二份手抄漂移）。
-var taskWords = []string{"提个任务", "提交任务", "建个任务", "帮我提", "开个任务", "帮我做个", "执行任务", "跑个任务"}
+var taskWords = []string{"创建这个任务", "提交这个任务", "执行这个任务", "提个任务", "提交任务", "建个任务", "帮我提", "开个任务", "帮我做个", "执行任务", "跑个任务"}
 
 // bugWords 缺陷反馈句式形态（2026-12-17 用户裁定「chat 可以触发提交 bug」——命中即
 // BugReport 事件直达 cored-bug-report：judge 判定→GitHub issue 提交；优先于任务句式判定）。
@@ -60,6 +60,10 @@ func IsTaskSubmission(msg string) bool {
 	}
 	if IsBugReportSubmission(m) {
 		return false // bug 反馈句式走 BugReport 通路（IsBugReportSubmission 单点），不进普通任务
+	}
+	command := commandText(m)
+	if strings.HasSuffix(command, "吗") || strings.HasSuffix(command, "么") || strings.HasPrefix(command, "创建这个任务的") {
+		return false
 	}
 	return commandStartsWith(m, taskWords) || researchTask(m)
 }
