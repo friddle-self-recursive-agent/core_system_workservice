@@ -13,7 +13,7 @@ import { confirmModal, toast } from './modal.js';
 import { t as tr } from '../core/i18n.js';
 import { loadYaml } from '../render/md.js';
 import { w6RunRoute, resolveNumberedRun } from './router.js';
-import { runStatusWord, isApprovalGate } from './run-identity.js';
+import { runStatusWord, isApprovalGate, runChatLink } from './run-identity.js';
 import { manualControlCardHtml, runRespawnLabel, planItemFromForm, planItemPreviewWords, planItemPreviewHtml, nodeParamsPreviewWords } from './run-control.js'; // #278 人工介入控制卡（#326 重构）
 import { runDurationOf } from './run-trace.js';
 import { parseSessionLog } from './session-log-view.js';
@@ -130,7 +130,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const backRun = '#/wf/' + encodeURIComponent(wf) + '/r/' + runNo;
     if (reportPage && !planRun) {
       shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
-        esc(tr('返回运行')) + ' #' + runNo + '</a></div>' + runAcceptanceIndexHtml(run, runTrace, traceError);
+        esc(tr('返回运行')) + ' #' + runNo + '</a>' + runChatLink(run, runTrace) + '</div>' +
+        runAcceptanceIndexHtml(run, runTrace, traceError);
+      for (const row of shell.querySelectorAll('[data-run-section]')) {
+        if (open.has(row.dataset.runSection)) row.open = true;
+      }
       return;
     }
     if (reportPage) {

@@ -6,7 +6,8 @@ import { chip, chipGo, docRoute, involvedRoute, safeLink } from '../render/chips
 import { loadYaml, renderMarkdown } from '../render/md.js';
 import { t as tr } from '../core/i18n.js';
 import { incidentEvidenceOf, workloadRoute } from './incident-evidence.js';
-import { runStatusWord } from './run-identity.js';
+import { runConclusion } from './run-conclusion.js';
+import { runStatusWord, runChatLink } from './run-identity.js';
 import { wfNodeVerdictsHtml } from './workflow-node-verdicts.js';
 import { wfRunSpecNodes } from './workflow-parts.js';
 import { runConfigButton } from './run-config-preview.js';
@@ -268,6 +269,11 @@ export function runSummaryOf(run, trace, children, followup) {
   if (!verdict) {
     verdict = runStatusWord(run);
   }
+  const conclusion = runChatLink(run, trace) && runConclusion(run, trace);
+  if (conclusion && !origin && !evidence.plan) {
+    if (conclusion.answer) evidence.action = tr('已收到 Agent 分析结果');
+    if (typeof run.verify?.ok !== 'boolean' || run.verify.ok) verdict = conclusion.summary;
+  }
   const action = run.status === 'queued' ? tr('尚未进入执行节点') : evidence.action || (run.subRuns?.length
     ? tr('已派发子流程，等待执行回执')
     : run.history?.length ? tr('已记录节点运行轨迹') : tr('尚未进入执行节点'));
@@ -303,7 +309,7 @@ export function runSummaryHtml(run, trace, children, followup) {
     esc(s.incident.message) + '</div>' : '';
   const workload = s.incident?.workload;
   const target = workload ? chipGo(tr('查看工作负载'), workloadRoute(workload), 'mute')
-    : involved ? '<div class="small faint">' + esc(involved) + '</div>' : '';
+    : runChatLink(run, trace) || (involved ? '<div class="small faint">' + esc(involved) + '</div>' : '');
   const monitoringParent = s.delivery && parentWorkflow === 'kube-inner-log-monitor' && parentRun
     ? runLink(parentRun, parentWorkflow, tr('kube-inner 监控触发 #') + parentRun) : '';
   const release = s.release ? '<div class="run-delivery-followup" data-run-release-followup>' +

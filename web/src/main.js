@@ -173,6 +173,7 @@ const NAV_TREE = [
         ['activity/reports', 'Report', '▤'],
         ['activity/approvals', '审批事件', '✓'],
         ['activity/sessions', 'Agent 会话', '✧'],
+        ['chatlist', 'Chat 会话', '◫'],
       ] },
       { label: '设置', icon: '⚙', items: Object.entries(SETTINGS_SECTIONS).map(([id, { label, icon }]) =>
         ['system/' + id, label, icon]) },
@@ -384,9 +385,9 @@ function activeNavRoute(route, current = router.current.route) {
     const page = settingsSectionOf(router.current.params?.section);
     return current === 'system' && route === 'system/' + (page === 'aliases' ? page : settingsGroupOf(page));
   }
+  if (section === 'chatlist') return ['chatlist', 'chat', 'session'].includes(current);
   if (section === 'activity') {
-    const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals',
-      chatlist: 'sessions', chat: 'sessions', session: 'sessions' };
+    const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals' };
     return route === 'activity/' + (current === 'activity' ? router.current.params.dimension : related[current]);
   }
   return current === section || (section === 'home' && current === 'welcome') ||

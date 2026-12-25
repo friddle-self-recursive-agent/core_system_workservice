@@ -1597,3 +1597,14 @@
   .cc-app .system-folders { padding-inline: 8px; }
   .cc-app .system-folders details > ul,.cc-app .system-folders [data-leaves] { padding-left: 5px; margin-left: 8px; }
 }
+
+.cc-app .run-chat-origin { display: inline-flex; align-items: center; font-weight: 550; }
+.cc-app .run-conclusion { margin-bottom: 12px; overflow-wrap: anywhere; }
+.cc-app .run-conclusion .card-h { display: flex; align-items: center; gap: 10px; }
+.cc-app .run-conclusion .card-b { line-height: 1.65; }
+.cc-app .run-conclusion .run-conclusion-lead { margin-top: 0; font-weight: 550; white-space: pre-wrap; }
+.cc-app .run-conclusion h3 { margin: 12px 0 4px; font-size: var(--fs-small); color: var(--text-2); }
+.cc-app .run-conclusion ul { margin: 0 0 12px; padding-inline-start: 1.25em; }
+.cc-app .run-conclusion li + li { margin-top: 4px; }
+.cc-app .run-conclusion summary, .cc-app [data-run-acceptance-index] summary { cursor: pointer; }
+.cc-app .run-conclusion pre, .cc-app [data-run-acceptance-index] pre { max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
