@@ -1,3 +1,4 @@
+import { editDisplay } from './workflow-display.js';
 import { wireWorkflowBindings, workflowBindingsHtml } from './workflow-bindings.js';
 import { chatFaces } from '../core/core-faces.js';
 import { esc, trunc } from '../core/format.js';
@@ -23,7 +24,7 @@ export function workflowManagementRows(data) {
     const { name, title, specSource, objects, primaryScope, spec, undeletable } = workflow;
     if (!name) return [];
     if (!objects?.length) return specSource === 'builtin'
-      ? [{ name, title, scope: primaryScope || 'global', enabled: spec?.enabled !== false, phases: workflow.phases, spec, stored: false, undeletable }]
+      ? [{ name, title, description:workflow.description, displayRevision:workflow.displayRevision, scope: primaryScope || 'global', enabled: spec?.enabled !== false, phases: workflow.phases, spec, stored: false, undeletable }]
       : [];
     return objects.map((object) => {
       const primary = object.scope === primaryScope;
@@ -36,6 +37,7 @@ export function workflowManagementRows(data) {
 function description(row, doc) {
   const isSummary = (s) => typeof s === 'string' && s.trim() &&
     !/^(?:入口(?:声明|见对象)?|entryPoints|entryEvents|apiVersion|kind|spec)\s*(?:[:：]|spec\.)/i.test(s.trim().replace(/[`*_]/g, ''));
+  if (row.description != null) return row.description;
   const declared = [row.spec?.description, row.spec?.summary, row.spec?.purpose].find(isSummary);
   if (declared) return declared;
   const { fm, body } = splitFrontmatter(doc?.content);
@@ -51,13 +53,15 @@ function stateChip(row) {
 }
 
 function actions(row, from, index) {
+  const display = '<button type="button" class="btn btn-chip sm" data-wfm-action="display" data-wfm-index="' + index + '">' +
+    esc(tr('编辑名称和介绍')) + '</button>';
   if (!row.stored) {
     // 内置声明未落对象库时仍保留 Scheme 编辑入口（只读的是文档/代码，Scheme 可编辑设置动态性）。
-    return editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false);
+    return display + editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false);
   }
   const canDelete = wfDeleteGuardOf(row).deletable;
   const versions = row.undeletable && row.scope === 'global' ? link('builtins?ref=' + encodeURIComponent('Workflow/global/' + row.name), '版本与还原') : '';
-  return versions + editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false) +
+  return display + versions + editEntryHtml({ kind: 'Workflow', scope: row.scope, name: row.name }, '编辑', false) +
     '<button type="button" class="btn btn-chip sm" data-wfm-action="toggle" data-wfm-index="' + index + '">' +
     esc(tr(row.enabled ? '停用' : '启用')) + '</button>' +
     (canDelete ? '<button type="button" class="btn btn-danger sm workspace-delete" data-wfm-action="delete" data-wfm-index="' +
@@ -127,6 +131,10 @@ function bindActions(host, ctx, rows, updated) {
   host.querySelectorAll('[data-wfm-action]').forEach((button) => button.addEventListener('click', async () => {
     if (busy) return;
     const row = rows[Number(button.dataset.wfmIndex)];
+    if (button.dataset.wfmAction === 'display') {
+      await editDisplay(ctx, row, 'wf', change => updated(row, change));
+      return;
+    }
     busy = true;
     button.disabled = true;
     try {
@@ -208,7 +216,7 @@ async function renderList(host, ctx) {
           list.innerHTML = indices.map(i => rowHtml(rows[i], i)).join('');
           bindActions(list, ctx, rows, (row, change) => {
             if (change.deleted) rows.splice(rows.indexOf(row), 1);
-            else Object.assign(row, change, { designKey: undefined });
+            else Object.assign(row, change, change.displayRevision ? {} : { designKey: undefined });
             drawDirectory();
           });
           void loadSummaries(list, ctx, indices.map(i => rows[i]));
@@ -245,7 +253,7 @@ async function loadSummaries(host, ctx, rows) {
   const summaries = host.querySelectorAll('[data-wfm-summary]');
   const pending = new Map();
   rows.forEach((row, i) => {
-    if (!row.spec?.description && !row.spec?.summary && !row.spec?.purpose && summaries[i]) pending.set(summaries[i], row);
+    if (row.description == null && !row.spec?.description && !row.spec?.summary && !row.spec?.purpose && summaries[i]) pending.set(summaries[i], row);
   });
   async function fill(summary) {
     const row = pending.get(summary);
@@ -330,7 +338,7 @@ async function renderDetail(el, host, ctx, scope, name) {
   }
   const raw = object?.data?.content || (registered?.spec ? dumpYaml({ spec: registered.spec }) : '');
   const declaration = loadYaml(raw);
-  const row = { ...registered, undeletable: object?.data?.undeletable || registered?.undeletable, scope, name, title: declaration?.spec?.title || declaration?.metadata?.title || registered?.title || name,
+  const row = { ...registered, undeletable: object?.data?.undeletable || registered?.undeletable, scope, name, title: registered?.displayRevision ? registered.title : declaration?.spec?.title || declaration?.metadata?.title || registered?.title || name,
     resourceVersion: object?.data?.resourceVersion, stored: !!object?.ok, enabled: declaration?.spec?.enabled ?? registered?.enabled ?? true };
   // 内置判定：labels.core/origin=builtin（发行面 distTiers 五件——simple-shot/开发环两件/self-update/bug-report）。
   const builtin = (declaration?.metadata?.labels?.['core/origin'] ?? declaration?.spec?.labels?.['core/origin']) === 'builtin'
@@ -344,7 +352,7 @@ async function renderDetail(el, host, ctx, scope, name) {
   const draw = () => {
     pageHeading.innerHTML = workspaceHeading(row.title, link(route, '返回管理') + link(runRoute(row), '查看运行', true),
       [scope === 'global' ? tr('全局') : scope, row.title !== name ? name : '', builtin ? tr('内置') : ''].filter(Boolean).join(' · '));
-    host.innerHTML = workflowBindingsHtml(declaration?.spec,row.stored && object.data.editable!==false) +
+    host.innerHTML = (row.description ? '<p class="wf-description">' + esc(row.description) + '</p>' : '') + workflowBindingsHtml(declaration?.spec,row.stored && object.data.editable!==false) +
       (needsGh ? '<div data-wfm-gh-check class="workspace-surface" class="kit-px-14 kit-py-10"><span class="small faint">' + esc(tr('GitHub 凭据检测中…')) + '</span></div>' : '') +
       '<section class="workspace-surface" data-wfm-document><div class="workspace-section-heading"><h2>' +
       esc(tr('设计文档')) + '</h2><div class="workspace-row-actions">' +

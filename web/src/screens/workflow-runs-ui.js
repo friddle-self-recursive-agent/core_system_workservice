@@ -1,3 +1,4 @@
+import { displayButton } from './workflow-display.js';
 import { catalogLabel } from './workflow-catalog.js';
 import { runActionsHtml } from './run-actions.js';
 import { phaseLabel } from './run-identity.js';
@@ -28,7 +29,8 @@ export function wfTabsHtml(names, filter, runningOf, countOf, titleOf = name => 
   const item = (name, label, on) => {
     const r = name ? run(name) : 0;
     const c = cnt(name);
-    return '<button type="button" class="wf-rail-item' + (on ? ' on' : '') + '" data-wf-tab="' + esc(name) + '">' +
+    return '<button type="button" role="tab" aria-selected="' + on + '" class="wf-rail-item' + (on ? ' on' : '') +
+      '" data-wf-tab="' + esc(name) + '" data-wf-label="' + esc(label) + '">' +
       '<span class="wf-rail-name" title="' + esc(name || label) + '">' + esc(label) + (r ? ' <span class="chip warn tiny">' + tr('运行中 ') + r + '</span>' : '') + '</span>' +
       '<span class="wf-rail-count">' + c + '</span></button>';
   };
@@ -36,11 +38,9 @@ export function wfTabsHtml(names, filter, runningOf, countOf, titleOf = name => 
   const rail = '<div class="wf-rail" role="tablist" aria-label="' + esc(tr('工作流清单')) + '">' +
     item('', tr('全部'), !filter) +
     list.map((n) => item(n, titleOf(n) || n, filter === n)).join('') + '</div>';
-  if (list.length <= 7) return rail;
-  const current = filter ? titleOf(filter) || filter : tr('全部工作流');
-  return '<details class="wf-picker"><summary>' + esc(current) + ' <span class="small faint">· ' +
-    list.length + '</span></summary><input type="search" class="inp" data-wf-find placeholder="' +
-    esc(tr('按名称或标识查找')) + '" aria-label="' + esc(tr('搜索工作流')) + '">' + rail + '</details>';
+  return '<div class="wf-picker"><input type="search" class="inp" data-wf-find placeholder="' +
+    esc(tr('按名称或标识查找')) + '" aria-label="' + esc(tr('搜索工作流')) + '">' + rail +
+    '<div class="small faint" role="status" data-wf-no-match hidden>' + esc(tr('没有匹配的工作流')) + '</div></div>';
 }
 
 /** 真分页器 HTML（纯函数）：上一页/下一页 + 第 x/y 页·共 N 条 + 每页 25/50 可选。 */
@@ -117,11 +117,12 @@ export function wfRunRowHtml(r, workflowLabel) {
    * 带 data-run-title 锚——右键重命名全屏可用）。 */
   const titleCell = r && String(r.title || '').trim()
     ? '<div data-run-title="1" data-run="' + esc(String(no)) + '" title="' + esc(tr('右键可重命名')) + '">' + esc(String(r.title)) + '</div>' +
-      '<div class="small faint mono">' + esc((catalogLabel(r.catalog) || wf) + ' #' + String(no)) + '</div>'
+      '<div class="small faint mono">' + esc((catalogLabel(r.catalog) || workflowLabel || wf) + ' #' + String(no)) + '</div>'
     : '<div title="' + esc(runDisplayTitle(r) || wf) + '">' + esc(workflowLabel || wf || runDisplayTitle(r) || '—') + '</div>';
   return '<tr' + (attn ? ' class="wf-attn clickable" title="' + esc(attn) + '"' : '') + (go ? ' data-go="' + esc(go) + '" ' : '') + '>' +
     '<td class="mono small">#' + esc(String(no != null && no !== '' ? no : '—')) + '</td>' +
     '<td class="small">' + (go ? '<a class="wf-run-link" href="#/' + esc(go) + '">' + titleCell + '</a>' : titleCell) +
+    (r.description ? '<div class="wf-description small faint">' + esc(r.description) + '</div>' : '') +
     '<div class="small faint">'+esc([r.scope,r.system!==r.scope?r.system:'',r.type,r.triggerSeq?'#'+r.triggerSeq:''].filter(Boolean).join(' · '))+'</div>' + runActionsHtml(r) + '</td>' +
     '<td>' + runChip(r) +
     /* proposal judge-run-visibility：仅判定行徽标（judgeOnly 证据随服务端行投影；仅判定的
@@ -132,6 +133,7 @@ export function wfRunRowHtml(r, workflowLabel) {
     '<td data-label="' + esc(tr('开始')) + '" class="small mono">' + esc(relAge(started) || (started ? String(started).slice(0, 16) : '—')) + '</td>' +
     '<td class="small"><div class="wf-run-related"><div class="wf-run-refs">' +
     (invChips || '<span class="faint">—</span>') + '</div><div class="wf-run-tools">' +
+    (no ? displayButton("run", no, true) : "") +
     /* 2026-12-02 用户令「运行时也可以删除」：单条删除入口收在「涉及」列尾（不新增列——
      * 新增列会把 8 列挤成竖排）。终态才给；在途=灰色留白，与后端 409 同源判据。 */
     (no != null && no !== '' && isTerminalRun(r && (r.status || r.state || r.phase))

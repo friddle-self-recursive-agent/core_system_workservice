@@ -267,10 +267,9 @@ type BlockedRow struct {
 	Count    int64  // 累计次数（含被去重收敛的重复）
 }
 
-// Store 运行态投影存储口面（六类投影的追加/列举/关界）。实现须并发安全；追加幂等
-// （五类流水=同 (kind,id) 重放 noop；会话=同 id upsert 覆写）；List 游标=上次返回行集
-// 末行的 Cursor（0=从头），limit≤0=缺省 500（读面防拖库同口径）。驱动经 Register 注册、
-// Open 构造（内置 sqlite 与 memory）。
+var ErrHistoryInFlight = errors.New("该工作流仍有未结束的运行，已跳过")
+var ErrHistoryChanged = errors.New("运行记录已变化，请刷新后重试")
+
 // HistoryPurge 历史清理结果（各类删除行数——页面上如实显示，不装「全清」）。
 type HistoryPurge struct {
 	Runs       int
@@ -278,6 +277,10 @@ type HistoryPurge struct {
 	Dispatches int
 }
 
+// Store 运行态投影存储口面（六类投影的追加/列举/关界）。实现须并发安全；追加幂等
+// （五类流水=同 (kind,id) 重放 noop；会话=同 id upsert 覆写）；List 游标=上次返回行集
+// 末行的 Cursor（0=从头），limit≤0=缺省 500（读面防拖库同口径）。驱动经 Register 注册、
+// Open 构造（内置 sqlite 与 memory）。
 type Store interface {
 	AppendTrigger(r TriggerRow) error
 	AppendRun(r RunRow) error

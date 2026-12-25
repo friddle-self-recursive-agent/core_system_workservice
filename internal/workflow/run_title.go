@@ -14,6 +14,8 @@ package workflow
 
 import (
 	"context"
+	"database/sql"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"strconv"
 	"strings"
 	"time"
@@ -134,17 +136,50 @@ func (r *RunLog) asyncFillRunTitle(run RunRecord) {
 // 已有名/人工重命名（titleSource=manual）不覆盖（确定性词与人工词优先），落名后写穿透
 // upsert。命中且回填=true；未命中（环已挤出）=false（诚实缺席）。
 func (r *RunLog) SetTitle(runID int64, title string) bool {
-	return r.setTitle(runID, title, false)
+	return r.setTitle(runID, title)
 }
 
 // RenameTitle 人工重命名 run 任务名（issue #339 追加 UE 规则 2——右键「重命名」写面）：
 // 无条件覆盖现有形态（含自动生成名）并落 titleSource=manual 标记（自动补名面永不再覆盖
-// 人工词）。title 空=拒绝（重命名为空不落）。命中=true；run 不在环=false。
+// 人工词）。title 空=拒绝。已落盘但不在环内的运行也能改名。
 func (r *RunLog) RenameTitle(runID int64, title string) bool {
-	return r.setTitle(runID, title, true)
+	return r.EditRunDisplay(runID, title, nil) == nil
 }
 
-func (r *RunLog) setTitle(runID int64, title string, manual bool) bool {
+// EditRunDisplay preserves the numeric identity and updates cold rows without
+// replaying a run or overwriting its recorded inputs, status or evidence.
+func (r *RunLog) EditRunDisplay(id int64, title string, description *string) error {
+	title = strings.TrimSpace(title)
+	if title == "" || id <= 0 {
+		return sql.ErrNoRows
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	idx := r.indexOfRunLocked(id)
+	if store, ok := r.opts.Store.(runtimestore.DisplayStore); ok {
+		if err := store.UpdateRunDisplay(id, title, description); err != nil {
+			return err
+		}
+	} else if idx < 0 {
+		return sql.ErrNoRows
+	}
+	if idx >= 0 {
+		updated := r.ring[idx]
+		updated.Title, updated.TitleSource = title, TitleSourceManual
+		if description != nil {
+			updated.Description = *description
+		}
+		if _, ok := r.opts.Store.(runtimestore.DisplayStore); !ok && r.opts.Store != nil {
+			if err := r.opts.Store.AppendRun(runToRow(updated)); err != nil {
+				return err
+			}
+		}
+		r.ring[idx] = updated
+	}
+	return nil
+}
+
+func (r *RunLog) setTitle(runID int64, title string) bool {
 	title = strings.TrimSpace(title)
 	if runID <= 0 || title == "" {
 		return false
@@ -155,16 +190,13 @@ func (r *RunLog) setTitle(runID int64, title string, manual bool) bool {
 		r.mu.Unlock()
 		return false
 	}
-	if !manual && (strings.TrimSpace(r.ring[idx].Title) != "" || r.ring[idx].TitleSource == TitleSourceManual) {
+	if strings.TrimSpace(r.ring[idx].Title) != "" || r.ring[idx].TitleSource == TitleSourceManual {
 		r.mu.Unlock()
 		return true
 	}
 	r.ring[idx].Title = title
-	if manual {
-		r.ring[idx].TitleSource = TitleSourceManual
-	}
 	row := runToRow(r.ring[idx])
-	r.mu.Unlock()
+	defer r.mu.Unlock()
 	if r.opts.Store != nil {
 		persistAppend("run 任务名回填", r.opts.Store.AppendRun(row))
 	}

@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS rt_run_records (
 	verify_json      MEDIUMTEXT NOT NULL,
 	spec_json        MEDIUMTEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS rt_workflow_display (
+    scope VARCHAR(191) NOT NULL, name VARCHAR(191) NOT NULL,
+    title TEXT NOT NULL, description TEXT NOT NULL, revision BIGINT NOT NULL,
+    PRIMARY KEY (scope, name)
+);
 CREATE TABLE IF NOT EXISTS rt_removed_runs (
 	run BIGINT PRIMARY KEY
 );

@@ -517,39 +517,8 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// ② 当前=run 环每锚最新 run 的相位/状态；③ 计数=event_log 归档分组 × dispatch 决议，
 	// workflow.RunAnchor 与 run 投影同一锚解析）。只读 GET；旧构建（路由未注册）经兜底
 	// handler 405=代际判别器。投影/构造细节见 workflows_face.go。
-	// DELETE /v1/workflows/{name}/history —— 真删某 workflow 的运行时历史投影
-	// （2026-12-02 用户令「B：真删」）：只清 rt_* 投影与内存环，不动 event_log/apply_log。
-	mux.HandleFunc("DELETE /v1/workflows/{name}/history", func(w http.ResponseWriter, r *http.Request) {
-		if d.applier == nil {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "历史清理是写面（需 cored --allow-apply）"})
-			return
-		}
-		name := strings.TrimSpace(r.PathValue("name"))
-		if name == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "workflow 名必填"})
-			return
-		}
-		sys := d.o.perm
-		if sys == nil {
-			sys = &permission.System{}
-		}
-		subj := subjectFrom(r, nil)
-		if err := sys.Check(*subj, "global", "write", permission.ByRole); err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "历史清理被权限判定拒绝: " + err.Error()})
-			return
-		}
-		purge, ok := runs.(interface {
-			PurgeWorkflowHistory(string) runtimestore.HistoryPurge
-		})
-		if !ok {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "run 投影面不具备历史清理能力（旧构建代际）"})
-			return
-		}
-		out := purge.PurgeWorkflowHistory(name)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"purged": out.Runs, "spawns": out.Spawns, "dispatches": out.Dispatches, "workflow": name,
-		})
-	})
+	registerWorkflowHistory(d, mux)
+	mux.HandleFunc("POST /v1/workflows/{name}/display", d.saveWorkflowDisplay)
 	// DELETE /v1/runs/{run} —— 真删单条运行记录（2026-12-02 用户令「运行时也可以删除」）。
 	// 形态：run 号即 rt_run_records 主键（全局单调）；只清运行时投影（环 + rt_run_records
 	// + 该 run 的 service 启动行），event_log/apply_log 审计账本不动。
@@ -609,7 +578,8 @@ func registerWorkflowRoutes(d *deps, mux *http.ServeMux) {
 	// issue #420 P0 回归修复：聚合链（引擎双热锁 TriggerHub.mu/RunLog.mu + 全量扫描）移出
 	// 请求路径——快照后台单只 goroutine 刷新（先刷后歇，阻塞滞留在后台），handler 快照快投
 	// （≤100ms 红线；冷启动超预算=stale:true 诚实缺面形态）。构造器/形态单点见 workflows_cache.go。
-	wfCache := newWorkflowsCache(d.sch, objects, runs, triggers, eventLog, applyLog)
+	displayStore, _ := d.o.runStore.(runtimestore.DisplayStore)
+	wfCache := newWorkflowsCache(d.sch, objects, runs, triggers, eventLog, applyLog, displayStore)
 	mux.HandleFunc("GET /v1/workflows", func(w http.ResponseWriter, r *http.Request) {
 		wfCache.serveWorkflowsFace(w, d.sch, objects, runs, triggers, eventLog, applyLog)
 	})
@@ -782,7 +752,7 @@ func runsPayloadWith(st workflow.RunState, triggerAt func(int64) (time.Time, boo
 			// 运行抽屉「涉及文档」取本字段落对象链接，无前端拼凑；新载荷键=代际判别器）。
 			"involved": r.Involved,
 			// #339 run 任务名（titleSource=manual 标记人工重命名——前端「已手动重命名」注记）。
-			"title": r.Title, "titleSource": r.TitleSource,
+			"title": r.Title, "titleSource": r.TitleSource, "description": r.Description,
 			// #16 执行 agent 锚（与 involved 被涉对象正交——Agent 对象页按 agent 反查相关运行）。
 			"agent": r.Agent,
 			// 会话锚（G-08 loop 会话关联；空=未回填——节点/任务会话链接的真实来源，不编造）。

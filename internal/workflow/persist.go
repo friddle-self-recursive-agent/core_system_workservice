@@ -123,7 +123,7 @@ func runToRow(run RunRecord) runtimestore.RunRow {
 			// #278 修改下一步入参覆盖（phase→JSON 原文）随 run upsert，恢复取最新形态。
 			NodeParams: mustJSON(run.NodeParams),
 			// #339 任务名代际标记（manual=人工重命名——自动补名永不覆盖；空=自动生成）。
-			TitleSource: run.TitleSource,
+			TitleSource: run.TitleSource, Description: run.Description,
 			// #353 节点终态判定结论（结构化入稿——随 run upsert 覆写，恢复取最新形态）。
 			NodeVerdicts: mustJSON(run.NodeVerdicts),
 			// #417 引导态（guided-wait/auth-terminal 投递——随 run upsert 覆写）。
@@ -186,8 +186,8 @@ func runFromRow(r runtimestore.RunRow) RunRecord {
 		SessionID:        r.SessionID, Verify: verifyFromJSON(r.VerifyJSON),
 		DeliveryStatus: spec.DeliveryStatus,
 		Title:          r.Title,
-		TitleSource:    spec.TitleSource,
-		ParentRun:      parentRunFromSpec(spec.ParentRun), FanoutPlan: spec.FanoutPlan,
+		TitleSource:    spec.TitleSource, Description: spec.Description,
+		ParentRun: parentRunFromSpec(spec.ParentRun), FanoutPlan: spec.FanoutPlan,
 		ReplayOf:      parentRunFromSpec(spec.ReplayOf),
 		Verification:  parseJSONT[VerificationView](spec.Verification),
 		OnFailed:      parseJSONT[OnFailedView](spec.OnFailed),

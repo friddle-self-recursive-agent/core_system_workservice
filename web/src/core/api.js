@@ -247,6 +247,8 @@ export function createApi(base = '', paths = {}) {
     /* 2026-12-02 用户令「B：真删」：真删某 workflow 的运行时历史投影（不可恢复）。 */
     purgeWorkflowHistory: (name) =>
       request('v1/workflows/' + enc(name) + '/history', { method: 'DELETE' }),
+    workflowHistory: () => request('v1/workflows/runs/cleanup'),
+    cleanupWorkflowHistory: targets => request('v1/workflows/runs/cleanup', { method: 'POST', body: { targets } }),
     /* 2026-12-02 用户令「运行时也可以删除」：真删单条运行记录（run 号=rt_run_records 主键）。
      * 在途 run 后端 409（执行中的投影不能删）——前端按终态判据置灰，人话由后端兜底。 */
     deleteRun: (run) =>
@@ -283,8 +285,9 @@ export function createApi(base = '', paths = {}) {
     workflowRunTrace: (run, until) => request('v1/workflows/runs/' + enc(String(run)) + '/trace' +
       (until ? '?eventUntil=' + enc(until) : '')),
     // #339 人工重命名（右键「重命名」）——titleSource=manual 落盘（自动补名永不覆盖）。
-    workflowRunRename: (run, title) =>
-      request('v1/workflows/runs/' + enc(String(run)) + '/title', { method: 'POST', body: { title: String(title || '') } }),
+    saveWorkflowDisplay: (name, body) => request('v1/workflows/' + enc(name) + '/display', { method:'POST', body }),
+    workflowRunRename: (run, title, description) =>
+      request('v1/workflows/runs/' + enc(String(run)) + '/title', { method: 'POST', body: { title: String(title || ''), description } }),
     submitRunIntervention: (run, payload) =>
       request('v1/workflows/runs/' + enc(String(run)) + '/interventions',
         { method: 'POST', body: (payload && typeof payload === 'object') ? payload : {} }),

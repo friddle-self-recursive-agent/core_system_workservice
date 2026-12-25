@@ -42,10 +42,14 @@ test('Disabled target blocks dispatch, closing does not run the source', async t
   assert.equal(await task,false);
 });
 
-test('A large workflow rail is collapsed and each catalog entry retains its source',t=>{
+test('The workflow filter always precedes the visible tabs and each catalog entry retains its source',t=>{
   const {app}=consoleDom(t);
-  app.innerHTML=wfTabsHtml(Array.from({length:80},(_,i)=>String(i)),'');
-  assert.ok(app.querySelector('.wf-picker:not([open]) [data-wf-find]'));
+  for (const count of [0, 1, 7, 8, 105]) {
+    app.innerHTML=wfTabsHtml(Array.from({length:count},(_,i)=>String(i)),'');
+    assert.ok(app.querySelector('[data-wf-find] + [role=tablist]'));
+    assert.equal(app.querySelector('details'), null);
+    assert.equal(app.querySelectorAll('[data-wf-tab]').length, count+1);
+  }
   const catalog={family:'simple-shot',system_group:'team'};
   const rows=catalogRows([{name:'a',catalog},{name:'b',catalog},{name:'c'}]);
   assert.deepEqual(rows.definitions,[{name:'c'}]);

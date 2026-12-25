@@ -1,3 +1,4 @@
+import { displayButton, editDisplay } from './workflow-display.js';
 import { requestHtml } from './one-shot.js';
 import { runActionsHtml, performRunAction } from './run-actions.js';
 import { readRunBugDoc, runBugDocHtml } from './workflow-bug-doc.js';
@@ -86,6 +87,15 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const shell = el.querySelector('[data-run-detail]');
   const current = () => shell.isConnected && hashOf() === stamp;
   const back = chipGo(tr('返回工作流'), 'wf/' + encodeURIComponent(name), 'mute');
+  shell.addEventListener('click', event => {
+    if (!event.target.closest('[data-run-display]')) return;
+    shell.querySelector('[data-wf-run-menu]')?.click();
+    void editDisplay(ctx, run, 'run', change => {
+      Object.assign(run, change);
+      paint();
+      void refreshFace();
+    });
+  });
   function showUnavailable(error) {
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '</div>' +
       emptyBox(tr('运行详情'), error) +
@@ -141,12 +151,12 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         '" data-nogo="1">' + esc(tr('删除这条运行记录')) + '</button>' : '';
     const menu = '<div class="run-menu"><button type="button" class="btn btn-ghost sm" data-wf-run-menu aria-expanded="false" aria-controls="run-actions">' +
       esc(tr('更多操作')) + '</button><div data-wf-run-menu-pop hidden id="run-actions">' +
-      runConfigButton(tr('查看工作流配置'), { ...schemeTarget, tab: 'scheme' }) +
+      displayButton('run', runNo) + runConfigButton(tr('查看工作流配置'), { ...schemeTarget, tab: 'scheme' }) +
       runConfigButton(tr('设计文档'), { ...schemeTarget, tab: 'design' }) +
       runConfigEditorLink(schemeTarget, tr('编辑工作流配置')) + deleteAction + '</div></div>';
     const rawTitle = (run.titleSource !== 'manual' && runTrace?.bugDoc?.title) || runDisplayTitle(run);
     const autoTitle = run.titleSource !== 'manual' && (rawTitle === wf || rawTitle.startsWith(wf + '@'));
-    const heading = autoTitle ? wfDecl?.spec?.title || wfDecl?.title || tr('工作流运行') : rawTitle || tr('工作流运行');
+    const heading = autoTitle ? run.workflowTitle || wfDecl?.title || wfDecl?.spec?.title || tr('工作流运行') : rawTitle || tr('工作流运行');
     shell.innerHTML = '<div class="run-detail-toolbar">' + back + '<div class="run-detail-actions">' +
       (run.metrics || run.llmSnapshots?.length ? chipGo(tr('耗时与用量'), 'metrics/workflows?wf=' +
         encodeURIComponent(wf) + '&run=' + runNo, 'mute') : '') + menu +
@@ -154,7 +164,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '</div></div>' +
       '<header class="run-detail-heading"><div><h1><span data-run-title="1" data-run="' + runNo + '">' +
       esc(trunc(heading, 110)) + '</span></h1><div class="run-detail-meta"><span class="mono">#' + runNo +
-      '</span><span title="' + esc(rawTitle) + '">' + esc(wf) + '</span>' +
+      '</span><span title="' + esc(wf) + '">' + esc(run.workflowTitle || wfDecl?.title || wf) + '</span>' +
       (run.replayOf > 0 ? '<a class="lk" href="#/wf/' + esc(encodeURIComponent(sourceWorkflow)) + '/r/' + Number(run.replayOf) + '">' +
         esc(tr('来源运行')) + ' #' + Number(run.replayOf) + '</a>' : '') +
       (run.startedAt ? '<time datetime="' + esc(run.startedAt) + '" title="' + esc(run.startedAt) + '">' +
@@ -162,6 +172,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<span>' + esc(duration.word) + '</span></div></div>' +
       '<div class="run-detail-status">' + chip(runStatusWord(run), run.status === 'failed' ? 'danger' : isTerminalRun(run.status) ? 'ok' : 'acc') +
       (fromArchive || run.archived ? chip(tr('归档'), 'mute') : '') + '</div></header>' +
+      (run.description ? '<p class="wf-description">' + esc(run.description) + '</p>' : '') +
       requestHtml(run.runRequest) + executionLocationHtml(runTrace?.run?.execution || run.execution) +
       (planReportHtml(planReport) || runSummaryHtml(run, runTrace, children, releaseFollowup)) +
       runBugDocHtml(runTrace?.bugDoc) +
@@ -329,7 +340,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
           const listed = await ctx.api.workflows();
           if (!current()) return;
           const fromList = wfApiRows(listed).find((item) => item.name === run.workflow);
-          if (fromList) wfDecl = { ...fromList, ...wfDecl };
+          if (fromList) wfDecl = { ...fromList, ...wfDecl, title:fromList.title || wfDecl.title };
         }
         paint();
       }
