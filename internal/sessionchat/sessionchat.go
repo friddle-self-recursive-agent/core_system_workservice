@@ -1032,6 +1032,11 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 	// tool request may retry as text, but must never reroute a user turn.
 	textOnly := sys + "\n\n本轮仅支持文字答复，不能调用工具。请直接根据已有资料回答，缺少依据就说明，不得声称已执行操作。"
 	instructions := textOnly
+	if len(schemas) > 0 {
+		// 工具环回合：禁用「仅文字答复」口径（与下发工具自相矛盾——模型会照抄口径
+		// 否认工具存在，2026-12-25 sc-20261225-040055-8536 实证）。
+		instructions = sys + chatToolInstruction()
+	}
 	if ask != nil {
 		instructions = sys + "\n只允许用 ask_user_question 向用户澄清必要信息，等待答复。其他情况直接回答，不得声称已执行操作。"
 	}
