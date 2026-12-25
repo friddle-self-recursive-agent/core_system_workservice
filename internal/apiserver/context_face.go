@@ -67,6 +67,10 @@ const chainMaxContent = 256 * 1024
 // 注入带类型 nil 或装配缺口走 w6ctxResolveFace 兜底，panic 一律经 w6ctxGuard 转 500）。
 func registerContextRoutes(d *deps, mux *http.ServeMux) {
 	ctxIdx := w6ctxResolveFace(d)
+	mentions := newMentionSearch(d, ctxIdx)
+	if d.o.chat != nil {
+		d.o.chat.Composer = mentions.resolve
+	}
 	// 索引投影面：GET /v1/context/index?scope=&tagType= → {count, docs:[{kind,scope,name,
 	// title,importance,tags[],stale?}]}。scope=前缀同域过滤（段边界）；tagType=该类型有打标的
 	// 条目；stale=trace 派生过期（下游设计 rv 推进——B11 读侧形态，零写路径）。
@@ -84,6 +88,10 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 	// tags 形态=逗号分隔 "tagType:tag" 或裸 "tag"；k 缺省 10、>50 收敛 50（防拖库同口径）；
 	// score 一律 0–100 一位小数（B2 标度形态）。
 	mux.HandleFunc("GET /v1/context/find", w6ctxGuard(func(w http.ResponseWriter, r *http.Request) {
+		if view := r.URL.Query().Get("view"); view == "mentions" || view == "composer" {
+			mentions.serve(w, r, view)
+			return
+		}
 		if !w6ctxFaceUsable(ctxIdx) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "上下文索引面未接线（contextidx 未装配——读侧派生面缺席）"})
 			return

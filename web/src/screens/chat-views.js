@@ -1,3 +1,4 @@
+import { referenceLinks } from './mention-adapters.js';
 import { receiptHtml, intentHtml } from './chat-results.js';
 /* chat-views.js —— 转录节点 → HTML 形态（2026-11-27 D 批：chat.js 行数红线拆分）。
  * 上游形态依据同 chat-nodes.js（chat-ds.md 对账表）：触发行卡=D1/注入行=D2/轮汇总=D3/
@@ -298,8 +299,11 @@ function userMessageHtml(n) {
     ? '<div class="chat-err"><span>' + esc(tr('送达失败（') + String(n.error) + tr('）')) + '</span>' +
       '<button class="btn btn-ghost sm" data-cc-retry="' + esc(String(n.requestId || '')) + '">' + esc(tr('重试')) + '</button></div>'
     : '';
+  const body = (n.mentions || []).reduce((value, source) =>
+    value.replaceAll('@{' + source.ref + '}', ''), n.text || '').trim();
+  const references = referenceLinks(n.mentions, n.toAgent);
   return '<div class="chat-msg-user" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' +
-    '<div class="chat-bubble">' + (n.text ? renderMarkdown(n.text) : (files ? '' : '<span class="faint">…</span>')) + files + '</div>' +
+    '<div class="chat-bubble">' + (body ? renderMarkdown(body) : (files || references ? '' : '<span class="faint">…</span>')) + references + files + '</div>' +
     (pending || err ? '<div>' + pending + err + '</div>' : '') +
     '</div>';
 }

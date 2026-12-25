@@ -1,3 +1,4 @@
+import { composerOptions, composerSent, refreshDraft, syncComposer } from './chat-composer.js';
 import { freshDocument, previewDocument, modeName } from './chat-results.js';
 import { loginActions, pollLogin } from './chat-login.js';
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
@@ -351,7 +352,7 @@ export function setReadOnly(el, on) {
   const banner = el.querySelector('[data-cc-archived]');
   if (ta) {
     ta.readOnly = !!on;
-    ta.placeholder = on ? tr('已归档会话不可发消息') : tr('提交需求／找文档／更新文档……');
+    ta.placeholder = on ? tr('已归档会话不可发消息') : tr('输入消息，按 @ 引用对象');
   }
   if (btn) {
     btn.disabled = !!on;
@@ -542,6 +543,7 @@ export async function refreshState(el, f) {
   if (CHAT.sessionId !== sid || r.status !== 200 || !r.data || typeof r.data !== 'object') return;
   const waiting = CHAT.state?.codexLogins?.length;
   CHAT.state = { ...r.data, ...(mode?.ok ? mode.data : {}) };
+  syncComposer(el, r.data);
   pollLogin(CHAT.state, waiting, mode, () => {
     if (CHAT.sessionId === sid && el.isConnected) void refreshState(el, f);
   });
@@ -635,7 +637,7 @@ export async function refreshTranscript(el, f) {
 }
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
-export async function doSend(el, f, textOverride, retryUpload) {
+export async function doSend(el, f, textOverride, retryUpload, retryOptions) {
   if (waiting(el)) return;
   // issue #67 ③：已归档会话只读——发送通路硬闸（即便 composer 被强行启用也不落投）。
   if (CHAT.readOnly) {
@@ -664,6 +666,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
     syncSendState(el);
     return;
   }
+  const options = retryOptions || composerOptions(el);
   const destination = CHAT.target;
   const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
@@ -673,7 +676,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
     const errText = String(reason || tr('网络'));
     failPending(requestId, errText);
     applyIncremental(el, []);
-    if (ta && !String(ta.value || '').trim()) { ta.value = text; autoGrow(ta); }
+    if (ta && !String(ta.value || '').trim()) { ta.value = text; autoGrow(ta); refreshDraft(el); }
     if (note) note.textContent = tr('发送失败（') + errText + tr('）——草稿已回填，可重试。');
     try {
       toast(esc(tr('发送失败（') + errText + tr('）——草稿已保留')), 'error');
@@ -699,26 +702,25 @@ export async function doSend(el, f, textOverride, retryUpload) {
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue
     if (!upload) CHAT.failed = (CHAT.failed || []).filter(x => x.upload || x.text !== text);
-    CHAT.pending.push({ text, requestId, at: Date.now(), ...(upload ? { upload } : {}) });
+    CHAT.pending.push({ text, requestId, at: Date.now(), options, ...(upload ? { upload } : {}) });
     applyIncremental(el, []);
-    // #509 echo-first（dsh 契约）：pending 行已即时展示，composer 此刻即乐观清空——
-    // 不再等 HTTP 返回（慢轮次会让草稿残留整轮）。失败路径由 fail 回填。
-    if (ta && String(ta.value || '').trim() === text) { ta.value = ''; autoGrow(ta); }
+    if (ta && String(ta.value || '').trim() === text) { ta.value = ''; autoGrow(ta); refreshDraft(el); }
     let r;
     try {
-      r = upload ? await f.sendFiles(sid, text, upload.files, upload.key)
-        : typeof f.sendInteractive === 'function' ? await f.sendInteractive(sid, text)
+      r = upload ? await f.sendFiles(sid, text, upload.files, upload.key, options)
+        : typeof f.sendInteractive === 'function' ? await f.sendInteractive(sid, text, options)
         : await (mode === 'steer' && typeof f.send === 'function'
           ? f.send(CHAT.sessionId, text, 'steer')
           : f.send(CHAT.sessionId, text));
     } catch (e) {
       r = { status: 0, data: { error: String((e && e.message) || e) } };
     }
+    if (CHAT.sessionId !== sid) return;
     if (!(r && (r.status === 200 || (r.status === 202 && r.data?.accepted && r.data?.requestId)))) {
       fail(String((r && r.status) || '') + (r && r.data && r.data.error ? ' · ' + String(r.data.error) : ''));
       return;
     }
-    if (CHAT.sessionId !== sid) return;
+    composerSent(el, options);
     if (upload) lockAttachmentComposer(el, true, upload);
     if (r.data?.channel === 'workflow-authoring') {
       CHAT.destinationTurn = null;
@@ -727,7 +729,6 @@ export async function doSend(el, f, textOverride, retryUpload) {
     } else if (!upload && destination && destination === CHAT.target) {
       CHAT.destinationTurn = { text, afterSeq };
     }
-    // #509：清空已前移到入账时（乐观），此处只留成功反馈。
     if (note) note.textContent = r.data?.warning || tr('已发送。');
     setTimeout(() => refreshTranscript(el, f), 900);
     setTimeout(() => refreshTranscript(el, f), 3000);
@@ -742,7 +743,7 @@ export function failPending(requestId, errText) {
   const p = CHAT.pending.find((x) => x.requestId === requestId);
   if (p) CHAT.pending = CHAT.pending.filter((x) => x !== p);
   CHAT.failed = (CHAT.failed || []).filter(x => x.requestId !== requestId && (!p || p.upload || x.upload || x.text !== p.text));
-  CHAT.failed.push({ text: p ? p.text : '', requestId, error: errText || '0', ...(p?.upload ? { upload: p.upload } : {}) });
+  CHAT.failed.push({ text: p ? p.text : '', options: p?.options, requestId, error: errText || '0', ...(p?.upload ? { upload: p.upload } : {}) });
 }
 
 /** 重试绑定（事件委托——失败行 data-cc-retry）。 */
@@ -754,7 +755,7 @@ export function bindRetry(el, f) {
     const p = (CHAT.failed || []).find((x) => x.requestId === requestId);
     if (!p) return;
     CHAT.failed = (CHAT.failed || []).filter((x) => x !== p);
-    doSend(el, f, p.text, p.upload);
+    doSend(el, f, p.text, p.upload, p.options);
   });
 }
 

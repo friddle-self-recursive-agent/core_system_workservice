@@ -86,14 +86,17 @@ export function coreFaces() {
     /* 可选体 {agent, scope}：devops 工作台首页用它做「scheme 调用」（服务端按 Agent 声明注入知识内核）。 */
     create: (extra) => request('/v1/chat/sessions', 'POST', extra && typeof extra === 'object' ? extra : {}),
     send: (sid, text) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', { text: String(text || '') }),
-    sendInteractive: (sid, text) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages?async=1', 'POST', { text: String(text || '') }),
+    sendInteractive: (sid, text, options) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages?async=1', 'POST', { ...options, text: String(text || '') }),
     suggestDocument,
     documentSession: ({ repo, path }) => request('/v1/chat/document-session?repo=' + enc(repo) + '&path=' + enc(path)),
     reviseDocument: (sid, body) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/document-revisions?async=1', 'POST', body),
-    sendFiles: (sid, text, files, requestId) => {
+    sendFiles: (sid, text, files, requestId, options) => {
       const form = new FormData();
       form.set('text', String(text || ''));
       form.set('requestId', requestId);
+      if (options?.selection) form.set('selection', JSON.stringify(options.selection));
+      if (options?.toAgent) form.set('toAgent', options.toAgent);
+      if (options?.schemeOverride) form.set('schemeOverride', options.schemeOverride);
       for (const file of files) form.append('files', file);
       return request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', form);
     },

@@ -122,19 +122,11 @@ func withConsoleVisibility(d *deps, next http.Handler) http.Handler {
 		}
 		perm, sub := d.o.perm, *subjectFrom(r, nil)
 		roles := perm.ResolvedRoles(sub)
-		if slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds("*", "*") }) {
+		v := d.roleVisibility(r.Context(), roles)
+		if v == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
-		v := &consoleVisibility{scopes: map[string]bool{}, read: func(domain string) bool {
-			return slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds(domain, "read") })
-		}}
-		for _, s := range d.sch.WorkbenchScopes() {
-			if v.system(s.Name) || v.system(strings.TrimPrefix(s.System, "System/")) {
-				v.scopes[s.Name] = true
-			}
-		}
-		v.agents = sync.OnceValue(func() map[string]bool { return v.loadAgents(r.Context(), d.objects) })
 		w.Header().Set("Cache-Control", "private, no-store")
 		if !v.allowRoute(r.URL.Path) || (!readerRequest(r) && len(roles) == 0) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "当前账号没有此操作的权限"})
@@ -160,4 +152,21 @@ func (v *consoleVisibility) allowRoute(path string) bool {
 		return v.scopes["core"]
 	}
 	return true
+}
+
+func (d *deps) roleVisibility(ctx context.Context, roles []*permission.Role) *consoleVisibility {
+	if slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds("*", "*") }) {
+		return nil
+	}
+	v := &consoleVisibility{scopes: map[string]bool{}, read: func(domain string) bool {
+		return slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds(domain, "read") })
+	}}
+	for _, s := range d.sch.WorkbenchScopes() {
+		if v.system(s.Name) || v.system(strings.TrimPrefix(s.System, "System/")) {
+			v.scopes[s.Name] = true
+		}
+	}
+	v.agents = sync.OnceValue(func() map[string]bool { return v.loadAgents(ctx, d.objects) })
+
+	return v
 }

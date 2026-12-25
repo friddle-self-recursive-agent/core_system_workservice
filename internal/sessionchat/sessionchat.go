@@ -42,7 +42,6 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
@@ -190,6 +189,7 @@ func questionListOf(args map[string]any) []map[string]any {
 
 // Session 一个会话（id/title/时间/事件序列/目标对象/知识内核）。
 type Session struct {
+	Selection     *Selection     `json:"selection,omitempty"`
 	Decisions     []Decision     `json:"decisions,omitempty"`
 	EditorRef     string         `json:"editorRef,omitempty"`
 	EditorBase    string         `json:"editorBase,omitempty"`
@@ -234,6 +234,7 @@ type SecretGetter interface {
 
 // Service 内置会话服务。
 type Service struct {
+	Composer          func(*http.Request, Selection, []string) (References, error)
 	Lifecycle         func(*http.Request, lifecycle.Request) (string, error)
 	SystemFileChanged func(context.Context, string, string, string) string
 	DefaultAgentRef   func(context.Context) string
@@ -372,6 +373,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		 * preassemble=true 时预装配 ContextPack 候选（workflows 清单摘要 + contract/
 		 * R-UX-16 refs + #415 词表）——「新建工作流」直接跳对话且备好目标与上下文。 */
 		var req struct {
+			Selection             *Selection              `json:"selection"`
 			Editor                *documentSessionRequest `json:"editor"`
 			Agent                 string                  `json:"agent"`
 			AgentRef              string                  `json:"agentRef"`
@@ -399,47 +401,38 @@ func (s *Service) Register(mux *http.ServeMux) {
 			req.ChatSchemeRef = req.ChatModeSchemeRef
 		}
 		sess.ChatSchemeRef = strings.TrimSpace(req.ChatSchemeRef)
+		if req.Selection != nil {
+			if s.Composer == nil || req.Scope != "" || req.Agent != "" || req.AgentRef != "" || req.Editor != nil || req.WorkflowCreation {
+				writeJSON(w, 400, map[string]string{"error": "无效的对话选择"})
+				return
+			}
+			sess.Scope, sess.Selection, req.AgentRef = req.Selection.System, req.Selection, req.Selection.AgentRef
+		}
+		if req.AgentRef == "" && req.Agent == "" && req.ChatSchemeRef == "" && !req.WorkflowCreation && !req.Preassemble && s.DefaultAgentRef != nil {
+			req.AgentRef = s.DefaultAgentRef(r.Context())
+		}
+		if s.Composer != nil && (req.Selection != nil || req.AgentRef != "" || req.Agent != "") {
+			var sel Selection
+			if req.Selection != nil {
+				sel = *req.Selection
+			}
+			sel.AgentRef = req.AgentRef
+			if req.AgentRef == "" && req.Agent != "" {
+				sel.AgentRef = "Agent/global/" + req.Agent
+			}
+			if _, err := s.Composer(r, sel, nil); err != nil {
+				writeJSON(w, 403, map[string]string{"error": err.Error()})
+				return
+			}
+		}
 		_, policy, policyErr := s.resolveChat(r.Context(), sess.Scope, sess.ChatSchemeRef)
 		if s.Schemes && policyErr != nil {
 			writeJSON(w, 422, map[string]string{"error": policyErr.Error()})
 			return
 		}
-		if req.AgentRef == "" && req.Agent == "" && req.ChatSchemeRef == "" && !req.WorkflowCreation && !req.Preassemble && s.DefaultAgentRef != nil {
-			req.AgentRef = s.DefaultAgentRef(r.Context())
-		}
-		if req.AgentRef != "" {
-			kind, scope, name, err := sessionpolicy.Split(req.AgentRef)
-			if err != nil || kind != schemelib.KindAgent || scope != "global" && scope != sess.Scope || req.Agent != "" && req.Agent != name {
-				writeJSON(w, 400, map[string]string{"error": "无效的 Agent 引用"})
-				return
-			}
-			var agent struct {
-				DefaultProvider string `yaml:"defaultProvider"`
-				ChatProvider    string `yaml:"chatProvider"`
-			}
-			if _, err = sessionpolicy.Read(r.Context(), s.Objects, req.AgentRef, &agent); err != nil {
-				writeJSON(w, 422, map[string]string{"error": err.Error()})
-				return
-			}
-			req.Agent = name
-			sess.AgentRef = req.AgentRef
-			sess.AgentProvider = strings.TrimPrefix(agent.DefaultProvider, "Provider/global/")
-			if agent.ChatProvider != "" {
-				sess.AgentProvider = strings.TrimPrefix(agent.ChatProvider, "Provider/global/")
-			} else if sess.AgentProvider != "" {
-				// CLI providers are workflow executors. A core chat needs an HTTP language model.
-				var p struct {
-					Connector string `yaml:"connector"`
-					Kind      string `yaml:"kind"`
-				}
-				if _, err := sessionpolicy.Read(r.Context(), s.Objects, "Provider/global/"+sess.AgentProvider, &p); err == nil && p.Connector != "" && p.Kind != schemelib.ProviderSpecKindLlm {
-					sess.AgentProvider = s.Provider
-				}
-			}
-			if strings.Contains(sess.AgentProvider, "/") {
-				writeJSON(w, 422, map[string]string{"error": "需要全局 Provider"})
-				return
-			}
+		if err := s.bindChatAgent(r.Context(), sess, req.AgentRef, req.Agent); err != nil {
+			writeJSON(w, 422, map[string]string{"error": err.Error()})
+			return
 		}
 		if req.WorkflowCreation {
 			if s.WorkflowAuthoring == nil {
@@ -453,14 +446,6 @@ func (s *Service) Register(mux *http.ServeMux) {
 				"channel": "workflow-authoring",
 			})
 		}
-		if a := strings.TrimSpace(req.Agent); a != "" {
-			sess.Agent = a
-			agentScope := "global"
-			if sess.AgentRef != "" {
-				_, agentScope, _, _ = sessionpolicy.Split(sess.AgentRef)
-			}
-			sess.Knowledge = s.composeAgentKnowledge(r.Context(), a, sess.Scope, agentScope)
-		}
 		// #419 预装配（无预填无开关=零翻转——既有创建行为不变）。
 		sess.Prefill = s.prefillFor(r.Context(), req.PrefilledFirstMessage, req.Preassemble)
 		s.mu.Lock()
@@ -469,7 +454,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		s.mu.Unlock()
 		out := map[string]any{
 			"ok": true, "sessionId": sess.ID, "id": sess.ID,
-			"agentRef": sess.AgentRef, "agent": sess.Agent, "scope": sess.Scope, "knowledge": sess.Knowledge, "policy": policy, "agentProvider": sess.AgentProvider,
+			"selection": sess.Selection, "agentRef": sess.AgentRef, "agent": sess.Agent, "scope": sess.Scope, "knowledge": sess.Knowledge, "policy": policy, "agentProvider": sess.AgentProvider,
 		}
 		if sess.Prefill != nil {
 			out["prefill"] = sess.Prefill
@@ -586,12 +571,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		sess := s.sessionForRequest(r)
-		var id, scope, schemeRef string
+		var id, scope, schemeRef, agentRef, provider string
+		var selection *Selection
 		var workflowAuthoring, waiting bool
 		var target *Target
 		var decision *ModeDecision
 		if sess != nil {
 			schemeRef = sess.ChatSchemeRef
+			agentRef, provider, selection = sess.AgentRef, sess.AgentProvider, sess.Selection
 			id, scope, target = sess.ID, sess.Scope, sess.Target
 			decision = sess.ModeDecision
 			workflowAuthoring = sess.Workflow != nil
@@ -608,7 +595,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionId": id, "running": false, "archived": false,
-			"source": "core-sessionchat", "agentRef": sess.AgentRef, "agentProvider": sess.AgentProvider, "target": target, "policy": policy, "chatMode": mode, "modeDecision": decision,
+			"source": "core-sessionchat", "agentRef": agentRef, "agentProvider": provider, "selection": selection, "target": target, "policy": policy, "chatMode": mode, "modeDecision": decision,
 			"chatRules": s.sessionRules(r.Context(), scope), "workflowAuthoring": workflowAuthoring, "waitingForAnswer": waiting})
 	})
 
@@ -1124,7 +1111,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				return "", err
 			}
 			tools = declaredChatTools(intent.current)
-			assistantMsgs, toolMsgs := toolMessages([]chatToolCallRequest{call}, []string{result}, choice.Message.Reasoning)
+			assistantMsgs, toolMsgs := toolMessages([]chatToolCallRequest{call}, []string{result}, choice)
 			messages = append(messages, assistantMsgs...)
 			messages = append(messages, toolMsgs...)
 			continue
@@ -1134,9 +1121,6 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		}
 		if calls := parseChatToolCallsFull(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && s.ChatTools != nil && round < maxChatToolRounds {
 			// 只读工具环：执行→回执→续轮。调用与回执都进转录（tool/call+tool/result）。
-			if strings.TrimSpace(choice.Message.Content) != "" {
-				messages = append(messages, map[string]any{"role": "assistant", "content": choice.Message.Content})
-			}
 			results := make([]string, 0, len(calls))
 			for _, call := range calls {
 				if call.Name == "" || !slices.Contains(tools, call.Name) {
@@ -1156,7 +1140,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				}
 				results = append(results, result)
 			}
-			assistantMsgs, toolMsgs := toolMessages(calls, results, choice.Message.Reasoning)
+			assistantMsgs, toolMsgs := toolMessages(calls, results, choice)
 			messages = append(messages, assistantMsgs...)
 			messages = append(messages, toolMsgs...)
 			continue
@@ -1165,11 +1149,13 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			// 目录外工具名（模型幻觉）：也必须应答 tool 消息再续轮——留空不答会 stranded
 			//（模型下轮见不到回执，转而否认已得结果）。收口轮兜底不变。
 			if rawCalls := parseChatToolCallsFull(choice.Message.ToolCalls); len(rawCalls) > 0 && round < maxChatToolRounds {
-				messages = append(messages, map[string]any{"role": "assistant", "tool_calls": rawAssistantCalls(rawCalls)})
-				for _, call := range rawCalls {
-					messages = append(messages, map[string]any{"role": "tool", "tool_call_id": call.ID,
-						"content": fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/provider_read/secret_status）"}`, call.WireName)})
+				results := make([]string, len(rawCalls))
+				for i, call := range rawCalls {
+					results[i] = fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/provider_read/secret_status）"}`, call.WireName)
 				}
+				assistantMsgs, toolMsgs := toolMessages(rawCalls, results, choice)
+				messages = append(messages, assistantMsgs...)
+				messages = append(messages, toolMsgs...)
 				continue
 			}
 			// 轮次上限到点还想继续查：不按「不可执行调用」报错（那会让模型否认已拿到的

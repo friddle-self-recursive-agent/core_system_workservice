@@ -1,3 +1,5 @@
+import { chatDraft } from './chat-drafts.js';
+import { composerPanelHtml, composerToolsHtml, mountChatComposer } from './chat-composer.js';
 import { previewDocument, prepareRun } from './chat-results.js';
 import { enter, pendingLabel, settledLabel } from '../library/motion.js';
 import { takeOpeningDraft, openingMessage } from './home-opening.js';
@@ -288,9 +290,9 @@ function composerHtmlInner(can, running) {
   /* #234：空文本/未就绪=disabled（title 说明）；发送中=loading 圈（syncSendState 单点切态）。 */
   return '<div class="chat-comp" data-cc-composer>' +
     '<textarea class="chat-text" data-cc-text rows="2" aria-label="' + esc(tr('消息')) + '" placeholder="' +
-    esc(tr('输入消息，或询问文档和流程…')) + '"></textarea>' +
-    fileComposerHtml({ actions: false }) +
-    '<div class="chat-comp-actions"><div class="chat-target-bar" data-cc-target-bar></div>' +
+    esc(tr('输入消息，按 @ 引用对象')) + '"></textarea>' +
+    fileComposerHtml({ actions: false }) + composerPanelHtml() +
+    '<div class="chat-comp-actions">' + composerToolsHtml() + '<div class="chat-target-bar" data-cc-target-bar></div>' +
     chatModeDesignButtonHtml() +
     '<button type="button" class="btn btn-secondary sm" data-cc-review-drafts hidden>Apply</button>' +
     '<span class="chat-foot">' + esc(tr('Enter 发送 · Shift+Enter 换行')) + '</span>' +
@@ -602,12 +604,14 @@ function dialogScreen(el, ctx) {
   }));
   const sendBtn = el.querySelector('[data-cc-send]');
   const textTa = el.querySelector('[data-cc-text]');
-  mountFileComposer(el, textTa, {
+  const draft = chatDraft(CHAT.sessionId);
+  mountFileComposer(el, textTa, { draft,
     enabled: () => typeof f?.sendFiles === 'function' && !CHAT.readOnly,
     changed: () => syncSendState(el),
     dropTarget: el.querySelector('[data-cc-composer]'),
   });
   bindMessageFiles(el);
+  mountChatComposer(el, textTa, ctx, draft);
   if (sendBtn && textTa) {
     const echo = openingMessage(CHAT.sessionId);
     const openingDraft = takeOpeningDraft(CHAT.sessionId);
@@ -616,7 +620,8 @@ function dialogScreen(el, ctx) {
       applyIncremental(el, []);
     }
     enter(el.querySelector('[data-cc-tr]'));
-    if (openingDraft) { textTa.value = openingDraft; autoGrow(textTa); textTa.focus(); }
+    if (openingDraft) { draft.text = textTa.value = openingDraft; textTa.focus(); }
+    if (textTa.value) autoGrow(textTa);
     sendBtn.addEventListener('click', () => {
       if (sendBtn.dataset.mode === 'steer' && CHAT.state && CHAT.state.running === true) {
         // 运行中=同位「停止」（C-02；插话走 Enter——同位双形态不互斥）
@@ -626,7 +631,7 @@ function dialogScreen(el, ctx) {
       }
     });
     textTa.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); doSend(el, f); }
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); doSend(el, f); }
     });
     // #234：空文本/未就绪 disabled 与 title 说明随输入实时更新。
     textTa.addEventListener('input', () => { autoGrow(textTa); syncSendState(el); });

@@ -1,6 +1,6 @@
 /* w7home_no_image.test.mjs —— 批次7 / #77「#/home 删除孤立的图片按钮」机械验收
  * （分配头误标为 #96：GitHub #96 实为拆仓/submodule，#77 才是本需求；已按内容实施）。
- * ① home.js 源码零 data-home-img / home-img / bindImage / file input 代码形态；
+ * ① home.js 源码零 data-home-img / home-img / bindImage 代码形态；
  * ② render() 与 welcome 复用的 heroComposerHtml() DOM 零图片按钮，示例 chips + 发送仍在；
  * ③ home.css 零 .home-img 死样式；.home-tool 仍服务示例 chips（不是死样式，不得误删）；
  * ④ #136 会话屏 composer 图片入口退役后，en.json 共用残键同步清零（#77 时保留的会话键此时已无消耗）。 */
@@ -29,7 +29,7 @@ function homeEl() {
 
 test('w7home：home.js 图片按钮 DOM/事件/绑定形态清零', () => {
   const src = srcOf('../src/screens/home.js') + heroComposerHtml(['示例'])
-  for (const token of ['data-home-img', 'home-img', 'bindImage', 'type="file"', 'accept="image/']) {
+  for (const token of ['data-home-img', 'home-img', 'bindImage', 'accept="image/']) {
     assert.equal(src.includes(token), false, `home.js 残留图片入口代码：${token}`)
   }
   // 正常对话引导仍在（误删防护）
@@ -38,12 +38,14 @@ test('w7home：home.js 图片按钮 DOM/事件/绑定形态清零', () => {
   }
 })
 
-test('w7home：首页 composer=纯文本入口（2026-12-17 裁决：添加文件/从链接添加全退役；图片专用按钮保持退役）', () => {
+test('w7home：首页小加号提供通用附件，保留图片专用按钮和链接入口退役约束', () => {
   const el = homeEl()
   render(el, {})
   for (const html of [el.innerHTML, heroComposerHtml()]) {
     assert.doesNotMatch(html, /data-home-img|home-img|图片上传/, '图片专用上传入口已退役')
-    assert.doesNotMatch(html, /data-chat-file-(input|add|link)/, '通用附件面（添加文件/从链接添加）首页退役')
+    assert.match(html, /data-chat-file-input multiple/)
+    assert.match(html, /data-chat-file-add/)
+    assert.doesNotMatch(html, /data-chat-file-link/)
   }
   const main = srcOf('../src/main.js')
   assert.match(main, /\.route\('welcome', lazyScreen\('home'\)\)/)

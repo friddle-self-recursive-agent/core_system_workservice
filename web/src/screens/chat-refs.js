@@ -91,8 +91,9 @@ export function extractRefs(nodes) {
   for (const n of (Array.isArray(nodes) ? nodes : [])) {
     if (!n || typeof n !== 'object') continue;
     if (typeof n.text === 'string' && n.text) {
-      extractDocRefs(n.text).forEach(addDoc);
-      extractFilePaths(n.text).forEach(addFile);
+      const text = n.text.replace(/@\{[^{}\r\n]+\}/g, '');
+      extractDocRefs(text).forEach(addDoc);
+      extractFilePaths(text).forEach(addFile);
     }
     if (n.kind === 'tool' && n.args) {
       try {

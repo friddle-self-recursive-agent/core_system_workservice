@@ -203,3 +203,66 @@
   background: var(--accent-dim); white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .cc-app .home-opening [role=status] { display: flex; gap: 10px; align-items: center; color: var(--text-3); }
+
+/* Attachments share the chat composer and message column on desktop and mobile. */
+.cc-app .chat-files-composer { padding: 0.25rem 0.65rem; }
+.cc-app .chat-files-composer[hidden] { display: none; }
+.cc-app .chat-files-actions, .cc-app .chat-files-tray { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.cc-app .chat-files-tray:not(:empty) { padding-block: 0.35rem; }
+.cc-app .chat-file-chip, .cc-app .chat-message-files li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
+}
+.cc-app .chat-file-chip > span, .cc-app .chat-file-name { overflow-wrap: anywhere; }
+/* Shared composer. The list is outside the text flow so selection never moves the caret. */
+.cc-app :is(.home-box,.chat-comp) { position: relative; }
+.cc-app .home-box + .home-tools { justify-content: center; margin-top: 14px; max-width: 100%; }
+.cc-app .chat-comp-actions { flex-wrap: wrap; }
+.cc-app .compose-tools, .cc-app .compose-refs, .cc-app .compose-operation {
+  display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap;
+}
+.cc-app .compose-tools { margin-right: auto; }
+.cc-app .compose-tools button, .cc-app .mention-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  border: 1px solid var(--border-2); border-radius: var(--rad-pill);
+  background: var(--panel); color: var(--text-2); font: inherit; font-size: var(--fs-small);
+  min-height: 32px; padding: 4px 11px; max-width: 100%;
+}
+.cc-app .compose-tools svg { width: 16px; height: 16px; flex: none; }
+.cc-app .compose-tools span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: min(26vw,168px); }
+.cc-app .compose-tools .compose-add { width: 32px; padding: 0; }
+.cc-app .compose-tools button[hidden], .cc-app .compose-panel[hidden] { display: none; }
+.cc-app .compose-tools :is(button:hover,[aria-expanded=true]), .cc-app .mention-link {
+  color: var(--ds-accent-text); background: var(--ds-accent-ring-soft); border-color: var(--ds-accent-border);
+}
+.cc-app .mention-link { min-height: 26px; overflow-wrap: anywhere; text-decoration: none; margin: 2px 3px 3px 0; }
+.cc-app .mention-link:hover { text-decoration: underline; }
+.cc-app .compose-panel {
+  position: absolute; z-index: 12; left: 0; bottom: calc(100% + 8px); width: min(464px,100%);
+  background: var(--panel); color: var(--text-2); box-shadow: var(--shadow);
+  border: 1px solid var(--border-2); border-radius: var(--ds-rad-card);
+  max-height: min(340px, var(--compose-space,34dvh)); overflow: auto; overscroll-behavior: contain;
+  padding: 8px; font-size: var(--fs-small); overflow-wrap: anywhere;
+}
+.cc-app .compose-panel[data-below] { bottom: auto; top: calc(100% + 8px); }
+.cc-app .compose-panel [role=option] {
+  display: grid; width: 100%; grid-template-columns: minmax(0, 24%) 1fr; align-items: center;
+  column-gap: 10px; text-align: left; font: inherit; color: var(--text); cursor: pointer;
+  background: transparent; border: 0; border-radius: 8px; padding: 8px; line-height: 1.45;
+}
+.cc-app .compose-panel [role=option]:is(:hover,[aria-selected=true]) { background: var(--ds-accent-ring-soft); }
+.cc-app .compose-panel [role=option] > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-app .compose-panel [role=option] span { grid-row: span 2; color: var(--ds-accent-text); }
+.cc-app .compose-panel [role=option] small { grid-column: 2; color: var(--text-2); }
+.cc-app .compose-operation, .cc-app .compose-picker { padding: 6px; gap: 12px; }
+.cc-app .compose-operation > strong { width: 100%; }
+.cc-app .compose-picker, .cc-app .compose-picker label { display: grid; grid-template-columns: minmax(0,1fr); }
+.cc-app .compose-picker label { gap: 6px; }
+.cc-app .compose-picker > div { display: flex; gap: 8px; justify-content: flex-end; }

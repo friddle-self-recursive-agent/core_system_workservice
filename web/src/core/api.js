@@ -408,7 +408,11 @@ export function createApi(base = '', paths = {}) {
     /* V-16/V-17/V-18/V-21（2026-11-26 概念可见性批）：上下文索引 / 逐次正文史 / 历史快照 / 送达投影 / 代码审核只读面 */
     contextIndex: () => request('v1/context/index'),
     /* 上下文检索面（按 q 找相关文档块，score/why 由服务端给出——设计文档修改页右栏「相关性」）。 */
-    contextFind: (q, limit = 6) => request('v1/context/find?q=' + enc(String(q || '')) + '&k=' + Number(limit || 6)),
+    contextFind: (q, limit = 6, filters = {}, signal) => {
+      const params = new URLSearchParams({ q: String(q || ''), k: String(Number(limit || 6)) });
+      for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+      return request('v1/context/find?' + params, { signal });
+    },
     docHistory: (kind, scope, name) =>
       request('v1/doc-history/' + enc(kind) + '/' + enc(name) + '?scope=' + enc(scope || 'global')),
     applyHistory: (kind, scope, name) =>

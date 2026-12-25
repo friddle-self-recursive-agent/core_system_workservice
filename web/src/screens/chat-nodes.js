@@ -481,6 +481,8 @@ export function mapTranscript(events) {
           break;
         }
         nodes.push({ kind: 'user', seq, time, text: b.text, injected: false,
+          ...(data.toAgent ? { toAgent: data.toAgent } : {}),
+          ...(Array.isArray(data.mentions) ? { mentions: data.mentions } : {}),
           ...(Array.isArray(data.attachments) ? { attachments: data.attachments } : {}) });
         break;
       }

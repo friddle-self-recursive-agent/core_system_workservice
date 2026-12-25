@@ -106,16 +106,6 @@ func parseChatToolCallsFull(raw []json.RawMessage) []chatToolCallRequest {
 	return out
 }
 
-// rawAssistantCalls 幻觉调用的 assistant.tool_calls 行（id/name/arguments 原样回放）。
-func rawAssistantCalls(calls []chatToolCallRequest) []map[string]any {
-	out := make([]map[string]any, 0, len(calls))
-	for _, c := range calls {
-		out = append(out, map[string]any{"id": c.ID, "type": "function",
-			"function": map[string]string{"name": c.WireName, "arguments": c.Arguments}})
-	}
-	return out
-}
-
 // chatToolWireNames 线上函数名 → 目录 op 名（schema 名与执行面同源推导）。
 var chatToolWireNames = func() map[string]string {
 	out := make(map[string]string, len(chatReadOnlySchemas))
@@ -170,11 +160,15 @@ func chatToolInstruction() string {
 }
 
 // toolMessages 把模型工具调用与其回执转成对话消息（OpenAI 形态——assistant.tool_calls + tool 行）。
-// reasoning 非空时随 assistant 行回传（deepseek 思考档多轮硬性要求——缺失回 400）。
-func toolMessages(calls []chatToolCallRequest, results []string, reasoning string) ([]map[string]any, []map[string]any) {
+// Keep content and provider continuation metadata on the very same tool call.
+// Only this in-memory model exchange needs the opaque continuation field.
+func toolMessages(calls []chatToolCallRequest, results []string, choice completionChoice) ([]map[string]any, []map[string]any) {
 	assistant := map[string]any{"role": "assistant"}
-	if strings.TrimSpace(reasoning) != "" {
-		assistant["reasoning_content"] = reasoning
+	if msg := choice.Message; msg.Reasoning != nil {
+		assistant["reasoning_content"] = *msg.Reasoning
+	}
+	if choice.Message.Content != "" {
+		assistant["content"] = choice.Message.Content
 	}
 	raw := make([]map[string]any, 0, len(calls))
 	for _, call := range calls {

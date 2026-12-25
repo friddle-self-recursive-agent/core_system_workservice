@@ -15,6 +15,9 @@ import (
 const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
 
 type messageTurn struct {
+	recipient  *Session
+	scheme     string
+	references References
 	sess       *Session
 	text       string
 	mode       ModeRoute
@@ -32,11 +35,11 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 		s.handleFileMessage(w, r)
 		return
 	}
-	text, ok := readMessageText(w, r)
+	text, opts, ok := readMessageText(w, r)
 	if !ok {
 		return
 	}
-	if !suggestion && s.handleDocumentTurn(w, r, text, "", nil) {
+	if !suggestion && opts.ToAgent == "" && !mentionToken.MatchString(text) && s.handleDocumentTurn(w, r, text, "", nil) {
 		return
 	}
 
@@ -44,20 +47,33 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	turn := messageTurn{sess: sess, text: text, suggestion: suggestion}
+	turn := messageTurn{sess: sess, text: text, scheme: sess.ChatSchemeRef, suggestion: suggestion}
 	defer func() {
 		if !turn.async {
 			s.endTurn(sess)
 		}
 	}()
-	mode, policy, err := s.resolveChat(r.Context(), sess.Scope, sess.ChatSchemeRef)
+	if !suggestion && !s.prepareComposer(w, r, &turn, opts) {
+		return
+	}
+	mode, policy, err := s.resolveChat(r.Context(), sess.Scope, turn.scheme)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 		return
 	}
 
 	turn.mode, turn.policy = mode, policy
-	if !suggestion && s.lifecycleTurn(w, r, &turn) {
+	if turn.recipient != nil {
+		if _, ok := mode.Active(ModeTalk); !ok {
+			writeJSON(w, 422, map[string]string{"error": "当前方案未启用对话模式"})
+			return
+		}
+		turn.mode.Fixed = ModeTalk
+		turn.decision = &ModeDecision{Mode: ModeTalk, Source: "recipient"}
+		s.replyTurn(w, r, &turn)
+		return
+	}
+	if !suggestion && len(turn.references.Sources) == 0 && s.lifecycleTurn(w, r, &turn) {
 		return
 	}
 	s.routeTurn(w, r, &turn)
@@ -69,20 +85,21 @@ func (s *Service) endTurn(sess *Session) {
 	s.mu.Unlock()
 }
 
-func readMessageText(w http.ResponseWriter, r *http.Request) (string, bool) {
+func readMessageText(w http.ResponseWriter, r *http.Request) (string, TurnOptions, bool) {
 	var req struct {
+		TurnOptions
 		Text string `json:"text"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
-		return "", false
+		return "", TurnOptions{}, false
 	}
 	text := strings.TrimSpace(req.Text)
 	if text == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "消息不能为空"})
-		return "", false
+		return "", TurnOptions{}, false
 	}
-	return text, true
+	return text, req.TurnOptions, true
 }
 
 // Check and reserve the turn under one lock. Write errors only after unlocking.
@@ -109,7 +126,7 @@ func (s *Service) beginMessage(w http.ResponseWriter, r *http.Request) *Session 
 }
 
 func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTurn) {
-	mode, text := t.mode, t.text
+	mode, text := t.mode, strings.TrimSpace(mentionToken.ReplaceAllString(t.text, ""))
 	switch {
 	case t.suggestion:
 		if !mode.allowsDocumentSuggestion() {
@@ -180,10 +197,12 @@ func (t *messageTurn) channel() messageChannel {
 
 func (s *Service) appendUserLocked(t *messageTurn) string {
 	sess, text := t.sess, t.text
-	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
+	data := map[string]any{
 		"source":  map[string]any{"kind": "user"},
 		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}},
-	})
+	}
+	t.addComposerData(data)
+	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, data)
 	if t.policy != nil && t.policy.Memory.Writeback && t.policy.Memory.Uses("history") {
 		rememberDecision(sess, text, s.now())
 	}
@@ -327,7 +346,7 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 	sess, text, mode, suggestion := t.sess, t.text, t.mode, t.suggestion
 	var sources []WorkflowSource
 	reply := ""
-	if t.revision == nil && !suggestion && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
+	if t.references.Allowed == nil && len(t.references.Sources) == 0 && t.revision == nil && !suggestion && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
 		reply = s.ReferenceReply(r.Context(), text)
 	}
 	fromReferences := reply != ""
@@ -389,8 +408,8 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 
 func (s *Service) turnProvider(ctx context.Context, t *messageTurn) (resolvedCfg, string, []WorkflowSource, error) {
 	provider := s.Provider
-	if t.sess.AgentProvider != "" {
-		provider = t.sess.AgentProvider
+	if t.agent().AgentProvider != "" {
+		provider = t.agent().AgentProvider
 	}
 	cfg, err := s.providerNamed(ctx, provider)
 	if err != nil || t.suggestion {
@@ -465,8 +484,9 @@ func (s *Service) turnMemory(ctx context.Context, t *messageTurn, selectedSource
 	// 2026-12-25 sc-20261224-142217-2830 实证：拿模式 5 份 cored-builtin 资料当 grant，
 	// drama-novel 相关在册资料整体进不了 pack（chars=32/cache miss），模型只能连环反问。
 	// 文档编辑会话维持既有窄边界（资料只围绕目标文档）。
-	var allowed []string
+	allowed := t.references.Allowed
 	if sess.DocumentScope != "" {
+		allowed = []string{}
 		for _, item := range selectedSources {
 			allowed = append(allowed, item.Ref)
 		}
@@ -528,8 +548,8 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	for _, source := range selectedSources {
 		knowledge += fmt.Sprintf("\n\n[%s @ %s]\n%s", source.Ref, source.Revision, source.Text)
 	}
-	if sess.Knowledge != nil {
-		knowledge += "\n\n" + sess.Knowledge.Text
+	if k := t.agent().Knowledge; k != nil {
+		knowledge += "\n\n" + k.Text
 	}
 	if t.revision != nil {
 		if len(t.revision.Related) > 0 {
@@ -554,7 +574,8 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	} else {
 		t.intent = newTurnIntent(mode, t.decision)
 	}
-	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn, t.intent)
+	text = t.references.prompt(text, sess.Selection)
+	return s.completeTurn(t.references.context(ctx), cfg, knowledge, text, ask, tools, sess, turn, t.intent)
 }
 
 // activeMode 本回合实际生效的模式（决策缺席=talk 兜底——与 turnSources 同判据）。

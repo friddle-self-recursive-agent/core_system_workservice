@@ -1,0 +1,248 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
+
+// Only references and display metadata are cached. A send always reads
+// the selected keys from their current sources under the current principal.
+type mentionSearch struct {
+	adapters map[string]mentionAdapter
+	sources  []mentionAdapter
+	d        *deps
+	index    contextIdxFace
+	mu       sync.Mutex
+	cache    map[mentionKey]*mentionEntry
+}
+type mentionKey struct {
+	subject     string
+	permissions *permission.Snapshot
+	scheme      uint64
+	index       int64
+}
+type mentionEntry struct {
+	expires time.Time
+	items   []mention
+}
+type mention struct {
+	recent   int64
+	aliases  string
+	priority float64
+	indexed  bool
+	shared   bool
+	Kind     string  `json:"kind"`
+	Scope    string  `json:"scope"`
+	Name     string  `json:"name"`
+	Title    string  `json:"title,omitempty"`
+	System   string  `json:"system,omitempty"`
+	Group    string  `json:"system_group,omitempty"`
+	Ref      string  `json:"ref"`
+	Score    float64 `json:"score,omitempty"`
+}
+
+func (m mention) in(s sessionchat.Selection) bool {
+	return m.shared || (s.System == "" || s.System == m.System) && (s.Group == "" || s.Group == m.Group)
+}
+func (m mention) indexKey() string {
+	return m.Kind + "/" + m.Scope + "/" + m.Name
+}
+
+func (ms *mentionSearch) access(r *http.Request) (context.Context, mentionKey) {
+	sub := subjectFrom(r, nil)
+	raw, _ := json.Marshal(sub)
+	key := mentionKey{subject: string(raw), scheme: ms.d.sch.Generation()}
+	if ix, ok := ms.index.(ctxIndexMetaFace); ok && w6ctxFaceUsable(ms.index) {
+		key.index = ix.Version()
+	}
+	ctx := r.Context()
+	if perm := ms.d.o.perm; perm != nil {
+		key.permissions = perm.Snapshot()
+		if authenticatedSubject(r) || ms.d.o.authRequired || sub.User != "" || len(sub.Roles)+len(sub.Groups) > 0 {
+			// Match the cache key to the same immutable snapshot as the grant.
+			v := ms.d.roleVisibility(ctx, key.permissions.ResolvedRoles(*sub))
+			ctx = context.WithValue(ctx, visibilityKey{}, v)
+		}
+	}
+	return ctx, key
+}
+
+func (ms *mentionSearch) catalog(ctx context.Context, key mentionKey) ([]mention, error) {
+	now := time.Now()
+	ms.mu.Lock()
+	entry := ms.cache[key]
+	ms.mu.Unlock()
+	if entry != nil && now.Before(entry.expires) {
+		return entry.items, nil
+	}
+	items, err := ms.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ms.mu.Lock()
+	defer ms.mu.Unlock()
+	if ms.cache == nil || len(ms.cache) >= 32 {
+		ms.cache = map[mentionKey]*mentionEntry{}
+	}
+	ms.cache[key] = &mentionEntry{expires: time.Now().Add(20 * time.Second), items: items}
+	return items, nil
+}
+
+func (ms *mentionSearch) serve(w http.ResponseWriter, r *http.Request, view string) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	ctx, key := ms.access(r)
+	if v := visibility(ctx); v != nil && !v.allowRoute("/v1/chat/sessions") {
+		writeJSON(w, 403, map[string]string{"error": "当前账号无对话权限"})
+		return
+	}
+	if view == "composer" {
+		f := readSystemFacets(ctx, ms.d.objects, ms.d.sch)
+		systems := map[string]string{}
+		for name, sys := range f.Systems {
+			systems[name] = sys.Group
+		}
+		choices := map[string][]mention{"agents": {}, "schemes": {}}
+		for kind, bucket := range map[string]string{schemelib.KindAgent: "agents", schemelib.KindChatModeScheme: "schemes", schemelib.KindChatScheme: "schemes"} {
+			if ms.d.objects != nil && ms.d.sch.ReadAdmitted(kind) {
+				rows, err := listMetaOrList(ms.d.objects, ctx, kind, "")
+				if err != nil {
+					writeObjErr(w, err)
+					return
+				}
+				for _, obj := range rows {
+					if m, ok := ms.object(ctx, f, obj, nil); ok {
+						choices[bucket] = append(choices[bucket], m)
+					}
+				}
+			}
+		}
+		writeJSON(w, 200, map[string]any{"systems": systems, "agents": choices["agents"], "schemes": choices["schemes"]})
+		return
+	}
+	q := r.URL.Query()
+	sel := sessionchat.Selection{System: q.Get("system"), Group: q.Get("system_group")}
+	if ref := q.Get("ref"); ref != "" {
+		// Recheck typed tokens and cached selections before offering an operation.
+		view := &mentionView{ctx: ctx, f: readSystemFacets(ctx, ms.d.objects, ms.d.sch)}
+		if len(ref) > 2048 {
+			writeJSON(w, 400, map[string]string{"error": errMention.Error()})
+			return
+		}
+		m, _, _ := ms.adapter(ref).read(view, ref)
+		if m.Ref != ref || !m.in(sel) {
+			writeJSON(w, 403, map[string]string{"error": errMention.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"count": 1, "hits": []mention{m}})
+		return
+	}
+	items, err := ms.catalog(ctx, key)
+	if err != nil {
+		writeJSON(w, 503, map[string]string{"error": "引用目录暂不可用"})
+		return
+	}
+	k := min(50, max(1, atoiDefault(q.Get("k"), 12)))
+	hits := ms.find(items, sel, strings.TrimSpace(q.Get("q")), k)
+	writeJSON(w, 200, map[string]any{"count": len(hits), "hits": hits})
+}
+
+// Extend context/find with direct type and key lookup, including objects
+// without indexed prose. Intersect permissions and scope before RAG ranking.
+func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query string, k int) []mention {
+	term := strings.ToLower(query)
+	words := strings.Fields(strings.ReplaceAll(term, "/", " "))
+	hits := []mention{}
+	allowed := map[string]bool{}
+	byKey := map[string]mention{}
+	for _, m := range items {
+		if !m.in(sel) {
+			continue
+		}
+		alias := m.aliases
+		kind, name := strings.ToLower(m.Kind), strings.ToLower(m.Name)
+		match := strings.ToLower(m.Ref + " " + m.Title + " " + m.System + " " + m.Group + " " + alias)
+		all := true
+		for _, word := range words {
+			if !strings.Contains(match, word) {
+				all = false
+				break
+			}
+		}
+		switch {
+		case term == "":
+			m.Score = m.priority
+		case term == name || strings.EqualFold(m.Ref, term):
+			m.Score = 105
+		case term == kind || slices.Contains(strings.Fields(alias), strings.TrimSuffix(term, "/")):
+			m.Score = 104
+		case strings.HasPrefix(name, term) || strings.HasPrefix(kind, term):
+			m.Score = 103
+		case all:
+			m.Score = 101
+		}
+		if m.Score != 0 {
+			hits = append(hits, m)
+		} else if m.indexed {
+			allowed[m.indexKey()] = true
+			byKey[m.indexKey()] = m
+		}
+	}
+	if term != "" && len(hits) < k && len(allowed) > 0 && w6ctxFaceUsable(ms.index) {
+		for _, h := range ms.index.Find(contextidx.FindQuery{Q: query, K: k, Allowed: allowed, RequireContentMatch: true, PreferSystemMatch: true}) {
+			if m, ok := byKey[h.Doc.Key()]; ok {
+				m.Score = h.Score
+				hits = append(hits, m)
+			}
+		}
+	}
+	slices.SortStableFunc(hits, func(a, b mention) int {
+		if a.Score > b.Score {
+			return -1
+		}
+		if a.Score < b.Score {
+			return 1
+		}
+		if a.recent > b.recent {
+			return -1
+		}
+		if a.recent < b.recent {
+			return 1
+		}
+		if (a.System == "") != (b.System == "") {
+			if a.System != "" {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Ref, b.Ref)
+	})
+	if term == "" {
+		// Lead with one of each common type, then fill with ranked results.
+		seen := map[string]bool{}
+		var rest []mention
+		var first []mention
+		for _, m := range hits {
+			if !seen[m.Kind] {
+				seen[m.Kind] = true
+				first = append(first, m)
+			} else {
+				rest = append(rest, m)
+			}
+		}
+		hits = append(first, rest...)
+	}
+	return hits[:min(k, len(hits))]
+}
+
+var errMention = errors.New("引用、Agent 或范围不可用，请检查当前权限和所选系统后重新选择")

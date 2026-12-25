@@ -1,4 +1,8 @@
-import { opening } from './home-opening.js';
+import { composerOptions, composerPanelHtml, composerToolsHtml, mountChatComposer } from './chat-composer.js';
+import { attachmentSubmission, canSendFiles, fileComposerHtml, lockAttachmentComposer, mountFileComposer } from './chat-files.js';
+import { chatDraft } from './chat-drafts.js';
+import { authGeneration } from '../core/auth-navigation.js';
+import { opening, resumeOpening } from './home-opening.js';
 import { ATTENTION_OBJECT_ROUTE } from '../core/object-browse-route.js';
 import { composerButton, suggestionButton } from '../ui/kit.js';
 import { esc } from '../core/format.js';
@@ -61,17 +65,14 @@ function samplesHtml(tasks) {
 }
 
 /** DeepSeek 式大 composer（home 与总览大屏共用；不含标题）。
- * 2026-12-17 用户裁决：home composer 不挂附件面（添加文件/从链接添加删除）——纯文本入口。 */
+ * 附件、引用、执行 Agent 与范围沿用会话输入框。 */
 export function heroComposerHtml(tasks, { info = true } = {}) {
   return '<div class="home-box" data-home-box>' +
     '<textarea class="home-text" data-home-text rows="2" placeholder="' +
-    esc(tr('提交需求、找文档、更新文档……')) + '" aria-label="' + esc(tr('对话输入')) + '"></textarea>' +
-    '<div class="home-bar">' +
-    '<div class="home-tools"><span class="home-samples" data-home-samples>' +
-    samplesHtml(tasks) + '</span>' +
-    '</div>' +
-    composerButton({ compact: true }) +
-    '</div></div>' +
+    esc(tr('输入消息，按 @ 引用对象')) + '" aria-label="' + esc(tr('对话输入')) + '"></textarea>' +
+    fileComposerHtml({ actions: false }) + composerPanelHtml() +
+    '<div class="home-bar">' + composerToolsHtml() + composerButton({ compact: true }) + '</div></div>' +
+    '<div class="home-tools"><span class="home-samples" data-home-samples>' + samplesHtml(tasks) + '</span></div>' +
     (info ? homeInfoBarHtml() : '') +
     '<div class="home-note" data-home-note aria-live="polite"></div>';
 }
@@ -106,68 +107,97 @@ export function sessionCreateErrorWordOf(status) {
 
 /** 发送：create（宿主发 id）→ send（queue）→ 进入会话屏。 */
 export async function submitHome(el, ctx) {
-  const ta = el.querySelector('[data-home-text]');
-  const btn = el.querySelector('[data-home-send]');
+  const generation = authGeneration();
+  let ta = el.querySelector('[data-home-text]');
+  let btn = el.querySelector('[data-home-send]');
   const text = String((ta && ta.value) || '').trim();
   const f = chatFaces('create', 'send');
-  if (!text || btn?.disabled) return false;
+  const upload = typeof f?.sendFiles === 'function' ? attachmentSubmission(el, text) : null;
+  if ((!text && !upload) || btn?.disabled) return false;
   if (!f || typeof f.send !== 'function' || typeof f.create !== 'function') {
     note(el, tr('对话通路未注入，消息未发送'));
     return false;
   }
   if (btn) { btn.disabled = true; btn.setAttribute?.('aria-busy', 'true'); }
   note(el, '');
-  const initial = opening(ta, text);
+  const options = composerOptions(el);
+  const initial = opening(el, ta, text, upload, ctx);
+  const reattach = () => {
+    const active = initial.current();
+    if (!active) return false;
+    ({ el, ta, ctx } = active);
+    btn = el.querySelector('[data-home-send]');
+    return true;
+  };
+  lockAttachmentComposer(el, true);
   let sid = initial.sid;
   let crStatus = 0;
   let createError = '';
   try {
-    const cr = sid ? { status: 200, data: { sessionId: sid } } : await f.create();
+    const cr = sid ? { status: 200, data: { sessionId: sid } } : await f.create(options.selection ? { selection: options.selection } : undefined);
     crStatus = Number(cr?.status) || 0;
     createError = String(cr?.data?.error || '');
     if (crStatus === 200 && cr.data?.sessionId) sid = String(cr.data.sessionId);
   } catch (error) {
     createError = String(error?.message || error);
   }
+  if (generation !== authGeneration()) return false;
   if (!sid) {
+    const visible = reattach();
     initial.fail();
-    if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim(); }
+    if (!visible) return false;
+    lockAttachmentComposer(el, false);
+    if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim() && !canSendFiles(el); }
     // #289：失败形态带原因（405=只读禁写等）——不再裸「新会话创建失败（405）」。
     const reason = sessionCreateErrorWordOf(crStatus);
     note(el, reason || (tr('新会话创建失败') + '（' + (crStatus || tr('网络')) +
       (createError ? ' · ' + createError : '') + '）'));
     return false;
   }
-  note(el, tr('正在发送…'));
+  if (reattach()) note(el, tr('正在发送…'));
   let r;
   try {
-    r = await (f.sendInteractive ? f.sendInteractive(sid, text) : f.send(sid, text));
+    r = upload ? await f.sendFiles(sid, text, upload.files, upload.key, options)
+      : await (f.sendInteractive ? f.sendInteractive(sid, text, options) : f.send(sid, text));
   } catch (e) {
     r = { status: 0, data: { error: String((e && e.message) || e) } };
   }
-  if (ctx.signal?.aborted || ta.isConnected === false && !el.contains?.(ta)) return false;
+  const visible = reattach();
   if (r?.status === 200 || (r?.status === 202 && r.data?.accepted && r.data?.requestId)) {
-    initial.finish(sid, r.data?.requestId);
+    initial.finish(sid, r.data?.requestId || upload?.key);
+    if (!visible) return true;
+    lockAttachmentComposer(el, false, upload);
     note(el, tr('已送达，正在打开会话…'));
     ctx.go(sessionRoute(sid));
     return true;
   }
   initial.fail(sid);
-  if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim(); }
+  if (!visible) return false;
+  lockAttachmentComposer(el, false);
+  if (btn) { btn.removeAttribute?.('aria-busy'); btn.disabled = !String(ta?.value || '').trim() && !canSendFiles(el); }
   note(el, tr('发送失败') + '（' + String((r && r.status) || 0) +
     ((r && r.data && r.data.error) ? ' · ' + String((r && r.data && r.data.error) || '') : '') + '）');
   return false;
 }
 
-/** 绑定 composer 行为（home 与总览大屏共用；纯文本入口——附件面已随 2026-12-17 裁决退役）。 */
+/** 绑定 composer 行为（home 与总览大屏共用）。 */
 export function bindHeroComposer(el, ctx) {
   const ta = el.querySelector('[data-home-text]');
   const btn = el.querySelector('[data-home-send]');
   if (!ta || !btn) return;
   const updateComposer = () => {
     autoGrow(ta);
-    if (!btn.hasAttribute?.('aria-busy')) btn.disabled = !String(ta.value || '').trim();
+    if (!btn.hasAttribute?.('aria-busy')) btn.disabled = !String(ta.value || '').trim() && !canSendFiles(el);
   };
+  const draft = chatDraft();
+  mountFileComposer(el, ta, { draft, enabled: () => typeof chatFaces('create', 'send')?.sendFiles === 'function',
+    changed: updateComposer, dropTarget: ta.parentElement });
+  mountChatComposer(el, ta, ctx, draft);
+  resumeOpening(el, ta, ctx, () => {
+    lockAttachmentComposer(el, true);
+    btn.setAttribute('aria-busy', 'true');
+    btn.disabled = true;
+  });
   ta.addEventListener('input', updateComposer);
   ta.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing && ev.keyCode !== 229) { ev.preventDefault(); submitHome(el, ctx); }
@@ -180,7 +210,7 @@ export function bindHeroComposer(el, ctx) {
     const full = String(b.getAttribute('data-home-sample') || '');
     if (!full) return;
     ta.value = full;
-    updateComposer();
+    ta.dispatchEvent(new ta.ownerDocument.defaultView.Event('input'));
     ta.focus();
   });
   updateComposer();

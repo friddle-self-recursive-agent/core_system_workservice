@@ -3,6 +3,7 @@ package sessionchat
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -285,7 +286,7 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "全部附件合计上限 50 MiB"})
 		return
 	}
-	if s.handleDocumentTurn(w, r, text, key, headers) {
+	if r.FormValue("toAgent") == "" && !mentionToken.MatchString(text) && s.handleDocumentTurn(w, r, text, key, headers) {
 		return
 	}
 	if s.Dir == "" {
@@ -332,6 +333,29 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}()
 
+	var opts TurnOptions
+	opts.ToAgent = r.FormValue("toAgent")
+	opts.SchemeOverride = r.FormValue("schemeOverride")
+	if raw := r.FormValue("selection"); raw != "" && json.Unmarshal([]byte(raw), &opts.Selection) != nil {
+		writeJSON(w, 400, map[string]string{"error": "无效的对话选择"})
+		return
+	}
+	t := messageTurn{sess: sess, text: text}
+	if !s.prepareComposer(w, r, &t, opts) {
+		return
+	}
+	mode, policy, err := s.resolveChat(r.Context(), sess.Scope, t.scheme)
+	if err != nil {
+		writeJSON(w, 422, map[string]string{"error": err.Error()})
+		return
+	}
+	if t.recipient != nil {
+		if _, ok := mode.Active(ModeTalk); !ok {
+			writeJSON(w, 422, map[string]string{"error": "当前方案未启用对话模式"})
+			return
+		}
+		mode.Fixed = ModeTalk
+	}
 	var files []Attachment
 	saved := false
 	defer func() {
@@ -370,13 +394,19 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	turn := working.Seq + 1
 	if text != "" {
-		s.appendEvent(&working, schemelib.ChatEventTypeTurnStart, map[string]any{"turn": turn})
+		start := map[string]any{"turn": turn}
+		if policy != nil {
+			start["policy"] = policy.Ref
+		}
+		s.appendEvent(&working, schemelib.ChatEventTypeTurnStart, start)
 	}
-	s.appendEvent(&working, schemelib.ChatEventTypeUserMessage, map[string]any{
+	user := map[string]any{
 		"source":      map[string]any{"kind": "user"},
 		"content":     []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}},
 		"attachments": files, "requestId": key,
-	})
+	}
+	t.addComposerData(user)
+	s.appendEvent(&working, schemelib.ChatEventTypeUserMessage, user)
 	if err := s.persist(&working); err != nil {
 		s.mu.Unlock()
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "附件消息保存失败，请重试"})
@@ -391,7 +421,12 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "seq": userSeq})
 		return
 	}
-	reply, model, err := s.replyToFiles(r.Context(), &before, text, files)
+	provider := s.Provider
+	before.Knowledge, before.AgentProvider = t.agent().Knowledge, t.agent().AgentProvider
+	if before.AgentProvider != "" {
+		provider = before.AgentProvider
+	}
+	reply, model, err := s.replyToFiles(r.Context(), &before, t.references.prompt(text, before.Selection), files, provider, mode)
 	s.mu.Lock()
 	end := map[string]any{"turn": turn, "reason": "completed"}
 	if err != nil {
@@ -399,7 +434,7 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": err.Error()})
 	} else {
 		s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, map[string]any{
-			"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": s.Provider,
+			"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": provider,
 		})
 	}
 	s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, end)
@@ -413,12 +448,8 @@ func (s *Service) handleFileMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (s *Service) replyToFiles(ctx context.Context, sess *Session, text string, attachments []Attachment) (string, string, error) {
-	mode, err := s.modeAdapter().Resolve(ctx, sess.Scope)
-	if err != nil {
-		return "", "", err
-	}
-	cfg, err := s.providerCfg(ctx)
+func (s *Service) replyToFiles(ctx context.Context, sess *Session, text string, attachments []Attachment, provider string, mode ModeRoute) (string, string, error) {
+	cfg, err := s.providerNamed(ctx, provider)
 	if err != nil {
 		return "", "", err
 	}

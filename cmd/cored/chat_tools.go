@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/secretstore"
 	"gopkg.in/yaml.v3"
@@ -59,7 +60,7 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 	}
 	switch name {
 	case "context.find":
-		return t.contextFind(args), nil
+		return t.contextFindAllowed(args, sessionchat.SearchGrants(ctx)), nil
 	case "run.read":
 		return t.runRead(args)
 	case "event.read":
@@ -82,6 +83,10 @@ func chatArgInt(args map[string]any, key string, def int) int {
 }
 
 func (t *coredChatTools) contextFind(args map[string]any) string {
+	return t.contextFindAllowed(args, nil)
+}
+
+func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[string]bool) string {
 	q, _ := args["q"].(string)
 	if strings.TrimSpace(q) == "" {
 		return `{"error":"缺少 q 检索词"}`
@@ -101,7 +106,7 @@ func (t *coredChatTools) contextFind(args map[string]any) string {
 	// A scope prior alone is not a search result. Explicit tags may still
 	// select material that uses different wording.
 	hits := t.index.Find(contextidx.FindQuery{
-		Q: q, Tags: tags, K: k, RequireContentMatch: len(tags) == 0, PreferSystemMatch: true,
+		Q: q, Tags: tags, K: k, Allowed: allowed, RequireContentMatch: len(tags) == 0, PreferSystemMatch: true,
 	})
 	rows := make([]map[string]any, 0, len(hits))
 	for _, h := range hits {

@@ -9,8 +9,8 @@ const mediaKinds = new Set(['image', 'audio', 'video', 'pdf', 'text', 'html', 'o
 
 export const fileComposerHtml = ({ actions = true } = {}) =>
   '<div class="chat-files-composer" data-chat-files hidden>' +
-    (actions ? '<input type="file" data-chat-file-input multiple hidden>' +
-    '<div class="chat-files-actions">' +
+    '<input type="file" data-chat-file-input multiple hidden>' +
+    (actions ? '<div class="chat-files-actions">' +
       '<button type="button" class="btn btn-ghost sm" data-chat-file-add>' + esc(tr('添加文件')) + '</button>' +
       '<button type="button" class="btn btn-ghost sm" data-chat-file-link>' + esc(tr('从链接添加')) + '</button>' +
     '</div>' : '') + '<div class="chat-files-tray" data-chat-file-tray></div>' +
@@ -29,6 +29,7 @@ const renderComposer = (state) => {
     '<button type="button" class="btn btn-ghost sm" data-chat-file-remove="' + i +
     '" aria-label="' + esc(tr('移除文件') + ' ' + file.name) + '">×</button></span>').join('');
   state.submission = null;
+  if (state.draft) { state.draft.files = state.files.slice(); delete state.draft.upload; }
   state.changed?.();
 };
 
@@ -115,18 +116,26 @@ async function importFile(state) {
   controller.abort();
 }
 
-export function mountFileComposer(el, text, { enabled, changed, dropTarget } = {}) {
+export function mountFileComposer(el, text, { enabled, changed, dropTarget, draft } = {}) {
   const box = el.querySelector?.('[data-chat-files]');
   if (!box) return;
   if (composerFiles.get(el)?.box === box) return;
   const state = {
-    box, changed, enabled: enabled || (() => true), files: [], locked: false,
+    box, changed, draft, enabled: enabled || (() => true), files: [], locked: false,
     tray: box.querySelector('[data-chat-file-tray]'), status: box.querySelector('[data-chat-file-status]'),
   };
   composerFiles.set(el, state);
   box.hidden = !state.enabled();
+  if (draft?.files?.length && state.enabled()) {
+    const upload = draft.upload;
+    state.files = draft.files.slice();
+    renderComposer(state);
+    state.submission = draft.upload = upload;
+  }
   const picker = box.querySelector('[data-chat-file-input]');
-  box.querySelector('[data-chat-file-add]')?.addEventListener('click', () => {
+  state.add = el.querySelector('[data-chat-file-add]');
+  if (state.add) state.add.hidden = box.hidden;
+  state.add?.addEventListener('click', () => {
     if (!state.locked && state.enabled()) picker.click();
   });
   box.querySelector('[data-chat-file-link]')?.addEventListener('click', () => void importFile(state));
@@ -165,6 +174,7 @@ export function attachmentSubmission(el, text) {
   if (state.submission?.text === text) return state.submission;
   const key = globalThis.crypto?.randomUUID?.() || ('file-' + Date.now() + '-' + Math.random().toString(36).slice(2));
   state.submission = { text, files: state.files.slice(), key };
+  if (state.draft) state.draft.upload = state.submission;
   return state.submission;
 }
 
@@ -173,6 +183,7 @@ export function lockAttachmentComposer(el, locked, submission) {
   if (!state) return;
   state.box.hidden = !state.enabled();
   state.locked = locked;
+  if (state.add) { state.add.disabled = locked; state.add.hidden = state.box.hidden; }
   state.box.querySelectorAll('button').forEach(button => { button.disabled = locked; });
   if (submission && state.submission === submission) {
     state.files = [];
