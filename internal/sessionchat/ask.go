@@ -58,7 +58,7 @@ func (a *chatAsk) parse(raw string) error {
 	return nil
 }
 
-func (s *Service) appendReply(sess *Session, turn int, reply, model, provider string, ask *chatAsk, documentSet bool) {
+func (s *Service) appendReply(sess *Session, turn int, reply, model, provider string, ask *chatAsk, intent *turnIntent, documentSet bool) {
 	if ask != nil && len(ask.Questions) > 0 {
 		args, _ := json.Marshal(ask)
 		s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"name": "ask_user_question", "channel": "chat", "turn": turn,
@@ -66,6 +66,7 @@ func (s *Service) appendReply(sess *Session, turn int, reply, model, provider st
 		return
 	}
 	assistant := map[string]any{"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": provider}
+	intent.attach(assistant)
 	if documentSet {
 		assistant["documentSet"] = true
 	}

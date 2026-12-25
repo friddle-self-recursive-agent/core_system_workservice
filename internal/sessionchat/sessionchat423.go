@@ -75,7 +75,7 @@ func (s *Service) objectTurn(ctx context.Context, sess *Session, text string) (b
 	case isConfirmWord(text) && sess.Draft != nil:
 		return s.commitDraft(ctx, sess)
 	case !isConfirmWord(text):
-		if _, ok := intake.MatchWorkflowCreation(text); ok {
+		if intake.WorkflowCreationCommand(commandText(text)) {
 			return s.createDraft(ctx, sess, text)
 		}
 	}

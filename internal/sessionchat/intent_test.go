@@ -1,0 +1,221 @@
+package sessionchat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+type intentRuns struct{ calls int }
+
+func (r *intentRuns) RunWorkflow(name, reason string) (int64, string, bool) {
+	r.calls++
+	return 53, "", name == "release-check"
+}
+
+func TestIntentConversation(t *testing.T) {
+	// Both native function_call and modern tool_calls have to resolve through
+	// the same mode gate. A later user message must not inherit a prior mode.
+	steps := []struct{ mode, tool, args string }{
+		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
+		{"doc-edit", "switch_chat_mode", `{"mode":"talk"}`},
+		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
+		{"doc-edit", "present_document", `{"title":"发布说明","content":"# 验收步骤\n检查日志"}`},
+		{"talk", "switch_chat_mode", `{"mode":"task"}`},
+		{"task", "propose_workflow", `{"workflow":"release-check"}`},
+		{"talk", "", "继续讨论"},
+	}
+	index := 0
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Tools    []struct{ Function struct{ Name string } }
+			Messages []struct{ Role, Content string }
+		}
+		if json.NewDecoder(r.Body).Decode(&req) != nil || index >= len(steps) || len(req.Messages) < 2 {
+			t.Errorf("unexpected completion %d", index)
+			w.WriteHeader(400)
+			return
+		}
+		step := steps[index]
+		index++
+		if !strings.Contains(req.Messages[0].Content, "当前模式 "+step.mode+"。") {
+			t.Errorf("round %d: wrong mode", index)
+		}
+		offered := map[string]bool{}
+		for _, tool := range req.Tools {
+			offered[tool.Function.Name] = true
+		}
+		if !offered["switch_chat_mode"] || offered["present_document"] != (step.mode == ModeDocEdit) || offered["propose_workflow"] != (step.mode == ModeTask) {
+			t.Errorf("round %d: %v", index, offered)
+		}
+		if step.mode == ModeDocEdit && !strings.Contains(req.Messages[len(req.Messages)-1].Content, "editor-context") {
+			t.Error("new mode sources missing")
+		}
+		fn := map[string]string{"name": step.tool, "arguments": step.args}
+		msg := map[string]any{}
+		switch {
+		case step.tool == "":
+			msg["content"] = step.args
+		case index == 1:
+			msg["function_call"] = fn
+		default:
+			msg["tool_calls"] = []any{map[string]any{"type": "function", "id": "same", "function": fn}}
+		}
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
+	}))
+	defer model.Close()
+	s := New(t.TempDir(), fakeObjects{content: fmt.Sprintf(providerYAML, model.URL)}, fakeSecrets{val: "fixture"})
+	s.ModeSources = func(_ context.Context, m Mode) ([]WorkflowSource, error) {
+		if m.Name == ModeDocEdit {
+			return []WorkflowSource{{Ref: "edit", Text: "editor-context"}}, nil
+		}
+		return nil, nil
+	}
+	runner := &intentRuns{}
+	s.AttachChatWorkflowRunner(runner)
+	sess := &Session{ID: "conversation", Title: "test", Scope: "global"}
+	s.sessions()[sess.ID] = sess
+	mux := http.NewServeMux()
+	s.Register(mux)
+	send := func(text string) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/sessions/conversation/messages", strings.NewReader(fmt.Sprintf(`{"text":%q}`, text))))
+		if rec.Code != 200 {
+			t.Fatalf("send: %s", rec.Body.String())
+		}
+	}
+	send("帮我写一份发布文档")
+	events := sess.Events
+	doc := events[len(events)-2].Data["documentPreview"]
+	if sess.ModeDecision.Mode != ModeDocEdit || sess.ModeDecision.Source != "function_call" || !strings.Contains(fmt.Sprint(doc), "检查日志") || sess.Target != nil {
+		t.Fatalf("invalid preview: %v", doc)
+	}
+	send("这份文档用哪个流程验证？")
+	if sess.ModeDecision.Mode != ModeTask || sess.Events[len(sess.Events)-2].Data["proposedWorkflow"] != "release-check" || runner.calls != 0 {
+		t.Fatal("suggestion must not run")
+	}
+	send("执行工作流 release-check")
+	receipt := sess.Events[len(sess.Events)-1]
+	if runner.calls != 1 || receipt.Data["run"] != int64(53) || receipt.Data["workflow"] != "release-check" {
+		t.Fatalf("wrong receipt %v", receipt)
+	}
+	send("讲讲执行工作流 release-check 的原理")
+	if runner.calls != 1 || sess.ModeDecision.Mode != ModeTalk || index != len(steps) {
+		t.Fatal("chat did not return to talk")
+	}
+}
+
+func TestChatSkipsAreExplicitAndResumeOnce(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		t.Run(fmt.Sprint(all), func(t *testing.T) {
+			s := New(t.TempDir(), fakeObjects{content: fmt.Sprintf(providerYAML, "http://unused")}, fakeSecrets{val: "fixture"})
+			sess := &Session{ID: "s", Title: "ask", Scope: "global"}
+			s.sessions()[sess.ID] = sess
+			ask := &chatAsk{}
+			if err := ask.parse(`{"questions":[{"question":"哪一份文档？"},{"question":"属于哪一类？"}]}`); err != nil {
+				t.Fatal(err)
+			}
+			s.appendUserLocked(&messageTurn{sess: sess, text: "查一下示例"})
+			s.appendReply(sess, 1, "", "m", "p", ask, nil, false)
+			calls := 0
+			s.postChatHook = func(_ context.Context, _ resolvedCfg, payload map[string]any) (string, error) {
+				calls++
+				raw, _ := json.Marshal(payload)
+				if !strings.Contains(string(raw), "用户跳过") || !strings.Contains(string(raw), "查一下示例") || strings.Contains(string(raw), "ask_user_question") || !all && !strings.Contains(string(raw), "示例说明") {
+					t.Errorf("incorrect resume context %s", raw)
+				}
+				return "基于已有资料继续", nil
+			}
+			answers := []QuestionAnswerItem{{ID: "q1", Skipped: true, Custom: "混合提交"}, {ID: "q2", Skipped: true}}
+			submit := func(want int) {
+				t.Helper()
+				got, status := s.answerSession(context.Background(), sess, "ask-s-1", answers)
+				if status != want || want == 200 && got["resumed"] != true {
+					t.Fatalf("status %d: %v", status, got)
+				}
+			}
+			submit(400)
+			answers[0] = QuestionAnswerItem{ID: "q1", Skipped: all}
+			if !all {
+				answers[0].Custom = "示例说明"
+			}
+			submit(200)
+			submit(404)
+			if waitingForAnswer(sess) || calls != 1 {
+				t.Fatal("skip did not settle once")
+			}
+		})
+	}
+}
+
+func TestChatIntentBoundaries(t *testing.T) {
+	route := ModeRoute{Modes: defaultModes(), Fixed: ModeTalk}
+	intent := newTurnIntent(route, nil)
+	if len(intent.offer()) != 0 {
+		t.Fatal("fixed talk cannot switch")
+	}
+	if _, err := intent.present(chatToolCallRequest{Name: "present_document", Arguments: `{"title":"x","content":"y"}`}); err == nil {
+		t.Fatal("wrong mode")
+	}
+	route.Fixed = ""
+	for n := range route.Modes {
+		if route.Modes[n].Name == ModeDocEdit {
+			route.Modes[n].Enabled = false
+		}
+	}
+	intent = newTurnIntent(route, nil)
+	if _, err := (&Service{}).changeIntent(context.Background(), nil, 1, 1, intent, chatToolCallRequest{Arguments: `{"mode":"doc-edit"}`}, ""); err == nil {
+		t.Fatal("disabled mode")
+	}
+	var choice completionChoice
+	choice.Message.Content = `{"function_call":{"name":"switch_chat_mode","arguments":"{}"}}`
+	if _, ok := intentCall(choice, 0); ok {
+		t.Fatal("text interpreted as a call")
+	}
+	var result = map[string]any{}
+	intent.observeRun(`{"runs":[{"workflow":"test","run":44}]}`)
+	intent.attach(result)
+	if result["run"] != int64(44) {
+		t.Fatal("missing run")
+	}
+	intent.observeRun(`{"runs":[{"workflow":"test","run":44},{"workflow":"test","run":43}]}`)
+	if intent.run != 0 {
+		t.Fatal("stale run")
+	}
+}
+
+func TestOpenOnlyObservedDocuments(t *testing.T) {
+	i := newTurnIntent(ModeRoute{Modes: defaultModes()}, nil)
+	call := chatToolCallRequest{Name: "open_document", Arguments: `{"ref":"DesignDoc/example/systems/app/docs/goals.md"}`}
+	if _, err := i.present(call); err == nil {
+		t.Fatal("accepted unobserved path")
+	}
+	i.observeDocuments(`{"hits":[{"kind":"Doc","scope":"design/example","name":"systems/app/docs/goals.md","title":"目标"},{"kind":"Doc","scope":"design/example","name":"../hidden.md"}]}`)
+	if len(i.documents) != 1 {
+		t.Fatalf("invalid candidates: %v", i.documents)
+	}
+	if _, err := i.present(call); err != nil || i.document["path"] != "systems/app/docs/goals.md" || i.document["content"] != "" {
+		t.Fatalf("invalid document ref: %v", i.document)
+	}
+}
+
+func TestConversationMentionsAreNotCommands(t *testing.T) {
+	for _, msg := range []string{"如何提交任务？", "文档里说可以提交任务", "为什么执行工作流 demo 失败", "执行工作流 demo 有什么影响？", "只讨论报个 bug 的流程", "只分析，帮我跑个工作流 demo", "我想知道怎么提个任务"} {
+		turn := messageTurn{text: msg, mode: ModeRoute{Modes: defaultModes()}}
+		if channel := turn.channel(); channel != channelChat {
+			t.Errorf("%q dispatched to %s", msg, channel)
+		}
+	}
+	s := Service{WorkflowAuthoring: &WorkflowAuthoring{}}
+	sess := &Session{Workflow: &workflowAuthoringState{}, ModeDecision: &ModeDecision{Mode: ModeTalk, Source: "chat"}}
+	for _, msg := range []string{"先解释一下", "改成文档", "确认", "解释如何创建工作流", "创建文档介绍工作流", "先讨论如何新建工作流"} {
+		if s.isWorkflowAuthoring(sess, msg) {
+			t.Errorf("old workflow captured %q", msg)
+		}
+	}
+}

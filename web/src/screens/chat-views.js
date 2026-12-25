@@ -1,3 +1,4 @@
+import { receiptHtml, intentHtml } from './chat-results.js';
 /* chat-views.js —— 转录节点 → HTML 形态（2026-11-27 D 批：chat.js 行数红线拆分）。
  * 上游形态依据同 chat-nodes.js（chat-ds.md 对账表）：触发行卡=D1/注入行=D2/轮汇总=D3/
  * 待办=D4/工具五态+专名+meta=D5-7/用量 pill=D10/思考对齐=D12/时钟=D13。
@@ -305,10 +306,11 @@ function userMessageHtml(n) {
 
 function assistantMessageHtml(n, names) {
   // 无正文助手节点不渲染（工具轮次已在 mapTranscript 过滤，这里是纯空流防御）。
-  if (!n.text && !n.reasoning) return '';
+  const receipt = receiptHtml(n);
+  if (!n.text && !n.reasoning && !receipt) return '';
   const reasoning = n.reasoning ? reasoningFold(n.reasoning, names) : '';
   const body = n.text ? '<div class="chat-md">' + renderMarkdown(humanizeEnumLines(n.text)) + '</div>' : '';
-  return '<div class="chat-msg-ai" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' + reasoning + body + usagePill(n.usage) + '</div>';
+  return '<div class="chat-msg-ai" data-node="' + esc(nodeKey(n)) + '"' + clockAttr(n) + '>' + reasoning + body + receipt + usagePill(n.usage) + '</div>';
 }
 
 function sendFailureHtml(n) {
@@ -329,6 +331,7 @@ export function nodeHtml(n, names) {
     case 'user': return userMessageHtml(n);
     case 'notice': return noticeHtml(n, names);
     case 'assistant': return assistantMessageHtml(n, names);
+    case 'intent': return intentHtml(n);
     case 'tool': return toolHtml(n);
     case 'turntail': return turnTailHtml(n);
     case 'todo': return todoHtml(n);

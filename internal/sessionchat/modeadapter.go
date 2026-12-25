@@ -78,6 +78,10 @@ func (s *Service) routeMessage(ctx context.Context, route ModeRoute, text string
 	if route.Fixed != "" {
 		return route, &ModeDecision{Mode: route.Fixed, Source: "fixed"}
 	}
+	// 普通会话由本轮工具选择意图。只在禁用 talk 的受限配置中保留旧路由。
+	if _, ok := route.Active(ModeTalk); ok {
+		return route, &ModeDecision{Mode: ModeTalk, Source: "chat"}
+	}
 	if s.JudgeMode == nil {
 		return route, nil
 	}

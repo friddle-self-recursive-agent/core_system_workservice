@@ -40,3 +40,50 @@ test('ask dialog waits, keeps edits across polls and submits only once', async (
   assert.equal(root.querySelector('dialog'),null);
   await win.happyDOM.close();
 });
+
+test('skip one question, undo without losing input, then continue with a mixed batch', async t => {
+  const win = new Window();
+  t.after(() => win.happyDOM.close());
+  const root = win.document.body;
+  root.innerHTML = '<div data-cc-composer></div>';
+  const sent = [];
+  const faces = { answerQuestion: async (...args) => { sent.push(args); return { status: 200, data: { resumed: true } }; } };
+  const render = () => syncQuestion(root, faces, [event], 's1', () => {});
+  render();
+  const skip = root.querySelector('[data-ask-skip]');
+  const input = root.querySelector('[data-aq-custom]');
+  input.value = 'temporary';
+  skip.click();
+  render();
+  assert.equal(root.querySelector('[data-ask-inputs]').hidden, true);
+  skip.click();
+  assert.equal(input.value, 'temporary');
+  assert.equal(root.querySelector('[data-ask-inputs]').hidden, false);
+  skip.click();
+  root.querySelector('input[type=checkbox]').click();
+  await root.querySelector('form').onsubmit({ preventDefault() {} });
+  assert.deepEqual(sent, [['s1', 'c1', [{ id: 'q1', skipped: true }, { id: 'q2', selected: ['编译'] }]]]);
+});
+
+test('skip all works from the dialog and the collapsed reminder, retries safely', async t => {
+  const win = new Window();
+  t.after(() => win.happyDOM.close());
+  const root = win.document.body;
+  root.innerHTML = '<div data-cc-composer></div><div data-cc-note></div>';
+  const sent = [];
+  syncQuestion(root, { answerQuestion: async (sid, call, answers) => {
+    sent.push(answers);
+    return sent.length === 1 ? { status: 503, error: '稍后重试' } : { status: 200, data: { resumed: true } };
+  } }, [event], 's1', () => {});
+  root.querySelector('[data-aq-custom]').value = 'do not send';
+  const dialog = root.querySelector('dialog');
+  await dialog.querySelector('[data-ask-skip-all]').onclick();
+  assert.match(dialog.querySelector('[role=alert]').textContent, /稍后重试/);
+  root.querySelector('[data-ask-later]').click();
+  const skip = root.querySelector('[data-ask-skip-all]');
+  await Promise.all([skip.onclick(), skip.onclick()]);
+  assert.equal(sent.length, 2);
+  for (const answers of sent) assert.deepEqual(answers, [{ id: 'q1', skipped: true }, { id: 'q2', skipped: true }]);
+  assert.equal(dialog.open, false);
+  assert.match(root.querySelector('[data-cc-note]').textContent, /已全部跳过/);
+});

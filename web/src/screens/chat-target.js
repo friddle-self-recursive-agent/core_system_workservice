@@ -3,7 +3,7 @@
  * 只留文本、没有 Proposal/WorkflowDesign 草稿，也没有「去审批 / 去 docApply」入口。
  * 本模块把「绑哪个对象 → 改它 → 定稿成草稿」接成可操作闭环：
  *   - 目标对象选择（Kind + 名称，留空=自由会话；绑定持久化到会话面，宿主缺席回退本机）；
- *   - 意图识别预绑（「创建/修改 <Kind>」→ 预绑该模板并标记 auto，首条回复后自动生成草稿）；
+ *   - 自由对话不按关键词预绑，用户可手动指定草稿保存位置；
  *   - 定稿：把对话正文按 Kind 生成草稿（Proposal=frontmatter markdown；WorkflowDesign=YAML），
  *     走既有 POST /v1/drafts 草稿面（不旁路 Apply），并给审批/文档 Apply 深链。
  * 纯函数（normalize/targetFromText/draft）零 DOM；DOM 只在本文件挂载函数里。
@@ -297,7 +297,7 @@ function conversationOf(nodes) {
   const users = rows.filter((n) => n && n.kind === 'user' && String(n.text || '').trim())
     .map((n) => String(n.text).trim());
   const assistants = rows.filter((n) => n && n.kind === 'assistant' && String(n.text || '').trim())
-    .map((n) => String(n.text).trim());
+    .map((n) => String(n.documentPreview?.content || n.text).trim());
   return { users, assistants };
 }
 
@@ -510,7 +510,7 @@ export function autoLandReady(nodes) {
     reason === 'end_turn' || reason === 'stop-sequence';
 }
 
-/** 意图预绑后的自动定稿（本轮正常结束后落一次；失败停 auto，不刷写面）。 */
+/** 只对明确绑定保存位置后发出的新消息落稿，历史、运行回执和意图建议不写入。 */
 export function maybeAutoLand(el) {
   if (CHAT.landing || CHAT.readOnly || CHAT.state?.workflowAuthoring || !canEditChatDocs(CHAT.state?.chatMode)) return;
   const turn = CHAT.destinationTurn;
@@ -524,12 +524,7 @@ export function maybeAutoLand(el) {
     const end = response.findIndex((node) => node.kind === 'turntail');
     if (end < 0) return;
     CHAT.destinationTurn = null;
+    if (response.some(n => n.run || n.proposedWorkflow || n.documentPreview?.path || (n.kind === 'intent' && n.mode !== 'doc-edit'))) return;
     if (autoLandReady(response.slice(0, end + 1))) void finalizeTarget(el);
-    return;
   }
-  if (CHAT.artifact) return;
-  const t = normalizeTarget(CHAT.target);
-  if (!t || t.auto !== true) return;
-  if (!autoLandReady(CHAT.lastNodes)) return;
-  void finalizeTarget(el);
 }

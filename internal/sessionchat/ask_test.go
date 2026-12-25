@@ -16,7 +16,7 @@ func TestInteractiveChatWaitsAndResumes(t *testing.T) {
 			Tools    []json.RawMessage
 			Messages []struct{ Content string }
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Tools) != 1 || !strings.Contains(string(req.Tools[0]), "ask_user_question") {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Tools) != 2 || !strings.Contains(string(req.Tools[1]), "switch_chat_mode") || !strings.Contains(string(req.Tools[0]), "ask_user_question") {
 			t.Errorf("missing ask tool: %v", err)
 		}
 		count++

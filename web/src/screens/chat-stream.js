@@ -1,3 +1,4 @@
+import { freshDocument, previewDocument, modeName } from './chat-results.js';
 import { loginActions, pollLogin } from './chat-login.js';
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
  * R-ENG-7 #84 零语义拆分）。依赖单向：state → stage/apply → dock → 本文件；不 import chat.js。
@@ -16,14 +17,14 @@ import { nodeHtml, renderTranscriptBody } from './chat-views.js';
 import { classifyMentions } from './chat-refs.js';
 import { repaintSessionStages } from './session-stages.js';
 import { isApplyCommand } from './design-apply-policy.js';
-import { applyCommand, detectApplyIntent, openApplyView, setChatView, mountDocEdits } from './chat-apply.js';
+import { applyCommand, setChatView, mountDocEdits } from './chat-apply.js';
 import { paintRefs, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks } from './chat-dock.js';
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
 import { hasHostFaces } from '../core/core-faces.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
-import { targetFromText, bindTarget, hydrateTarget, maybeAutoLand, paintTarget } from './chat-target.js';
+import { hydrateTarget, maybeAutoLand, paintTarget } from './chat-target.js';
 
 /** 增量分派（C-04）：nodeKey(seq+kind) 已渲染的不重出；返回真正的新节点尾片。
  * 全量分片形态（firstPaint=true 或 seq 回退）=整列重画（路由切换/重连兜底）。
@@ -105,13 +106,12 @@ export function stateChipsHtml(st) {
     esc(tr('排队 {n}').replace('{n}', String(qd))) + '</span>' : '';
   const route = st.chatMode;
   if (!Array.isArray(route?.modes)) return badge + qdBadge;
-  const names = { talk: '问答', direct: '直接交互', task: '提交任务', 'doc-edit': '改文档' };
   const decision = st.modeDecision;
-  const chosen = route.fixed || decision?.mode;
-  const allowed = route.modes.filter(mode => mode.enabled).map(mode => tr(names[mode.name] || mode.name));
+  const chosen = route.fixed || decision?.mode || (route.modes.some(mode => mode.enabled && mode.name === 'talk') ? 'talk' : '');
+  const allowed = route.modes.filter(mode => mode.enabled).map(mode => modeName(mode.name));
   const provenance = route.fixed || decision?.source === 'fixed' ? tr('固定模式')
     : decision?.source === 'systemone' ? 'System One' : '';
-  const modeLabel = chosen ? [tr(names[chosen] || chosen), provenance].filter(Boolean).join(' · ')
+  const modeLabel = chosen ? [modeName(chosen), provenance].filter(Boolean).join(' · ')
     : decision?.source === 'fallback' ? tr('自动选择模式 · 规则回退') : tr('自动选择模式');
   const modeBadge = '<span class="chat-status-badge" data-cc-chat-mode title="' + esc(allowed.join('、')) + '">' + esc(modeLabel) + '</span>';
   const rules = st.chatRules;
@@ -605,6 +605,7 @@ export async function refreshTranscript(el, f) {
     return;
   }
   const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
+  const afterSeq = CHAT.lastNodes?.length ? (previous?.seq ?? CHAT.lastSeq) : CHAT.pending.length ? 0 : null;
   CHAT.transcriptCache = cache;
   if (r.data?.state?.workflowAuthoring !== undefined) {
     CHAT.state = { ...CHAT.state, workflowAuthoring: r.data.state.workflowAuthoring };
@@ -617,9 +618,12 @@ export async function refreshTranscript(el, f) {
   }
   const nodes = mapTranscript(events);
   CHAT.lastNodes = nodes; // B1 引用抽取源随转录更新
-  // #68 ④：真记录里出现「确认修改」才切确认视图（按 seq 销账，轮询不重入）
+  // 只有当前回合的结构化结果能自动打开预览。历史文字不触发确认视图。
   if (!CHAT.readOnly) syncQuestion(el, f, events, sid, () => refreshTranscript(el, f));
-  if (!waiting(el) && detectApplyIntent(nodes)) void openApplyView(el, CHAT.ctx, null);
+  if (!CHAT.readOnly && !waiting(el) && el.isConnected && CHAT.view === 'chat') {
+    const doc = freshDocument(nodes, afterSeq);
+    if (doc) void previewDocument(doc, CHAT.ctx?.api);
+  }
   // 未读 highwater：清单侧已见尾 seq（当前会话实时更新）
   const lastEvSeq = events.reduce((m, e) => Math.max(m, Number(e && e.seq) || 0), 0);
   if (lastEvSeq) CHAT.seenSeq.set(CHAT.sessionId, Math.max(CHAT.seenSeq.get(CHAT.sessionId) || 0, lastEvSeq));
@@ -627,7 +631,7 @@ export async function refreshTranscript(el, f) {
   refreshState(el, f);
   // #235：转录到账后已能取到最后一条 user 文本——带 q 再拉一次上下文候选（本函数不反向触发转录）。
   void refreshCtxChunks(el);
-  if (!waiting(el)) maybeAutoLand(el); // #232：意图预绑 auto——本轮正常结束（turn/end）后落一次草稿
+  if (!waiting(el)) maybeAutoLand(el); // 只处理用户明确指定的保存位置
 }
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
@@ -663,9 +667,6 @@ export async function doSend(el, f, textOverride, retryUpload) {
   const destination = CHAT.target;
   const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
-  /* #232：未绑定目标时按意图预绑（创建/修改 <Kind>）——只预绑不阻塞发送；auto 在首条
-   * 助手回复后定稿成草稿。已有绑定=尊重用户选择，不覆盖。 */
-  const guessed = !upload && !CHAT.target && !CHAT.state?.workflowAuthoring ? targetFromText(text) : null;
   // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast。
   // #509：composer 已在入账时乐观清空——失败即回填草稿（dsh restore 等价），可编辑后重试。
   const fail = (reason) => {
@@ -693,9 +694,7 @@ export async function doSend(el, f, textOverride, retryUpload) {
       refreshSessions(el, f);
       ensureCtxBar(el, CHAT.sessionId);
       refreshCtxChunks(el);
-      void hydrateTarget(el, f).then(() => { if (guessed) void bindTarget(el, f, guessed); });
-    } else if (guessed) {
-      void bindTarget(el, f, guessed);
+      void hydrateTarget(el, f);
     }
     const sid = CHAT.sessionId;
     const mode = modeForState(CHAT.state); // C-01：running→steer，否则 queue

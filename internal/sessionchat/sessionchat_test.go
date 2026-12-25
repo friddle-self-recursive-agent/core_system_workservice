@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -165,13 +164,9 @@ func TestQuestionCandidatesRespectSessionVisibility(t *testing.T) {
 
 func TestReferenceReplyUsesConversationTranscript(t *testing.T) {
 	svc := New("", nil, nil)
-	confidence := 0.93
 	svc.JudgeMode = func(_ context.Context, modes []string, text string) (ModeDecision, error) {
-		want := []string{ModeTalk, ModeDirect, ModeTask, ModeDocEdit, ModeInstall, ModeDebug}
-		if !slices.Equal(modes, want) || text != "JEV 文档链接" {
-			t.Fatalf("mode classification got %q for %q", modes, text)
-		}
-		return ModeDecision{Mode: ModeTalk, Source: "systemone", Confidence: &confidence}, nil
+		t.Fatal("chat should not pre-classify a new message")
+		return ModeDecision{}, nil
 	}
 	svc.ReferenceReply = func(_ context.Context, text string) string {
 		if text == "JEV 文档链接" {
@@ -208,7 +203,7 @@ func TestReferenceReplyUsesConversationTranscript(t *testing.T) {
 		t.Fatalf("unexpected transcript: %s", transcript.Body.String())
 	}
 	decision, _ := session.Events[0].Data["modeDecision"].(map[string]any)
-	if decision["mode"] != ModeTalk || decision["source"] != "systemone" {
+	if decision["mode"] != ModeTalk || decision["source"] != "chat" {
 		t.Fatalf("mode decision missing from the saved turn: %#v", decision)
 	}
 }

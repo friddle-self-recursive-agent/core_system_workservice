@@ -1,3 +1,4 @@
+import { previewDocument, prepareRun } from './chat-results.js';
 import { enter, pendingLabel, settledLabel } from '../library/motion.js';
 import { takeOpeningDraft, openingMessage } from './home-opening.js';
 import { actionBar, composerButton } from '../ui/kit.js';
@@ -499,6 +500,8 @@ function wireWorkspace(el, ctx) {
       case 'review': void openChatReview(ctx); break;
       case 'input-secret': openChatSecretInput(el, ctx); break;
       case 'active-rules': openActiveChatRules(); break;
+      case 'preview-document': void previewDocument(CHAT.lastNodes.find(n => n.seq === Number(value))?.documentPreview, ctx?.api); break;
+      case 'prepare-run': if (!CHAT.readOnly) prepareRun(el, CHAT.lastNodes.find(n => n.seq === Number(value))?.proposedWorkflow); break;
       case 'target-open': openTargetPicker(el, ctx); break;
       // data-cc-dock-drawer opens the shared resource drawer.
       case 'dock-drawer': openResourceDrawer(el, ctx); break;

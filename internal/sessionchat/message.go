@@ -23,6 +23,7 @@ type messageTurn struct {
 	suggestion bool
 	revision   *documentRevision
 	async      bool
+	intent     *turnIntent
 }
 
 func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +118,7 @@ func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 		}
 		s.replyTurn(w, r, t)
 		return
-	case mode.AllowsTask() && explicitTaskSubmission(text):
+	case mode.AllowsTask() && (explicitTaskSubmission(text) || chatWorkflowCommandLike(text)):
 		t.mode.Fixed = ModeTask
 		t.decision = &ModeDecision{Mode: ModeTask, Source: "explicit"}
 	case s.isWorkflowAuthoring(t.sess, text):
@@ -136,7 +137,11 @@ func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 			return
 		}
 	}
-	switch t.channel() {
+	channel := t.channel()
+	if channel != channelChat {
+		t.decision = &ModeDecision{Mode: ModeTask, Source: "explicit"}
+	}
+	switch channel {
 	case channelBug:
 		s.bugReportTurn(w, t)
 	case channelWorkflow:
@@ -204,6 +209,7 @@ func (s *Service) tryObjectTurn(w http.ResponseWriter, r *http.Request, t *messa
 		s.mu.Unlock()
 		return false
 	}
+	t.decision = &ModeDecision{Mode: ModeDocEdit, Source: "explicit"}
 	s.recordIntakeLocked(t, schemelib.ChatEventTypeAssistantMessage, map[string]any{
 		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: objReply}},
 		"model":   "core-object-channel", "provider": "intake",
@@ -376,7 +382,7 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 		s.save(sess)
 		return userSeq, llmErr
 	}
-	s.appendReply(sess, turn, reply, cfg.Model, provider, &ask, t.revision != nil && len(t.revision.Related) > 0)
+	s.appendReply(sess, turn, reply, cfg.Model, provider, &ask, t.intent, t.revision != nil && len(t.revision.Related) > 0)
 	s.save(sess)
 	return sess.Seq, nil
 }
@@ -545,8 +551,10 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	tools := declaredChatTools(activeMode(mode, t.decision))
 	if suggestion || t.revision != nil {
 		tools = nil
+	} else {
+		t.intent = newTurnIntent(mode, t.decision)
 	}
-	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn)
+	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn, t.intent)
 }
 
 // activeMode 本回合实际生效的模式（决策缺席=talk 兜底——与 turnSources 同判据）。

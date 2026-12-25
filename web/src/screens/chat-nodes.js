@@ -38,6 +38,7 @@ export function resultTextOf(data) {
     const text = msg.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
     if (text) return text;
   }
+  if (Array.isArray(d.content)) return blocksOf(d.content).text;
   if (d.output != null) return typeof d.output === 'string' ? d.output : JSON.stringify(d.output);
   return '';
 }
@@ -466,7 +467,7 @@ export function mapTranscript(events) {
         if (kind === 'compact-checkpoint') continue; // 压缩检查点=替换面事件，不渲染
         const b = blocksOf(data.content);
         if (kind === 'user-question-reply' && data.answerSummary) {
-          nodes.push({ kind: 'user', seq, time, injected: false, text: String(data.answerSummary).split('\n').slice(1).join('\n') });
+          nodes.push({ kind: 'user', seq, time, injected: false, text: src.outcome === 'skipped' ? tr('已全部跳过') : String(data.answerSummary).split('\n').slice(1).join('\n') });
           continue;
         }
         if (kind !== 'user') {
@@ -492,7 +493,14 @@ export function mapTranscript(events) {
         for (const tc of b.toolCalls) order.push(tc.id);
         // 工具轮次（只有 tool-call、无 text/reasoning）不生成助手节点——工具本身渲染
         if (!b.text && !b.reasoning && b.toolCalls.length) break;
-        nodes.push({ kind: 'assistant', seq, time, text: b.text, reasoning: b.reasoning, usage: data.usage ?? null });
+        const doc = data.documentPreview;
+        const result = {};
+        const draft = typeof doc?.content === 'string' && doc.content.trim();
+        const source = typeof doc?.repo === 'string' && doc.repo && typeof doc?.path === 'string' && doc.path;
+        if ((draft || source) && typeof doc.title === 'string' && doc.title.trim()) result.documentPreview = doc;
+        if (typeof data.proposedWorkflow === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(data.proposedWorkflow)) result.proposedWorkflow = data.proposedWorkflow;
+        if (Number.isSafeInteger(data.run) && data.run > 0 && typeof data.workflow === 'string' && data.workflow) Object.assign(result, {run: data.run, workflow: data.workflow});
+        nodes.push({ kind: 'assistant', seq, time, text: b.text, reasoning: b.reasoning, usage: data.usage ?? null, ...result });
         break;
       }
       case 'assistant/task':
@@ -501,11 +509,13 @@ export function mapTranscript(events) {
         // #451 / R17：零 LLM 直通通道回执（任务直达/workflow 直触发/对象操作）——渲染为助手回复
         const b = blocksOf(data.content);
         const text = b.text || String(data.reply || data.text || '');
-        if (!text) continue;
-        nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null });
+        const receipt = Number.isSafeInteger(data.run) && data.run > 0 && typeof data.workflow === 'string' && data.workflow ? { run: data.run, workflow: data.workflow } : {};
+        if (!text && !receipt.run) continue;
+        nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null, ...receipt });
         break;
       }
       case 'tool/call': {
+        if (data.channel === 'intent' && data.name === 'switch_chat_mode') continue;
         if (data.channel === 'chat' && data.name === 'ask_user_question') {
           const questions = questionsOfToolCall(ev)?.questions || [];
           nodes.push({ kind: 'assistant', seq, time, text: questions.map(q => q.question).join('\n\n') });
@@ -517,6 +527,10 @@ export function mapTranscript(events) {
         break;
       }
       case 'tool/result': {
+        if (data.channel === 'intent' && data.name === 'switch_chat_mode' && data.modeDecision?.mode) {
+          nodes.push({ kind: 'intent', seq, time, from: data.from || 'talk', mode: data.modeDecision.mode });
+          continue;
+        }
         const id = String(data.callId || data.id || '');
         const t = tools.get(id);
         if (t) {

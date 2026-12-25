@@ -58,23 +58,10 @@ func IsTaskSubmission(msg string) bool {
 	if m == "" {
 		return false
 	}
-	if readOnlyRequest(m) {
-		return false
-	}
-	for _, w := range chatDirectWords {
-		if strings.Contains(m, strings.ToLower(w)) {
-			return false // 纠正优先：判错一句话纠正（「这就是聊天」=纯聊天）
-		}
-	}
 	if IsBugReportSubmission(m) {
 		return false // bug 反馈句式走 BugReport 通路（IsBugReportSubmission 单点），不进普通任务
 	}
-	for _, w := range taskWords {
-		if strings.Contains(m, strings.ToLower(w)) {
-			return true
-		}
-	}
-	return false
+	return commandStartsWith(m, taskWords)
 }
 
 // IsBugReportSubmission 缺陷反馈句式判定（2026-12-17「chat 可以触发提交 bug」）——
@@ -84,17 +71,15 @@ func IsBugReportSubmission(msg string) bool {
 	if m == "" {
 		return false
 	}
-	if readOnlyRequest(m) {
-		return false
+	if commandStartsWith(m, bugWords) {
+		return true
 	}
-	for _, w := range chatDirectWords {
-		if strings.Contains(m, strings.ToLower(w)) {
-			return false
-		}
-	}
-	for _, w := range bugWords {
-		if strings.Contains(m, strings.ToLower(w)) {
-			return true
+	// 支持“提交任务，报个 bug”，讨论文字中的例子不会自动提交。
+	if commandStartsWith(m, taskWords) {
+		for _, word := range bugWords {
+			if strings.Contains(m, word) {
+				return true
+			}
 		}
 	}
 	return false
@@ -239,9 +224,44 @@ type chatRunReply struct {
 
 // chatWorkflowCommandLike 形态疑似判定（「跑个workflow」但没带名字——回用法不落 LLM）。
 func chatWorkflowCommandLike(msg string) bool {
+	if !commandStartsWith(msg, chatWorkflowWords) {
+		return false
+	}
+	name, found := ParseChatWorkflowCommand(msg)
+	if !found {
+		return true
+	}
+	// 只接受完整点名命令，带后续问题或说明的自然语言先交给对话处理。
+	trimmed := strings.TrimRight(strings.TrimSpace(msg), "`\"'")
+	return workflowToken.MatchString(name) && strings.HasSuffix(trimmed, name)
+}
+
+// 用户明确点名的命令可以直达。普通讨论、引用和否定句留给 Chat。
+func commandText(msg string) string {
 	low := strings.ToLower(strings.TrimSpace(msg))
-	for _, w := range chatWorkflowWords {
-		if strings.Contains(low, strings.ToLower(w)) {
+	if readOnlyRequest(low) || strings.HasSuffix(low, "?") || strings.HasSuffix(low, "？") {
+		return ""
+	}
+	for _, word := range chatDirectWords {
+		if strings.Contains(low, word) {
+			return ""
+		}
+	}
+	for _, prefix := range []string{"请帮我", "帮我", "请", "麻烦", "我想", "please "} {
+		if rest, ok := strings.CutPrefix(low, prefix); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return low
+}
+
+func commandStartsWith(msg string, words []string) bool {
+	command := commandText(msg)
+	if command == "" {
+		return false
+	}
+	for _, word := range words {
+		if strings.HasPrefix(command, word) || strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), word) {
 			return true
 		}
 	}

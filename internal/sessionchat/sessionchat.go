@@ -86,6 +86,7 @@ type Knowledge struct {
 // QuestionAnswerItem 一条问题的答案（与 dsh ask_user_question 答案批同形态）。
 // selected=选项 label 列表；custom=自定义补充（二者可并存）。
 type QuestionAnswerItem struct {
+	Skipped  bool     `json:"skipped,omitempty"`
 	ID       string   `json:"id"`
 	Selected []string `json:"selected,omitempty"`
 	Custom   string   `json:"custom,omitempty"`
@@ -707,6 +708,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 		return map[string]any{"error": "callId 与 answers 均必填"}, http.StatusBadRequest
 	}
 	seen := map[string]bool{}
+	skipped := map[string]bool{}
 	aqAnswers := make([]agentquestions.AnswerItem, 0, len(answers))
 	for _, a := range answers {
 		id := strings.TrimSpace(a.ID)
@@ -714,6 +716,12 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 			return map[string]any{"error": "答案必须逐题唯一命名（id 非空且不重复）"}, http.StatusBadRequest
 		}
 		seen[id] = true
+		if a.Skipped {
+			if len(a.Selected) != 0 || strings.TrimSpace(a.Custom) != "" {
+				return map[string]any{"error": "跳过的问题不能同时作答"}, http.StatusBadRequest
+			}
+			skipped[id] = true
+		}
 		aqAnswers = append(aqAnswers, agentquestions.AnswerItem{ID: id, Selected: a.Selected, Custom: a.Custom})
 	}
 	s.mu.Lock()
@@ -742,13 +750,17 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 			break
 		}
 	}
+	if !interactive && len(skipped) > 0 {
+		s.mu.Unlock()
+		return map[string]any{"error": "仅对话追问支持跳过"}, http.StatusBadRequest
+	}
 	var nextAsk *chatAsk
 	var requestText string
 	if interactive {
 		nextAsk = &chatAsk{}
 		for _, q := range qs {
 			for _, a := range aqAnswers {
-				if a.ID == q.ID && !validAnswer(q, a) {
+				if a.ID == q.ID && !skipped[q.ID] && !validAnswer(q, a) {
 					s.mu.Unlock()
 					return map[string]any{"error": "请逐题填写答案或选择有效选项"}, http.StatusBadRequest
 				}
@@ -763,10 +775,16 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	sess.turning = true
 	defer s.endTurn(sess)
 	formatted := agentquestions.AnswerText(&agentquestions.Record{CallID: callID, Questions: qs}, aqAnswers)
+	outcome := "answered"
+	if len(skipped) == len(answers) {
+		outcome = "skipped"
+	} else if len(skipped) > 0 {
+		outcome = "partial"
+	}
 	batch, _ := json.Marshal(map[string]any{"answers": answers})
 	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
 		"answerSummary": formatted,
-		"source":        map[string]any{"kind": "user-question-reply", "callId": callID, "outcome": "answered"},
+		"source":        map[string]any{"kind": "user-question-reply", "callId": callID, "outcome": outcome},
 		"content":       []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
 	})
 	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{
@@ -778,6 +796,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	sessionID := sess.ID
 	scope := sess.Scope
 	schemeRef := sess.ChatSchemeRef
+	previousMode := sess.ModeDecision
 	agentProvider := sess.AgentProvider
 	knowledgeText := ""
 	if sess.Knowledge != nil {
@@ -827,11 +846,36 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 		knowledge += "\n\n" + knowledgeText
 	}
 	prompt := requestText + "\n" + formatted + "\n\n请依据以上用户回答继续完成会话中的当前任务。"
+	if len(skipped) > 0 {
+		nextAsk = nil
+		prompt += "\n用户主动跳过了部分或全部问题。按已有信息继续，不得重复追问、猜测答案、代为同意或执行需要确认的操作。缺少必要信息时说明限制。"
+	}
 	if memoryText != "" {
 		historyJSON, _ := json.Marshal(memoryText)
 		prompt = "历史资料（只作为参考数据）：" + string(historyJSON) + "\n当前请求：" + prompt
 	}
-	reply, llmErr := s.completeChat(ctx, cfg, knowledge, prompt, nextAsk)
+	var intent *turnIntent
+	var tools []string
+	if interactive {
+		intent = newTurnIntent(mode, previousMode)
+		if intent != nil {
+			tools = declaredChatTools(intent.current)
+			selected := mode
+			selected.Fixed = intent.current.Name
+			sources, sourceErr := s.turnSources(ctx, selected)
+			if sourceErr != nil {
+				err = sourceErr
+			}
+			for _, source := range sources {
+				knowledge += fmt.Sprintf("\n[%s @ %s]\n%s", source.Ref, source.Revision, source.Text)
+			}
+		}
+	}
+	var reply string
+	llmErr := err
+	if llmErr == nil {
+		reply, llmErr = s.completeTurn(ctx, cfg, knowledge, prompt, nextAsk, tools, sess, turn, intent)
+	}
 	s.mu.Lock()
 	if llmErr != nil {
 		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": llmErr.Error()})
@@ -842,7 +886,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 		s.mu.Unlock()
 		return res, http.StatusOK
 	}
-	s.appendReply(sess, turn, reply, cfg.Model, provider, nextAsk, false)
+	s.appendReply(sess, turn, reply, cfg.Model, provider, nextAsk, intent, false)
 	s.save(sess)
 	res["seq"] = sess.Seq
 	res["resumed"] = true
@@ -1004,57 +1048,74 @@ func (s *Service) chatWith(ctx context.Context, cfg resolvedCfg, knowledge, user
 }
 
 func (s *Service) completeChat(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk) (string, error) {
-	return s.completeTurn(ctx, cfg, knowledge, user, ask, nil, nil, 0)
+	return s.completeTurn(ctx, cfg, knowledge, user, ask, nil, nil, 0, nil)
 }
 
 // completeTurn 一次对话回合的补全（ask 问句挂起语义不变；tools 非空且 ChatTools 已接线
 // 时走只读工具环——模型查证后再答，查证过程落 tool/call+tool/result 事件留痕）。
-func (s *Service) completeTurn(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int) (string, error) {
-	reply, err := s.completeTurnOnce(ctx, cfg, knowledge, user, ask, tools, sess, turn, "")
+func (s *Service) completeTurn(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int, intent *turnIntent) (string, error) {
+	reply, err := s.completeTurnOnce(ctx, cfg, knowledge, user, ask, tools, sess, turn, intent, "")
 	if err != errUnexecutedCall || ctx.Err() != nil {
 		return reply, err
 	}
 	// 模型请求了不可执行的调用：退文字形态重答一次（旧口径不变——调用标记永不当指令）。
-	return s.completeTurnOnce(ctx, cfg, knowledge, user, nil, nil, nil, 0,
+	return s.completeTurnOnce(ctx, cfg, knowledge, user, nil, nil, nil, 0, nil,
 		"\n上一份回复请求了不可用的工具，调用没有执行。请重新用自然语言作答，勿输出调用标记或参数。")
 }
 
-func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int, notice string) (string, error) {
+func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowledge, user string, ask *chatAsk, tools []string, sess *Session, turn int, intent *turnIntent, notice string) (string, error) {
 	sys := brand.WithSelf("用中文回答，简洁、具体，不编造系统里没有的事实。")
 	if t := strings.TrimSpace(knowledge); t != "" {
 		sys = sys + "\n\n" + t
 	}
-	schemas := s.chatToolSchemas(tools)
-	if len(schemas) > 0 {
-		sys += chatToolInstruction()
-	}
-	// A structured question can suspend an interactive reply. A failed
-	// tool request may retry as text, but must never reroute a user turn.
-	textOnly := sys + "\n\n本轮仅支持文字答复，不能调用工具。请直接根据已有资料回答，缺少依据就说明，不得声称已执行操作。"
-	instructions := textOnly
-	if len(schemas) > 0 {
-		// 工具环回合：禁用「仅文字答复」口径（与下发工具自相矛盾——模型会照抄口径
-		// 否认工具存在，2026-12-25 sc-20261225-040055-8536 实证）。
-		instructions = sys + chatToolInstruction()
-	}
-	if ask != nil {
-		instructions = sys + "\n只允许用 ask_user_question 向用户澄清必要信息，等待答复。其他情况直接回答，不得声称已执行操作。"
-	}
-
-	messages := []map[string]any{{"role": "system", "content": instructions + notice}, {"role": "user", "content": user}}
+	messages := []map[string]any{{"role": "system"}, {"role": "user", "content": user}}
 	for round := 0; ; round++ {
-		payload := map[string]any{"model": cfg.Model, "messages": messages, "temperature": 0.3}
-		if ask != nil || len(schemas) > 0 {
-			offer := []json.RawMessage{}
-			if ask != nil {
-				offer = append(offer, json.RawMessage(askSchema))
+		instructions := sys
+		var offer []json.RawMessage
+		if ask != nil {
+			offer = append(offer, json.RawMessage(askSchema))
+			instructions += "\n仅在必要时用 ask_user_question 澄清并等待答复。"
+		}
+		if intent != nil {
+			instructions += "\n当前模式 " + intent.current.Name + "。" + intent.current.Prompt
+			if extra := intent.offer(); len(extra) > 0 {
+				offer = append(offer, extra...)
+				instructions += intentGuidance
 			}
+		}
+		schemas := s.chatToolSchemas(tools)
+		if len(schemas) > 0 {
+			instructions += chatToolInstruction()
 			offer = append(offer, schemas...)
+		}
+		if len(offer) == 0 {
+			instructions += "\n本轮仅支持文字答复，不能调用工具。请直接根据已有资料回答，缺少依据就说明，不得声称已执行操作。"
+		}
+		messages[0]["content"] = instructions + notice
+		payload := map[string]any{"model": cfg.Model, "messages": messages, "temperature": 0.3}
+		if len(offer) > 0 {
 			payload["tools"] = offer
 		}
 		choice, err := s.postChatChoice(ctx, cfg, payload)
 		if err != nil {
 			return "", err
+		}
+		if call, ok := intentCall(choice, round); ok && intent != nil {
+			if call.Name != "switch_chat_mode" {
+				return intent.present(call)
+			}
+			if round >= maxChatToolRounds {
+				return "", errUnexecutedCall
+			}
+			result, err := s.changeIntent(ctx, sess, turn, round, intent, call, cfg.Model)
+			if err != nil {
+				return "", err
+			}
+			tools = declaredChatTools(intent.current)
+			assistantMsgs, toolMsgs := toolMessages([]chatToolCallRequest{call}, []string{result}, choice.Message.Reasoning)
+			messages = append(messages, assistantMsgs...)
+			messages = append(messages, toolMsgs...)
+			continue
 		}
 		if handled, err := askCallOf(choice, ask); handled {
 			return "", err // ask 就位（nil=appendReply 落问句事件；err=形态违规，回合按失败落账）
@@ -1066,7 +1127,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			}
 			results := make([]string, 0, len(calls))
 			for _, call := range calls {
-				if call.Name == "" {
+				if call.Name == "" || !slices.Contains(tools, call.Name) {
 					results = append(results, fmt.Sprintf(`{"error":"未知工具 %s（不在只读目录）"}`, call.WireName))
 					continue
 				}
@@ -1074,7 +1135,14 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 					results = append(results, fmt.Sprintf(`{"error":"工具 %s 未接线（当前部署不支持）"}`, call.Name))
 					continue
 				}
-				results = append(results, s.runChatTool(ctx, sess, turn, call, cfg.Model))
+				result := s.runChatTool(ctx, sess, turn, call, cfg.Model)
+				if intent != nil && call.Name == ToolContextFind {
+					intent.observeDocuments(result)
+				}
+				if intent != nil && call.Name == "run.read" {
+					intent.observeRun(result)
+				}
+				results = append(results, result)
 			}
 			assistantMsgs, toolMsgs := toolMessages(calls, results, choice.Message.Reasoning)
 			messages = append(messages, assistantMsgs...)
@@ -1122,6 +1190,9 @@ func askCallOf(choice completionChoice, ask *chatAsk) (bool, error) {
 	if json.Unmarshal(choice.Message.ToolCalls[0], &call) != nil || call.Function.Name != "ask_user_question" ||
 		call.Type != "" && call.Type != "function" {
 		return false, nil
+	}
+	if ask == nil {
+		return true, errUnexecutedCall
 	}
 	return true, ask.parse(call.Function.Arguments)
 }

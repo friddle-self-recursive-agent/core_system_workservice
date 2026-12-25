@@ -54,8 +54,29 @@ func (s *Service) isWorkflowAuthoring(sess *Session, text string) bool {
 	if s.WorkflowAuthoring == nil || (sess.Target != nil && sess.Target.Kind == schemelib.KindWorkflow && sess.Target.Name != "" && sess.Workflow == nil) {
 		return false
 	}
-	_, creation := intake.MatchWorkflowCreation(text)
-	return creation || sess.Workflow != nil || (sess.Draft != nil && sess.Draft.Kind == schemelib.KindWorkflow)
+	if intake.WorkflowCreationCommand(commandText(text)) {
+		return true
+	}
+	if sess.Workflow == nil && (sess.Draft == nil || sess.Draft.Kind != schemelib.KindWorkflow) {
+		return false
+	}
+	// 草稿保留在会话内，换话题不会继续喂给 YAML 生成器。
+	msg := strings.TrimRight(strings.TrimSpace(text), "。！.! ")
+	if msg == "退出工作流创建" || msg == "确认创建" {
+		return true
+	}
+	if sess.ModeDecision == nil || sess.ModeDecision.Source != "workflow-authoring" {
+		return strings.HasPrefix(msg, "继续编辑工作流") || strings.HasPrefix(msg, "修改工作流")
+	}
+	if msg == "确认" {
+		return true
+	}
+	for _, prefix := range []string{"改成", "改为", "调整为", "继续创建", "继续编辑工作流", "修改工作流", "补充工作流", "修改这个工作流"} {
+		if strings.HasPrefix(msg, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, sess *Session, mode Mode, text string) {
@@ -117,6 +138,10 @@ func (s *Service) workflowAuthoringTurn(w http.ResponseWriter, r *http.Request, 
 		"channel": "workflow-authoring"})
 	if sess.Title == "" {
 		sess.Title = clip(text, 24)
+	}
+	sess.ModeDecision = &ModeDecision{Mode: ModeDocEdit, Source: "workflow-authoring"}
+	if confirm == "退出工作流创建" {
+		sess.ModeDecision = &ModeDecision{Mode: ModeTalk, Source: "chat"}
 	}
 	sess.Draft = nil
 	sess.Workflow = &state

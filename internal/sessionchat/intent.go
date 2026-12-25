@@ -1,0 +1,228 @@
+package sessionchat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+)
+
+// 一次用户发言独立选模式。追问续行保留当时的模式，下一次用户发言重新从 talk 开始。
+// route 是本轮允许的全集，不能让模型把自己的选择变成会话固定模式。
+type turnIntent struct {
+	documents   map[string]map[string]string
+	route       ModeRoute
+	current     Mode
+	document    map[string]string
+	workflow    string
+	run         int64
+	runWorkflow string
+}
+
+func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {
+	mode := activeMode(route, decision)
+	if mode.Name == "" {
+		return nil
+	}
+	return &turnIntent{route: route, current: mode}
+}
+
+const intentGuidance = `
+本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变意图时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。撰写文档用 doc-edit，准备执行工作流用 task。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
+
+const documentSchema = `{"type":"function","function":{"name":"present_document","description":"在对话中展示完整 Markdown 草稿，等待用户审阅。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"}}}}}`
+const workflowSchema = `{"type":"function","function":{"name":"propose_workflow","description":"用户希望运行某个已知名称的工作流，向用户展示待确认的运行命令，绝不执行。","parameters":{"type":"object","additionalProperties":false,"required":["workflow"],"properties":{"workflow":{"type":"string"}}}}}`
+
+var workflowToken = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+
+func (i *turnIntent) available() []string {
+	var names []string
+	if i.route.Fixed == "" {
+		for _, m := range i.route.Modes {
+			if m.Enabled && m.Name != i.current.Name {
+				names = append(names, m.Name)
+			}
+		}
+	}
+	return names
+}
+
+func (i *turnIntent) canDraft() bool {
+	return i.current.Name == ModeDocEdit && i.route.Gate(ModeDocEdit, CapabilityDocEdit) && i.route.AllowsTool(ModeDocEdit, ToolDocumentEdit)
+}
+func (i *turnIntent) canPropose() bool {
+	return i.current.Name == ModeTask && i.route.AllowsTask()
+}
+
+func (i *turnIntent) offer() []json.RawMessage {
+	var schemas []json.RawMessage
+	if names := i.available(); len(names) > 0 {
+		raw, _ := json.Marshal(names)
+		schemas = append(schemas, json.RawMessage(fmt.Sprintf(`{"type":"function","function":{"name":"switch_chat_mode","description":"根据当前用户意图切换本轮对话模式，不修改对象或派发任务。","parameters":{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":%s}}}}}`, raw)))
+	}
+	if len(i.documents) > 0 && slices.Contains(i.current.Tools, ToolContextFind) {
+		refs := make([]string, 0, len(i.documents))
+		for ref := range i.documents {
+			refs = append(refs, ref)
+		}
+		slices.Sort(refs)
+		raw, _ := json.Marshal(refs)
+		schemas = append(schemas, json.RawMessage(fmt.Sprintf(`{"type":"function","function":{"name":"open_document","description":"仅在用户要求查看文档且能明确定位时选择检索到的原文。只读，不生成新稿。","parameters":{"type":"object","additionalProperties":false,"required":["ref"],"properties":{"ref":{"type":"string","enum":%s}}}}}`, raw)))
+	}
+	if i.canDraft() {
+		schemas = append(schemas, json.RawMessage(documentSchema))
+	}
+	if i.canPropose() {
+		schemas = append(schemas, json.RawMessage(workflowSchema))
+	}
+	return schemas
+}
+
+// 只接受独立、完整的函数调用，正文、引用、并发工具参数都不能产生结果卡片。
+func intentCall(choice completionChoice, round int) (chatToolCallRequest, bool) {
+	var raw chatToolCall
+	switch {
+	case choice.Message.FunctionCall != nil && len(choice.Message.ToolCalls) == 0:
+		if json.Unmarshal(*choice.Message.FunctionCall, &raw.Function) != nil {
+			return chatToolCallRequest{}, false
+		}
+	case choice.Message.FunctionCall == nil && len(choice.Message.ToolCalls) == 1:
+		if json.Unmarshal(choice.Message.ToolCalls[0], &raw) != nil || raw.Type != "" && raw.Type != "function" {
+			return chatToolCallRequest{}, false
+		}
+	default:
+		return chatToolCallRequest{}, false
+	}
+	switch choice.FinishReason {
+	case "", "stop", "tool_calls", "function_call":
+	default:
+		return chatToolCallRequest{}, false
+	}
+	if raw.ID == "" {
+		raw.ID = fmt.Sprintf("intent-%d", round)
+	}
+	name := raw.Function.Name
+	return chatToolCallRequest{ID: raw.ID, Name: name, WireName: name, Arguments: raw.Function.Arguments}, name == "switch_chat_mode" || name == "present_document" || name == "propose_workflow" || name == "open_document"
+}
+
+func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round int, i *turnIntent, call chatToolCallRequest, model string) (string, error) {
+	var args struct{ Mode string }
+	if json.Unmarshal([]byte(call.Arguments), &args) != nil || args.Mode == i.current.Name || i.route.Fixed != "" {
+		return "", errUnexecutedCall
+	}
+	next, ok := i.route.Active(args.Mode)
+	if !ok {
+		return "", errUnexecutedCall
+	}
+	route := i.route
+	route.Fixed = next.Name
+	sources, err := s.turnSources(ctx, route)
+	if err != nil {
+		return "", err
+	}
+	var prompt strings.Builder
+	fmt.Fprintf(&prompt, "当前模式 %s。%s", next.Name, next.Prompt)
+	refs := make([]WorkflowSource, 0, len(sources))
+	for _, source := range sources {
+		fmt.Fprintf(&prompt, "\n[%s @ %s]\n%s", source.Ref, source.Revision, source.Text)
+		refs = append(refs, WorkflowSource{Ref: source.Ref, Revision: source.Revision})
+	}
+	id := fmt.Sprintf("mode-%s-%d-%d", sess.ID, turn, round)
+	argument, _ := json.Marshal(map[string]string{"mode": next.Name})
+	decision := &ModeDecision{Mode: next.Name, Source: "function_call", Model: model}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess.ModeDecision = decision
+	s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "arguments": string(argument)})
+	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "from": i.current.Name, "modeDecision": decision, "sources": refs, "content": string(argument)})
+	s.save(sess)
+	i.current = next
+	return prompt.String(), nil
+}
+
+func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
+	var args struct{ Title, Content, Workflow, Ref string }
+	if len(call.Arguments) > 1<<20 || json.Unmarshal([]byte(call.Arguments), &args) != nil {
+		return "", errUnexecutedCall
+	}
+	switch call.Name {
+	case "open_document":
+		if i.documents[args.Ref] == nil || !slices.Contains(i.current.Tools, ToolContextFind) {
+			return "", errUnexecutedCall
+		}
+		i.document = i.documents[args.Ref]
+		return "已找到对应文档。", nil
+	case "present_document":
+		title := strings.TrimSpace(args.Title)
+		if !i.canDraft() || title == "" || len([]rune(title)) > 160 || strings.TrimSpace(args.Content) == "" {
+			return "", errUnexecutedCall
+		}
+		i.document = map[string]string{"title": title, "content": args.Content}
+		return "文档草稿已整理好，可以在这里预览。", nil
+	case "propose_workflow":
+		if !i.canPropose() || !workflowToken.MatchString(args.Workflow) {
+			return "", errUnexecutedCall
+		}
+		i.workflow = args.Workflow
+		return "请核对工作流名称，发送运行命令后才会启动。", nil
+	}
+	return "", errUnexecutedCall
+}
+
+// 选择范围只取本轮可读索引的实际命中。正文由客户端经当前账号的文档读面加载。
+func (i *turnIntent) observeDocuments(result string) {
+	var rows struct {
+		Hits []struct{ Kind, Scope, Name, Title string }
+	}
+	if json.Unmarshal([]byte(result), &rows) != nil {
+		return
+	}
+	if i.documents == nil {
+		i.documents = make(map[string]map[string]string)
+	}
+	for _, hit := range rows.Hits {
+		repo, found := strings.CutPrefix(hit.Scope, contextidx.DesignDocScope(""))
+		if !found || repo == "" || strings.Contains(repo, "/") || hit.Kind != schemelib.KindDoc || !fs.ValidPath(hit.Name) || !strings.HasSuffix(hit.Name, ".md") {
+			continue
+		}
+		title := strings.TrimSpace(hit.Title)
+		if title == "" {
+			title = hit.Name
+		}
+		i.documents[contextidx.DesignDocKind+"/"+repo+"/"+hit.Name] = map[string]string{"repo": repo, "path": hit.Name, "title": title}
+	}
+}
+
+// 运行编号只来自服务端的真实查询结果。多条候选保持列表，不猜用户想看哪次运行。
+func (i *turnIntent) observeRun(result string) {
+	i.run, i.runWorkflow = 0, ""
+	var receipt struct {
+		Runs []struct {
+			Run      int64
+			Workflow string
+		}
+	}
+	if json.Unmarshal([]byte(result), &receipt) == nil && len(receipt.Runs) == 1 {
+		i.run, i.runWorkflow = receipt.Runs[0].Run, receipt.Runs[0].Workflow
+	}
+}
+
+func (i *turnIntent) attach(assistant map[string]any) {
+	if i == nil {
+		return
+	}
+	if i.document != nil {
+		assistant["documentPreview"] = i.document
+	}
+	if i.workflow != "" {
+		assistant["proposedWorkflow"] = i.workflow
+	} else if i.document == nil && i.run > 0 && i.runWorkflow != "" {
+		assistant["workflow"], assistant["run"] = i.runWorkflow, i.run
+	}
+}

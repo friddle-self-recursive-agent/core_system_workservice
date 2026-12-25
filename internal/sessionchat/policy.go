@@ -71,6 +71,11 @@ func recentHistory(events []Event, m sessionpolicy.Memory, now time.Time) string
 			turns++
 		}
 		var blocks []struct{ Type, Text string }
+		if doc := e.Data["documentPreview"]; doc != nil {
+			raw, _ := json.Marshal(doc)
+			lines = append(lines, e.Type+" 文档草稿 "+string(raw))
+			continue
+		}
 		b, _ := json.Marshal(e.Data["content"])
 		if json.Unmarshal(b, &blocks) != nil {
 			continue

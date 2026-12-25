@@ -69,6 +69,31 @@ type WorkflowCreationPlan struct {
 	Note   string                  `json:"note,omitempty"`
 }
 
+// WorkflowCreationCommand 用于对话直达入口。只有直接要求创建工作流时才接管，
+// “介绍如何创建工作流”或“创建文档介绍工作流”仍由对话模型回答。
+func WorkflowCreationCommand(text string) bool {
+	text = strings.ToLower(strings.TrimSpace(text))
+	for _, verb := range creationVerbs {
+		rest, ok := strings.CutPrefix(text, verb)
+		if !ok {
+			continue
+		}
+		rest = strings.TrimSpace(rest)
+		for _, prefix := range []string{"一个", "一条", "个", "a "} {
+			if strings.HasPrefix(rest, prefix) {
+				rest = strings.TrimSpace(strings.TrimPrefix(rest, prefix))
+				break
+			}
+		}
+		for _, noun := range workflowNouns {
+			if strings.HasPrefix(rest, noun) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // MatchWorkflowCreation 句式形态判定（中英混排）：创建动词 × 工作流名词同现即命中。
 // 判据单点：两词表同现——新增句式只扩本文件词表。
 func MatchWorkflowCreation(msg string) (*WorkflowCreationIntent, bool) {
