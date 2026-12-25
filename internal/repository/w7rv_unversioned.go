@@ -28,6 +28,10 @@ func (r *SQLiteRepo) GetRV(ctx context.Context, kind, scope, name string) (int64
 	if _, err := objectKeyValidation(r.sch, kind, scope, name); err != nil {
 		return 0, err
 	}
+	if r.mongo != nil {
+		row, err := r.mongo.current(ctx, docKey(kind, scope, name))
+		return row.RV, err
+	}
 	var rv int64
 	err := r.db.QueryRow(`SELECT resource_version FROM doc WHERE kind=? AND scope=? AND name=?`,
 		kind, scope, name).Scan(&rv)
@@ -54,7 +58,7 @@ func (r *SQLiteRepo) WriteUnversioned(ctx context.Context, o *Object, fieldManag
 	if o.ResourceVersion != 0 {
 		return 0, "", fmt.Errorf("repository: 未版本化首次写入不接受 rv=%d（请用 Write 走乐观锁）", o.ResourceVersion)
 	}
-	if r == nil || r.db == nil {
+	if r == nil || (r.db == nil && r.mongo == nil) {
 		return 0, "", ErrClosed
 	}
 	req := &writeReq{o: o, fm: fieldManager, reason: reasonRef, ctx: ctx}
@@ -84,6 +88,20 @@ func (r *SQLiteRepo) WriteUnversioned(ctx context.Context, o *Object, fieldManag
 		return 0, "", err
 	}
 
+	if r.mongo != nil {
+		if ScopedRuntimeObject(o.Kind, o.Scope) && !DocumentAllowed(ctx, o.Scope, "write") {
+			return 0, "", ErrNotFound
+		}
+		return r.mongoWrite(req, inCanon, true, func(rv int64) ([]byte, error) {
+			if o.Kind == schemelib.KindScheme {
+				return o.Content, nil
+			}
+			if err := setResourceVersion(inContainer, rv); err != nil {
+				return nil, err
+			}
+			return encodeDoc(inDoc, inBody, inMD)
+		})
+	}
 	tx, err := r.db.Begin()
 	if err != nil {
 		return 0, "", fmt.Errorf("repository: docs DB 事务: %w", err)

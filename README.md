@@ -119,7 +119,7 @@ go run ./cmd/corectl apply -f candidate.yaml --dry-run
 
 设置 `CORE_CHAT_OFFICE_PREVIEW_URL` 为部署内的 Gotenberg 服务基址可启用 LibreOffice 预览。cored 通过 `POST /forms/libreoffice/convert` 将文件发给转换服务，再以会话地址提供 PDF。转换服务应仅供内网访问，并保持宏禁用、限制转换进程出网。其他 PDF 预览 Ops 可实现 `sessionchat.AttachmentPreviewOps` 并注册到会话服务。 [Gotenberg 转换接口](https://gotenberg.dev/docs/8.x/convert-with-libreoffice/convert-to-pdf/) [出网限制](https://gotenberg.dev/docs/8.x/outbound-url-filtering/)
 
-在使用 SQLite 或 MariaDB 文档库的 cored 上启用 `--allow-apply`，并用 `--media-root` 指定 cored 独占的持久目录。含凭据的附件还需要 `--secrets-db` 和通过部署秘密注入的 `CORE_SYSTEM_DOCUMENT_SECRET_KEY`，其值为 Base64 编码的 32 字节加密密钥。备份包括文档数据库、秘密数据库和 media 文件，排除 media 下的临时 `incoming` 目录。
+在使用 SQLite、MariaDB 或 [MongoDB 文档库](docs/mongodb-docs.md) 的 cored 上启用 `--allow-apply`，并用 `--media-root` 指定 cored 独占的持久目录。含凭据的附件还需要 `--secrets-db` 和通过部署秘密注入的 `CORE_SYSTEM_DOCUMENT_SECRET_KEY`，其值为 Base64 编码的 32 字节加密密钥。备份包括文档数据库、秘密数据库和 media 文件，排除 media 下的临时 `incoming` 目录。
 
 在正常 Chat 中粘贴或拖入 ZIP，再用对话说明目标，例如「将附件导入到 scope: operations」。会话已有授权 scope 时可直接说「导入附件」。正文和图稿使用现有 `Doc` 对象入口。图片文件存 media，文档版本存媒体引用。拥有目标 system 与 scope 的 `approve` 权限可通过文档的 media review 路由审查图片。
 

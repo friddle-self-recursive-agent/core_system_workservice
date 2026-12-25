@@ -27,6 +27,9 @@ func (r *SQLiteRepo) SearchContent(ctx context.Context, needle string, limit int
 	if limit <= 0 {
 		limit = 200
 	}
+	if r.mongo != nil {
+		return r.mongo.search(ctx, needle, limit)
+	}
 	where, params, err := r.documentVisibility(ctx)
 	if err != nil {
 		return nil, 0, 0, nil, err
