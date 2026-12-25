@@ -146,7 +146,7 @@ func CheckMemory(m Memory) error {
 
 func validatePlan(k string, p Plan) error {
 	if k == schemelib.KindSessionScheme {
-		if p.Type != "" && p.Type != "session" || p.SessionSchemeRef != "" || len(p.Stages)+len(p.ProviderRefs)+len(p.Tools)+len(p.Modes)+len(p.RefTags)+len(p.TagRules) > 0 || p.Prompt != "" || p.DesignApply != "" || p.Template.Remote || p.Template.Sync {
+		if p.Type != "" && p.Type != "session" || p.SessionSchemeRef != "" || len(p.Stages)+len(p.ProviderRefs)+len(p.Tools)+len(p.Modes)+len(p.RefTags)+len(p.TagRules) > 0 || p.Prompt != "" || p.DesignApply != "" || p.Template.Remote || p.Template.DirectoryEnabled() {
 			return errors.New("SessionScheme 仅定义共用记忆、规则、文档与装配模板")
 		}
 		return nil
@@ -177,7 +177,7 @@ func validatePlan(k string, p Plan) error {
 		}
 		acts = []string{"assemble", "execute", "record"}
 	} else if k == schemelib.KindChatScheme {
-		if p.Template.Remote || p.Template.Sync {
+		if p.Template.Remote || p.Template.DirectoryEnabled() {
 			return errors.New("remote and sync require WorkScheme")
 		}
 		if p.DesignApply != "confirm" && p.DesignApply != "direct" {

@@ -72,10 +72,11 @@ spec:
 ```yaml
 spec:
   contextTemplate:
-    sync: true
+    syncctx: true
+    remote: true
 ```
 
-已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立使用，离线查找不需要 HTTP 回调。
+已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立启用或同时启用。已有 sync 字段继续兼容。资料不够时，运行 `corectl context find 关键词` 搜索获准的原文，包括索引省略的细节。根据命中行号和片段，使用 `corectl context get <ref>` 可重新读取这次派发的版本，离线查找不需要 HTTP 回调。
 
 ```sh
 cat "$CORED_CONTEXT_DIR/INDEX.json"

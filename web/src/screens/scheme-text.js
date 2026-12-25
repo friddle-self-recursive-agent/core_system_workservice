@@ -19,7 +19,9 @@ export function mountSchemeText(host, text, readOnly = false) {
   if (validation) doc.deleteIn(path);
   const work = ['AgentWorkScheme','WorkScheme'].includes(doc.get('kind'));
   host.innerHTML = (work ? '<label><input type="checkbox" data-sync-context> ' +
-    esc(tr('执行前同步只读文档目录')) + '</label><p class="small faint">' +
+    esc(tr('执行前同步只读文档目录')) + ' <code>syncctx</code></label> ' +
+    '<label><input type="checkbox" data-remote-context> ' + esc(tr('执行中通过 HTTP 搜索和回读文档')) +
+    ' <code>remote</code></label><p class="small faint">' +
     esc(tr('按计划版本同步会话文档、设计文档和规则。需执行器支持，可用 grep 搜索。')) + '</p>' : '') +
     (validation ? '<label>' + esc(tr('规则正文')) +
     '<textarea data-prose class="inp" rows="7" spellcheck="false"></textarea></label>' +
@@ -32,25 +34,30 @@ export function mountSchemeText(host, text, readOnly = false) {
   if (body) body.value = prose;
   area.value = validation ? doc.toString({lineWidth:0}) : text;
   if (work) {
-    const toggle = host.querySelector('[data-sync-context]');
-    const key = ['spec','contextTemplate','sync'];
+    const sync = host.querySelector('[data-sync-context]');
+    const remote = host.querySelector('[data-remote-context]');
+    const base = ['spec','contextTemplate'];
     const refresh = () => {
       try {
         const current = parseScheme(area.value);
-        const template = current.getIn(key.slice(0,2));
-        toggle.checked = current.getIn(key) === true;
-        toggle.disabled = readOnly || (template !== undefined && !isMap(template));
+        const template = current.getIn(base);
+        sync.checked = ['syncctx','sync'].some(k=>current.getIn([...base,k])===true);
+        remote.checked = current.getIn([...base,'remote'])===true;
+        sync.disabled = remote.disabled = readOnly || (template !== undefined && !isMap(template));
       } catch {
-        toggle.disabled = true;
+        sync.disabled = remote.disabled = true;
       }
     };
     area.addEventListener('input', refresh);
-    toggle.addEventListener('change', () => {
-      const current = parseScheme(area.value);
-      current.setIn(key, toggle.checked);
-      area.value = current.toString({lineWidth:0});
-      area.dispatchEvent(new Event('input',{bubbles:true}));
-    });
+    for (const [toggle,key] of [[sync,'syncctx'],[remote,'remote']]) {
+      toggle.addEventListener('change', () => {
+        const current = parseScheme(area.value);
+        if (key==='syncctx' && current.hasIn([...base,'sync'])) current.deleteIn([...base,'sync']);
+        current.setIn([...base,key], toggle.checked);
+        area.value = current.toString({lineWidth:0});
+        area.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+    }
     refresh();
   }
   for (const input of host.querySelectorAll('textarea')) input.readOnly = readOnly;

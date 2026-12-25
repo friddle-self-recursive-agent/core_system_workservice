@@ -45,17 +45,33 @@ func TestWorkerContextRelay(t *testing.T) {
 	}
 	call(true, "self")
 	call(true, "find", "site")
+	var hits []workcontext.Hit
+	if json.Unmarshal([]byte(call(true, "find", "已已")), &hits) != nil || len(hits) != 1 || hits[0].Line != 2 || hits[0].Ref != ref || !strings.Contains(hits[0].Snippet, "已已") || len(hits[0].Snippet) > 240 {
+		t.Fatalf("body-only match missing: %v", hits)
+	}
+	if strings.TrimSpace(call(true, "search", ".*")) != "[]" {
+		t.Fatal("search must be literal")
+	}
+	call(false, "find", "   ")
+	call(false, "search", strings.Repeat("x", 513))
+	if len(p.Trace) != 0 {
+		t.Fatal("search is not a full read")
+	}
 	call(true, "diff")
 	call(false, "expand", "DesignDoc/demo/private.md")
+	call(false, "get", "DesignDoc/demo/private.md")
+	call(false, "get", ref, "", "-1")
 	call(false, "expand", ref, "missing")
 	var first, second workcontext.Expansion
 	if json.Unmarshal([]byte(call(true, "expand", ref)), &first) != nil || first.Next != len(first.Text) || first.Next == 0 || first.Next > 65536 {
 		t.Fatal(first.Next)
 	}
-	if json.Unmarshal([]byte(call(true, "expand", ref, "", strconv.Itoa(first.Next))), &second) != nil || first.Text+second.Text != text {
+	if json.Unmarshal([]byte(call(true, "get", ref, "", strconv.Itoa(first.Next))), &second) != nil || first.Text+second.Text != text {
 		t.Fatal("bad UTF-8 pagination")
 	}
 	revoked.Store(true)
+	call(false, "find", "已已")
+	call(false, "get", ref)
 	call(false, "expand", ref)
 	revoked.Store(false)
 	reads := finish()
@@ -63,6 +79,7 @@ func TestWorkerContextRelay(t *testing.T) {
 		t.Fatal(reads)
 	}
 	call(false, "self")
+	call(false, "search", "site")
 	t.Setenv("CORED_CONTEXT_ADDR", "http://example.invalid")
 	call(false, "self")
 }
@@ -118,6 +135,10 @@ assert subprocess.check_output(['grep','-rlF','pinned',folder]).decode().strip()
 
 data=json.loads(subprocess.check_output([os.environ['TEST_CORECTL'],'context','expand','DesignDoc/demo/systems/site/docs/public.md']))
 assert data['text']=='pinned'
+hits=json.loads(subprocess.check_output([os.environ['TEST_CORECTL'],'context','search','PINNED']))
+assert len(hits)==1 and hits[0]['line']==1 and hits[0]['snippet']=='pinned'
+doc=json.loads(subprocess.check_output([os.environ['TEST_CORECTL'],'context','get',hits[0]['ref']]))
+assert doc==data
 print(json.dumps({'ok':True,'result':{'sessionId':'s','decision':'advance','status':'completed'}}))
 `))
 	config, _ := json.Marshal(map[string]any{"repos": map[string]string{"test": root}, "operations": map[string]string{"read": op}, "lockDirectory": bin})
@@ -138,4 +159,40 @@ print(json.dumps({'ok':True,'result':{'sessionId':'s','decision':'advance','stat
 		t.Fatalf("worker did not return valid receipt: %v", err)
 	}
 	t.Log("delivery-worker.py → child → compiled corectl → loopback relay → pinned document → worker receipt; lease removed")
+}
+
+func TestContextSearchAndFetchRestrictedSelection(t *testing.T) {
+	const ref = "DesignDoc/demo/systems/site/docs/public.md"
+	const body = "## Approved\n遗漏的关键字 [SDK]\n## Other\nexcluded"
+	selected, _ := workcontext.Select(body, "## Approved")
+	hash := workcontext.Hash(body)
+	p := &workcontext.Pack{Manifest: []workcontext.Entry{{Ref: ref, Hash: hash, Selector: "## Approved", View: "index"}}, Sources: map[string]workcontext.Source{ref: {RawHash: hash, Body: body}, "extra": {RawHash: hash, Body: body}}, Selected: map[string]string{ref: workcontext.Hash(selected)}}
+	relay := &workcontext.Relay{}
+	token, finish, err := relay.Issue(p, time.Now().Add(time.Minute), func(context.Context, string) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	srv := httptest.NewServer(relay.Wrap(http.NotFoundHandler()))
+	defer srv.Close()
+	t.Setenv("CORED_CONTEXT_ADDR", srv.URL)
+	t.Setenv("CORED_CONTEXT_TOKEN", token)
+	for _, c := range []struct {
+		args []string
+		want string
+		code int
+	}{
+		{[]string{"find", "[sdk]"}, "遗漏的关键字", 0},
+		{[]string{"search", "excluded"}, "[]", 0},
+		{[]string{"get", ref}, "遗漏的关键字", 0},
+		{[]string{"get", ref, "## Other"}, "", 1},
+		{[]string{"expand", ref, "## Other"}, "", 1},
+		{[]string{"get", "extra"}, "", 1},
+	} {
+		var out, stderr bytes.Buffer
+		code := run(append([]string{"context"}, c.args...), &out, &stderr)
+		if code != c.code || !strings.Contains(out.String(), c.want) || strings.Contains(out.String(), "excluded") {
+			t.Fatalf("op %s code %d", c.args[0], code)
+		}
+	}
 }

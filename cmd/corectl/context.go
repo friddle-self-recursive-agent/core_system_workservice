@@ -19,7 +19,7 @@ import (
 func (a *app) workerContext(args []string) int {
 	fail := func(s string) int { fmt.Fprintln(a.err, s); return 1 }
 	if len(args) == 0 {
-		return fail("corectl context self | find <term> | expand <ref> [selector] [byte-offset] | diff")
+		return fail("corectl context self | find <term> | search <term> | get <ref> | expand <ref> [selector] [byte-offset] | diff")
 	}
 	in := workcontext.Request{Op: args[0]}
 	switch in.Op {
@@ -27,8 +27,8 @@ func (a *app) workerContext(args []string) int {
 		if len(args) != 1 {
 			return fail("unexpected argument")
 		}
-	case "find", "expand":
-		if len(args) < 2 || len(args) > 4 || in.Op == "find" && len(args) != 2 {
+	case "find", "search", "get", "expand":
+		if len(args) < 2 || len(args) > 4 || (in.Op == "find" || in.Op == "search") && len(args) != 2 {
 			return fail("expected a term or reference")
 		}
 		in.Ref = args[1]
@@ -51,7 +51,12 @@ func (a *app) workerContext(args []string) int {
 		return fail("requires CORED_CONTEXT_ADDR (HTTPS) and a worker lease")
 	}
 	b, _ := json.Marshal(in)
-	req, err := http.NewRequest("POST", strings.TrimRight(u.String(), "/")+workcontext.Endpoint, bytes.NewReader(b))
+	method, endpoint := http.MethodPost, strings.TrimRight(u.String(), "/")+workcontext.Endpoint
+	if in.Op == "get" {
+		q := url.Values{"ref": {in.Ref}, "selector": {in.Selector}, "offset": {strconv.Itoa(in.Offset)}}
+		method, endpoint, b = http.MethodGet, endpoint+"?"+q.Encode(), nil
+	}
+	req, err := http.NewRequest(method, endpoint, bytes.NewReader(b))
 	if err != nil {
 		return fail("invalid context endpoint")
 	}

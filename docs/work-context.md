@@ -53,10 +53,11 @@ contextTemplate:
 ```yaml
 spec:
   contextTemplate:
-    sync: true
+    syncctx: true
+    remote: true
 ```
 
-已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立使用，离线查找不需要 HTTP 回调。
+已审核的 ChangePlan 派发前，cored 合并会话、工作方案和节点的有效引用，核对权限与计划版本，准备脱敏的文档和规则包。目录保留引用路径。提示词仍使用 full、summary、index、concept 四种视图。目录提供对应原文，指定 selector 时仅提供选中章节或表格行。目录不包含未引用的资料、历史会话记录、凭据或工作区副本。同步与 remote 可以独立启用或同时启用。已有 sync 字段继续兼容。资料不够时，运行 `corectl context find 关键词` 搜索获准的原文，包括索引省略的细节。根据命中行号和片段，使用 `corectl context get <ref>` 可重新读取这次派发的版本，离线查找不需要 HTTP 回调。
 
 ```sh
 cat "$CORED_CONTEXT_DIR/INDEX.json"
@@ -71,14 +72,15 @@ grep -rnF -- '验收条件' "$CORED_CONTEXT_DIR"
 
 ```sh
 corectl context self
-corectl context find Search
+corectl context find 搜索条件
+corectl context get DesignDoc/demo/systems/site/docs/ui.md
 corectl context expand DesignDoc/demo/systems/site/docs/ui.md '## Search'
 corectl context diff
 ```
 
-corectl 经 `POST /v1/worker/context` 向 cored 请求。服务检查租约、当前运行与尝试、节点方案版本和目标引用，成功后从本轮私有快照返回脱敏正文。每页最多 64 KiB。用相同 ref、定位符和返回的 next 字节偏移继续读取。取全文时定位符传空串。连接中断只重试读取。控制端重启后旧租约失效。返回模型、归档与记忆中不需要操作员令牌。
+`corectl context get <ref> [selector] [byte-offset]` 使用 `GET /v1/worker/context`，查询参数为 ref、selector 和 offset。凭据仅从 Authorization 头读取，其他操作使用同一路径的 POST。服务检查租约、当前运行与尝试、节点方案版本和目标引用，成功后从本轮私有快照返回脱敏正文。每页最多 64 KiB。用相同 ref、定位符和返回的 next 字节偏移继续读取。取全文时定位符传空串。连接中断只重试读取。控制端重启后旧租约失效。返回模型、归档与记忆中不需要操作员令牌。
 
-self 给出清单，find 检索本包的名称、槽位和已展示内容，expand 只展开清单内文档，diff 比较最近交接与本次固定输入。读取日志记录成功发出的 ref、定位符摘要、起始偏移与字节数，每次尝试保留前 64 段，另存成功展开的去重引用集。下发、成功返回、模型声明引用和独立验收是四种不同证据。
+self 给出清单，find（同 search）按不区分大小写的字面关键词搜索本包的名称、槽位、视图和获准原文。每份文档最多返回首个正文命中所在行和邻近片段，行号从所选内容的第一行算起。关键词限 512 字节，空结果可换词再搜。根据命中的 ref 使用 get 或 expand 补读。两者均限清单内已批准的章节或行，搜索不计作展开，diff 比较最近交接与本次固定输入。读取日志记录成功发出的 ref、定位符摘要、起始偏移与字节数，每次尝试保留前 64 段，另存成功展开的去重引用集。下发、成功返回、模型声明引用和独立验收是四种不同证据。
 
 ## S3 · record
 

@@ -17,11 +17,16 @@ const MaxCharacters = 500_000
 const MaxBytes = MaxCharacters * utf8.UTFMax
 
 type Template struct {
-	Sync   bool   `json:"sync,omitempty" yaml:"sync"`
-	Budget int    `json:"budgetBytes,omitempty" yaml:"budgetBytes"`
-	Remote bool   `json:"remote,omitempty" yaml:"remote"`
-	Parts  []Part `json:"parts,omitempty" yaml:"parts"`
+	SyncCtx bool   `json:"syncctx,omitempty" yaml:"syncctx"`
+	Sync    bool   `json:"sync,omitempty" yaml:"sync"`
+	Budget  int    `json:"budgetBytes,omitempty" yaml:"budgetBytes"`
+	Remote  bool   `json:"remote,omitempty" yaml:"remote"`
+	Parts   []Part `json:"parts,omitempty" yaml:"parts"`
 }
+
+// DirectoryEnabled accepts the original sync spelling for saved schemes.
+func (t Template) DirectoryEnabled() bool { return t.SyncCtx || t.Sync }
+
 type Part struct {
 	Name  string `json:"name" yaml:"name"`
 	Stage string `json:"stage,omitempty" yaml:"stage"`
