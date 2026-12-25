@@ -611,8 +611,8 @@ func (r *RunLog) agentCLIReviewTimeoutOf() time.Duration {
 // 回填 run.SessionID #5 红线）、status 翻回 running（SuspendWhy 清空），下轮 Advance 沿表
 // 续行。decision 判断词（2026-11-28 分叉裁决——CLI 会话结论末行 [decision:词] 标记随完成
 // 信号回传，语义同 OpsSignal/ServiceSignal：命中判断边立即走+落点钩子派发；未命中/未携带=
-// 机械 advance 兜底）。level=error|fatal=失败退出：落 agentcli-error 行后 run 保持挂起缺口
-// 可见。session 参数=启动投影回执的会话锚（空=诚实缺席
+// 机械 advance 兜底）。level=error|fatal 时，本轮明确的队列拒绝直接失败；
+// 其他失败落 agentcli-error 并保持挂起。session 参数=启动投影回执的会话锚（空=诚实缺席
 // 续行行不带会话锚不编造）；involved 无 Workflow 锚但带 TargetRun 的（子流程 CLI 会话完成事件
 // involved 常为 Repository/<repo>#<N>——spawn 载荷 involved 原样回传）按定向 run 序号匹配，
 // 防子 run 因锚形态不符永久挂起。

@@ -18,6 +18,17 @@ func (l *systemLifecycle) projectQueueRejections(g *lc.Graph) {
 			current[s.Receipt] = s
 		}
 	}
+	if len(current) == 0 {
+		return
+	}
+	// Share one in-memory snapshot across all failed plans on this page.
+	recent := make(map[int64]*workflow.RunRecord)
+	if l.runs != nil {
+		rows := l.runs.State().Runs
+		for i := range rows {
+			recent[rows[i].Run] = &rows[i]
+		}
+	}
 	for i := range g.Plans {
 		p := &g.Plans[i]
 		sys := current[p.Receipt]
@@ -28,8 +39,15 @@ func (l *systemLifecycle) projectQueueRejections(g *lc.Graph) {
 			if s.State != schemelib.StageStateFailed || s.Run <= 0 {
 				continue
 			}
-			run, ok := findRunForTrace(l.runs, l.o.runStore, s.Run)
-			if ok && run.Status == workflow.RunFailed && run.Involved == p.Receipt && workflow.QueueRejection(run) {
+			run := recent[s.Run]
+			if run == nil {
+				saved, ok := findRunForTrace(nil, l.o.runStore, s.Run)
+				if !ok {
+					continue
+				}
+				run = &saved
+			}
+			if run.Status == workflow.RunFailed && run.Involved == p.Receipt && workflow.QueueRejection(*run) {
 				sys.Reason = fmt.Sprintf("运行 #%d · %s", run.Run, workflow.QueueRejectedReason)
 				p.Loop.Reason = sys.Reason
 			}
