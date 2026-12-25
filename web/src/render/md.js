@@ -11,6 +11,7 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import yaml from 'js-yaml';
+import { isCollection, parseDocument } from 'yaml';
 import { esc, safeHref, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 
@@ -380,7 +381,7 @@ function layerNodeHtml(key, v, depth) {
 export function yamlLayeredHtml(src, opts) {
   const text = String(src == null ? '' : src);
   const tree = loadYaml(text);
-  if (!tree || !Object.keys(tree).length) return '';
+  if (!tree || !Object.keys(tree).length) return text.trim() ? yamlTextView(text, tr('Scheme 文字版')) : '';
   const drop = opts && Array.isArray(opts.dropKeys) ? new Set(opts.dropKeys) : null;
   const topKeys = Object.keys(tree).filter((k) => !drop || !drop.has(k));
   const root = topKeys.length === 1 && tree[topKeys[0]] && typeof tree[topKeys[0]] === 'object' && !Array.isArray(tree[topKeys[0]])
@@ -404,10 +405,23 @@ export function rawDisclosure(title, content) {
  * 所有 scheme/对象(YAML) 的「看」默认=text-area 纯文本全文（信息密度优先——结构化视图
  * 只留编辑态）；markdown 散文不受影响（渲染即文本形态）。 */
 
+// 只排版单行流式声明。用语法树保留引号、注释和大整数，编辑与保存仍使用原文。
+function formatSchemeText(text) {
+  const line = text.trim();
+  if (/[\r\n]/.test(line) || !/[{\[]/.test(line)) return text;
+  try {
+    const doc = parseDocument(line, { intAsBigInt: true });
+    if (doc.errors.length || !isCollection(doc.contents)) return text;
+    return doc.toString({ collectionStyle: 'block', lineWidth: 0 }).trimEnd();
+  } catch {
+    return text;
+  }
+}
+
 /** 只读等宽 textarea 全文视图（行数自适应 4..48 有界；全 esc——零原文直插）。
  * #143：首屏直接投影「共 N 行」——打开即知道 scheme 多长，滚动看全。 */
 export function yamlTextView(content, title) {
-  const s = String(content == null ? '' : content);
+  const s = formatSchemeText(String(content == null ? '' : content));
   const n = s ? s.split('\n').length : 0;
   const rows = Math.min(Math.max(n + 1, 4), 48);
   return (title ? '<div class="small faint mb-1" >' + esc(title) + '</div>' : '') +

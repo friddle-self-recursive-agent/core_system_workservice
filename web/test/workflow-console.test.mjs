@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {consoleDom, modalShown} from './helpers/console-dom.mjs';
+import {consoleDom, modalShown, shownToast} from './helpers/console-dom.mjs';
 import {listScreen} from '../src/screens/workflow-list-screen.js';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -98,4 +98,55 @@ test('Display editor keeps stable IDs, scope, and the workflow version separate'
   assert.ok(app.querySelector('[data-wf-tab=shared]').textContent.includes('wf 名称'));
   assert.ok(app.querySelector('[data-run-title]').textContent.includes('run 名称'));
   assert.equal(app.querySelector('.wf-description img'),null);
+});
+
+test('最近运行从全部视图清理全量终态，只提交确认时的运行版本，取消不写',async t=>{
+  const posts=[];
+  let reads=0;
+  const {app}=await open(t,{
+    request:async (path,opts)=>{
+      assert.equal(path,'v1/system/space-cleanup');
+      if(opts.method!=='POST')return {ok:true,data:{writable:true,endedRuns:725,activeRuns:13,runsVersion:'v'+(++reads),rawVersion:'raw',rawSessions:16}};
+      posts.push(opts.body);
+      return {ok:true,data:{deletedRuns:725,notDeletedRuns:0}};
+    },
+    workflowRunsPage:async()=>({ok:true,data:{runs:[],workflowCounts:posts.length?{}:{shared:725},page:1,pages:1,total:posts.length?0:725}}),
+  });
+  const button=()=>app.querySelector('[data-wf-clear-ended]');
+  app.querySelector('[data-wf-tab=shared]').click();
+  await tick();
+  assert.equal(button(),null);
+  app.querySelector('[data-wf-tab=""]').click();
+  await tick();
+  for(const action of ['cancel','ok']){
+    button().click();
+    await tick();
+    const dialog=app.querySelector('[data-cc-modal]');
+    await modalShown(dialog);
+    assert.match(dialog.textContent,/725.*13/);
+    assert.equal(posts.length,0);
+    dialog.querySelector('[data-cc-modal-'+action+']').click();
+    await tick();
+    await tick();
+  }
+  assert.match((await shownToast(app)).textContent,/725/);
+  assert.deepEqual(posts,[{runsVersion:'v2'}]);
+  assert.equal(button(),null);
+  assert.equal(app.querySelector('[data-wf-tab=shared]'),null);
+});
+
+test('最近运行遇到只读预览或没有已结束记录时不发删除请求',async t=>{
+  let calls=0;
+  const {app}=await open(t,{request:async()=>({ok:true,data:{writable:++calls>1,endedRuns:calls===1?8:0,runsVersion:'v1'}})});
+  for(let i=1;i<=2;i++){
+    const button=app.querySelector('[data-wf-clear-ended]');
+    button.click();
+    await tick();
+    const notice=await shownToast(app);
+    assert.match(notice.textContent,i===1?/只读/:/没有已结束/);
+    notice.remove();
+    assert.equal(calls,i);
+    assert.equal(app.querySelector('[data-cc-modal]'),null);
+    assert.equal(app.querySelector('[data-wf-clear-ended]').disabled,false);
+  }
 });

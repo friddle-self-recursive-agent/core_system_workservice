@@ -2,7 +2,7 @@
 // 看=text-area 纯文本 YAML 全文，结构化只留编辑态显式切换；markdown 散文不受影响。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { yamlTextView, dumpYaml } from '../src/render/md.js'
+import { yamlLayeredHtml, yamlTextView, dumpYaml } from '../src/render/md.js'
 import { contentPanel, documentRefRenderer } from '../src/screens/objects.js'
 import { objectDocumentHtml, objectDocumentOf } from '../src/screens/object-document.js'
 
@@ -15,6 +15,24 @@ test('yamlTextView：只读 textarea 全文，esc 注入，行数有界', () => 
   const rows = Number(/rows="(\d+)"/.exec(long)[1])
   assert.ok(rows <= 48, '行数上界 48，实得 ' + rows)
   assert.match(yamlTextView('a: 1'), /rows="4"/, '行数下界 4')
+})
+
+test('单行 Scheme 按块排版，保留版本精度、引号和注释，行数以预览为准', () => {
+  const text = '{"kind": "Workflow", "metadata": {resourceVersion: 9007199254740997}, "spec": {"nodes": [{"name": "001"}]}}\r\n'
+  const html = yamlLayeredHtml(text, { dropKeys: ['kind', 'metadata'] })
+  assert.match(html, /共 6 行/)
+  assert.match(html, /rows="7"/)
+  assert.match(html, /\n  resourceVersion: 9007199254740997\n/)
+  assert.match(html, /\n    - &quot;name&quot;: &quot;001&quot;/)
+  assert.match(html, /class="md-layers"/)
+  assert.match(yamlTextView('spec: {steps: [a, b]} # keep'), /spec:\n  steps:\n    - a\n    - b\n  # keep/)
+  assert.match(yamlTextView('{"spec":{"name":"</textarea>"}}'), /\n  &quot;name&quot;: &quot;&lt;\/textarea&gt;&quot;/)
+})
+
+test('已排版的 YAML 保留原文，损坏的声明也可只读查看', () => {
+  const original = '# keep\nspec:\n  flags: [a, b]\n'
+  assert.ok(yamlTextView(original).includes(original))
+  assert.match(yamlLayeredHtml('spec: {bad: [1, 2'), /readonly[^>]*>spec: \{bad: \[1, 2<\/textarea>/)
 })
 
 test('dumpYaml：对象 → YAML 文本；null/异常=空串', () => {

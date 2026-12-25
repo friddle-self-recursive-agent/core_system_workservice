@@ -1,4 +1,6 @@
 import { displayButton, editDisplay, displayDescription } from './workflow-display.js';
+import { currentIsAdmin } from '../core/admin.js';
+import { clearEndedRuns } from './space-cleanup.js';
 import { filterBar, filterSearch } from '../render/list-filters.js';
 /* workflow-list-screen.js —— 工作流列表屏（在册清单 + 运行记录 + 模板）与运行记录单条删除流。
  * 2026-12-02 R-ENG-7 拆分：workflows.js 已 959 行（>800 红线）——列表屏原样搬出，
@@ -111,7 +113,11 @@ export function listScreen(el, ctx) {
       ${state.run?'<span class="chip tiny mute">#'+esc(state.run)+'</span>':''}
       ${state.scope||state.system||state.status||state.run||state.sort!=='time'?'<a class="lk" href="#/workflows">'+esc(tr('清除筛选'))+'</a>':''}
     </form>`;
+    const allRuns = ![state.filter, state.q, state.scope, state.system, state.status, state.run].some(Boolean);
     slot.innerHTML = '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('最近运行')) + '</span><span class="h-right">' +
+      (allRuns && currentIsAdmin() && !state.err && !state.loading && total ?
+        '<button type="button" class="btn btn-ghost btn-danger sm" data-wf-clear-ended' +
+          (state.clearingEnded ? ' disabled' : '') + '>' + esc(tr('清理已结束')) + '</button>' : '') +
       '<button type="button" class="btn btn-chip sm" data-wf-refresh title="' + esc(tr('重新读取清单与运行记录（HTTP，非实时）')) + '">↻ ' + esc(tr('刷新')) + '</button></span></div><div class="card-b">' +
       '<div class="wf-runs-split">' +
       '<div class="wf-runs-side">' + wfTabsHtml(wfNames, state.filter, runningOf, countOf, name => state.titles?.get(name) || workflowLabel({name}) || name) + '</div>' +
@@ -226,6 +232,30 @@ export function listScreen(el, ctx) {
     });
     const refreshBtn = slot.querySelector('[data-wf-refresh]');
     if (refreshBtn) refreshBtn.addEventListener('click', () => { void loadReg(); void loadRuns(); });
+    const clear = slot.querySelector('[data-wf-clear-ended]');
+    if (clear) clear.onclick = async () => {
+      if (state.clearingEnded || state.cleaning) return;
+      clear.disabled = state.clearingEnded = true;
+      try {
+        if (await clearEndedRuns(ctx)) {
+          state.page = 1;
+          recentRows = null;
+          snapRuns.length = 0;
+          void loadReg();
+          void loadCleanup();
+          await loadRuns();
+        }
+      } catch (err) {
+        if (!ctx.signal?.aborted) {
+          toast(esc(err.message), 'error');
+          void loadRuns();
+        }
+      } finally {
+        state.clearingEnded = false;
+        const button = slot.querySelector('[data-wf-clear-ended]');
+        if (button) button.disabled = false;
+      }
+    };
     const sizeSel = slot.querySelector('[data-wf-size]');
     if (sizeSel) sizeSel.addEventListener('change', () => {
       state.size = Number(sizeSel.value) || 25;

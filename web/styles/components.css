@@ -144,7 +144,8 @@
 .cc-app .md-raw summary:hover { color: var(--text); }
 .cc-app .md-cards { display: grid; gap: 8px; }
 /* workflow/scheme 分层视图：全文置顶 + 一层层压缩展开（低信息密度修正）。 */
-.cc-app .md-layered { display: grid; gap: 10px; }
+.cc-app .md-layered { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.cc-app .md-layered textarea[readonly] { white-space: pre-wrap; overflow-wrap: anywhere; }
 .cc-app .md-layers > summary {
   cursor: pointer; padding: 6px 0; font-weight: 620; font-size: var(--fs-small);
   border-block-start: 1px solid var(--border);
