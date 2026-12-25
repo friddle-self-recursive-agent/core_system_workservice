@@ -151,7 +151,7 @@ func (t *coredChatTools) eventRead(ctx context.Context, args map[string]any) (st
 	}
 	subject := stringOf(args["involved"])
 	limit := min(50, chatArgInt(args, "limit", 10))
-	q := opslog.EventQuery{Run: id, Type: stringOf(args["type"]), EventID: stringOf(args["eventId"]), DedupKey: stringOf(args["dedupKey"]), Limit: limit + 1}
+	q := opslog.EventQuery{Run: id, Type: stringOf(args[schemelib.TriggerFieldType]), EventID: stringOf(args["eventId"]), DedupKey: stringOf(args["dedupKey"]), Limit: limit + 1}
 	out := map[string]any{"source": "event_log"}
 	linked := map[int64]bool{}
 	if (subject != "" || id != 0) && t.runs != nil {
