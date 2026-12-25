@@ -94,7 +94,7 @@ func TestStoragePathResolution(t *testing.T) {
 		{"Agent", "global", "core-headless", "global/agents/core-headless/agent.yaml", nil},
 		{"ServiceDesc", "developer-system", "developer-system", "systems/developer-system/system.yaml", nil},
 		{"ServiceInstance", "developer-system", "ci", "systems/developer-system/instances/ci/instance.yaml", nil},
-		{"Workflow", "global", "default-task", "global/workflows/default-task.yaml", nil},
+		{"Workflow", "global", "install-task", "global/workflows/install-task.yaml", nil},
 		{"Workflow", "developer-system", "review", "systems/developer-system/workflows/review.yaml", nil},
 		{"ConnectorOps", "global", "onedev", "global/connector-ops/onedev.yaml", nil},
 		{"ConnectorOps", "developer-system", "git", "systems/developer-system/connector-ops/git.yaml", nil},

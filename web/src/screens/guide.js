@@ -17,8 +17,8 @@ const lessons = {
   },
   runs: {
     title: '从哪里看运行记录？', hint: '查看 Run 和节点结果',
-    text: '打开「Workflow 运行」，选一个流程。上半部分显示定义和步骤，下方列出每次运行。\n\n试试 simple-shot。选一条运行记录，看触发来源、当前阶段和各节点输出。如果列表为空，先看相位筛选、是否隐藏了仅判定的运行，以及这个流程是否被触发过。',
-    links: [['查看 simple-shot', '#/wf/simple-shot'], ['全部运行', '#/workflows'], ['事件', '#/events']],
+    text: '打开「Workflow 运行」，选一个流程。上半部分显示定义和步骤，下方列出每次运行。\n\n试试 simple-task。选一条运行记录，看触发来源、当前阶段和各节点输出。如果列表为空，先看相位筛选、是否隐藏了仅判定的运行，以及这个流程是否被触发过。',
+    links: [['查看 simple-task', '#/wf/simple-task'], ['全部运行', '#/workflows'], ['事件', '#/events']],
     next: ['debug','demo'],
   },
   demo: {

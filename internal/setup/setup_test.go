@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// BuildSteps 三轮形状：每组件 pull/up/health，相位词取 default-task 词汇（Executing/Verifying）。
+// BuildSteps 三轮形状：每组件 pull/up/health，相位词取 install-task 词汇（Executing/Verifying）。
 func TestBuildStepsPhases(t *testing.T) {
 	steps := BuildSteps([]Component{{Name: "cored", Image: "img:1", Ports: []int{36711}}})
 	if len(steps) != 3 {
@@ -23,7 +23,7 @@ func TestBuildStepsPhases(t *testing.T) {
 		t.Fatalf("步骤 id 形状不符：%v %v %v", steps[0].ID, steps[1].ID, steps[2].ID)
 	}
 	if steps[0].Phase != "Executing" || steps[2].Phase != "Verifying" {
-		t.Fatalf("相位词应取 default-task 词汇：%q %q", steps[0].Phase, steps[2].Phase)
+		t.Fatalf("相位词应取 install-task 词汇：%q %q", steps[0].Phase, steps[2].Phase)
 	}
 	for _, s := range steps {
 		if s.MCP == nil || !s.MCP.Mock {

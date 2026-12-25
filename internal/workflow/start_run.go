@@ -42,14 +42,6 @@ func normalizeStartTime(rec *TriggerRecord) {
 
 func (r *RunLog) startAnchor(rec TriggerRecord) (*startPlan, bool) {
 	wf, source, phases, trans := resolveRunAnchor(rec.Route)
-	// #451 default-task v2 chat 直达：触发源=ChatTaskSubmitted 且目标=default-task 时落
-	// chat-direct 相位序列（无审批闸——免的是人工放行不是纪律，安全兜底=brakes+写面闸+
-	// maxRiskLevel；default-task-design.md §5.2）。表行取 chatDirectSpec 物化（含 entry:
-	// ChatTaskSubmitted 入口边）；经典 TaskStateChanged/ProposalApproved 入口零翻转。
-	if rec.Type == ChatTaskEvent && wf == "default-task" {
-		cs := chatDirectSpec()
-		wf, source, phases, trans = cs.Name, SpecBuiltin, phaseNames(cs.Phases), transitionRows(cs.Transitions)
-	}
 	// 派发别名消解（issue #54）：对账锚 owner-workflow → core-workflow，scheme 别名表若把
 	// core-workflow 指向 core-system-developer-loop（runtime.workflows.default 同词），按目标名
 	// 重新解析——按声明匹配 入口边与 enabled 判定锚均落到 developer-loop 本体。判定在锁外
@@ -57,7 +49,7 @@ func (r *RunLog) startAnchor(rec TriggerRecord) (*startPlan, bool) {
 	if route := r.resolveStartRoute(rec.Route); route != rec.Route {
 		wf, source, phases, trans = resolveRunAnchor(route)
 	}
-	guide := rec.Type == ProjectGuideEvent && rec.Source == "manual" && wf == "simple-shot"
+	guide := rec.Type == ProjectGuideEvent && rec.Source == "manual" && wf == "simple-task"
 	if guide {
 		spec := builtinSpec(wf, []Phase{Idle, Analyzing, AwaitingApproval, Executing, Reporting})
 		phases, trans = phaseNames(spec.Phases), transitionRows(spec.Transitions)
@@ -149,8 +141,8 @@ func (r *RunLog) applyStartSpec(p *startPlan, rec TriggerRecord) string {
 		}
 	}
 	p.spec = view
-	// Keep the guide and chat-specific entry sequences for their special events.
-	special := p.wf == "simple-shot" && rec.Type == ProjectGuideEvent && rec.Source == "manual" || p.wf == "default-task" && rec.Type == ChatTaskEvent
+	// Keep the manual project guide entry sequence.
+	special := p.wf == "simple-task" && rec.Type == ProjectGuideEvent && rec.Source == "manual"
 	if IsBuiltin(p.wf) && !special && view.MutableTopology &&
 		len(view.Phases) > 0 && len(view.Transitions) > 0 {
 		p.source = SpecObject

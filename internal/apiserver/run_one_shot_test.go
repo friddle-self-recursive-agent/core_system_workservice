@@ -149,13 +149,13 @@ kind: RuleScheme
 metadata: {scope: global, name: workflow_run_policy}
 spec:
   type: rule
-  oneShotRef: Workflow/global/simple-shot
+  oneShotRef: Workflow/global/simple-task
   designSections:
     - {scope: system_group, key: delivery, title: 开发}
     - {scope: system_group, key: logs, title: 运维}
     - {scope: global, key: recovery, title: 恢复}
   legacyBindings:
-    - {sourceRef: Workflow/shop/shared, sourceRevision: 1, systemGroup: team, family: simple-shot, designKey: delivery}
+    - {sourceRef: Workflow/shop/shared, sourceRevision: 1, systemGroup: team, family: simple-task, designKey: delivery}
     - {sourceRef: Workflow/global/shared, sourceRevision: 1, family: recovery, designKey: recovery}
 `)},
 	} {

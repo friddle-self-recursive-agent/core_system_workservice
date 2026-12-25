@@ -17,6 +17,6 @@ spec:
   runtime:
     guide:
       mode: guide
-      workflow: simple-shot
+      workflow: simple-task
       catalog: https://raw.githubusercontent.com/friddle-self-recursive-agent/fio_market/main/index.json
       contextRefs: [GuideDocument/global/project-guide, GuideDocument/global/project-guide-rules]

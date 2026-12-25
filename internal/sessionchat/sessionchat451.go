@@ -1,4 +1,4 @@
-// ChatTaskSubmitted 由当前 Scheme 派发，出厂路由为 simple-shot。已有实例保留显式路由。
+// ChatTaskSubmitted 只交给 simple-task。事件路由、派发表和任务模式必须一致。
 // 只有任务句式才发布。Session/cored/<id> 用于来源追溯，note 携意图和本次上下文。
 package sessionchat
 
@@ -61,7 +61,7 @@ func IsTaskSubmission(msg string) bool {
 	if IsBugReportSubmission(m) {
 		return false // bug 反馈句式走 BugReport 通路（IsBugReportSubmission 单点），不进普通任务
 	}
-	return commandStartsWith(m, taskWords)
+	return commandStartsWith(m, taskWords) || researchTask(m)
 }
 
 // IsBugReportSubmission 缺陷反馈句式判定（2026-12-17「chat 可以触发提交 bug」）——

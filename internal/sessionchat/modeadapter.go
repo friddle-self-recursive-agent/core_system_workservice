@@ -37,8 +37,7 @@ const (
 	ToolDocumentEdit      = "document.edit"
 	ToolCredentialInput   = "credential.input"
 
-	DefaultTaskWorkflow = "Workflow/global/simple-shot"
-	LegacyTaskWorkflow  = "Workflow/global/default-task"
+	SimpleTaskWorkflow = "Workflow/global/simple-task"
 	// BugReportWorkflow chat 缺陷反馈派单锚（2026-12-17 用户裁定「chat 可以触发提交 bug」）：
 	// task 模式 Workflows 追加 cored-bug-report——末节点 nodeExecute op=issue 提交 GitHub issue。
 	BugReportWorkflow = "Workflow/global/cored-bug-report"
@@ -217,7 +216,7 @@ func defaultModes() []Mode {
 		{Name: ModeDirect, Capabilities: map[string]bool{CapabilityCredentialInput: true}, Tools: []string{ToolContextFind, ToolCredentialInput}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/event.md"},
 			Prompt: "协助用户完成当前交互。凭据只通过专用输入框提交。"},
 		{Name: ModeTask, Capabilities: map[string]bool{CapabilityTaskCreate: true}, Tools: []string{ToolTaskSubmit, ToolContextFind},
-			Workflows: []string{DefaultTaskWorkflow, BugReportWorkflow}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"}, Prompt: "核对任务目标、范围与验收条件。仅在用户明确要求派发时提交任务。缺陷反馈（报 bug）走 cored-bug-report：描述现象→judge 判定→提交 GitHub issue。"},
+			Workflows: []string{SimpleTaskWorkflow, BugReportWorkflow}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"}, Prompt: "核对任务目标、范围与验收条件。仅在用户明确要求派发时提交任务。缺陷反馈（报 bug）走 cored-bug-report：描述现象→judge 判定→提交 GitHub issue。"},
 		{Name: ModeDocEdit, Capabilities: map[string]bool{CapabilityDocEdit: true}, Tools: []string{ToolDocumentEdit, ToolWorkflowAuthoring, ToolContextFind}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"},
 			Prompt: "先读取资料和对象规则，保留既有对象约束。新增工作流先给出可验证的草稿，等用户确认后保存。"},
 		{Name: ModeInstall, Capabilities: map[string]bool{CapabilityCredentialInput: true}, Tools: []string{ToolContextFind, ToolCredentialInput}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/connectorops.md"},
@@ -259,7 +258,7 @@ func (r ModeRoute) AllowsTool(name, tool string) bool {
 func (r ModeRoute) AllowsTask() bool {
 	mode, ok := r.Active(ModeTask)
 	return ok && mode.Capabilities[CapabilityTaskCreate] && slices.Contains(mode.Tools, ToolTaskSubmit) &&
-		(slices.Contains(mode.Workflows, DefaultTaskWorkflow) || slices.Contains(mode.Workflows, LegacyTaskWorkflow))
+		slices.Contains(mode.Workflows, SimpleTaskWorkflow)
 }
 
 func (r ModeRoute) AllowsBugReport() bool {

@@ -529,7 +529,7 @@ func assembleSetup(fl *coredFlags, secrets *secretstore.Store, applier apiserver
 		fmt.Fprintf(os.Stderr, "cored: 安装执行面=docker（socket=%s，零 shell——Engine API）\n", socket)
 	}
 	if runs != nil {
-		svc.Runs = runs // #237：安装进度挂 default-task run
+		svc.Runs = runs // #237：安装进度挂 install-task run
 	}
 	_ = svc.Load()
 	svc.RecoverUpgrade() // #243：新 cored 启动时收口自升级助手写入的结果

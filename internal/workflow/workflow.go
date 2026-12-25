@@ -3,7 +3,7 @@
 // 相位/迁移纯声明，预算/成本不在核心循环语义内（budget 是 metrics 关注的东西，暂不做）。
 // TaskScheme 管 Executing 相位内的步骤图。
 // builtin 六项（scheme.yaml runtime.workflows.builtin 同源）：core-workflow（系统级循环）、
-// default-task（任务态机）、simple-shot、watch-only、dev-delivery（研发交付 §1.1）、
+// install-task（任务态机）、simple-task、watch-only、dev-delivery（研发交付 §1.1）、
 // apply-workflow（workflow 落地 agent 任务态机 §1.2）——相位词汇映射表见 concepts/workflow.md §1。
 // trigger.go：触发骨架（dispatch 接线第一段 v0.11）——TriggerHub 单订阅者收到事件落可查状态
 // （apply→事件→订阅主干第一段），触发引擎主体（dispatch 路由→owner 解析→相位态机→派发→刹车）
@@ -82,7 +82,7 @@ type FullSpec struct {
 // MaterializeTransitions），判定器查表不再读序列——Can 与 run 域迁移判定同源。
 func Builtin(name string) *Spec {
 	switch name {
-	case "simple-shot":
+	case "simple-task":
 		return builtinSpec(name, []Phase{Idle, Executing, Reporting})
 	case "watch-only":
 		return builtinSpec(name, []Phase{Idle, Analyzing, Reporting})
@@ -141,47 +141,24 @@ func Builtin(name string) *Spec {
 		// runtime.artifactCleanup.retentionDays 清理过期 raw transcript（SessionLog）与陈旧运行产物。
 		return builtinSpec(name, []Phase{Idle, Analyzing, Executing, Reporting})
 	case "apply-workflow":
-		return builtinSpec(name, []Phase{ // §1.2 落地 agent 任务态机=default-task 词汇全量复用（不另立词汇）
+		return builtinSpec(name, []Phase{ // §1.2 落地 agent 任务态机=install-task 词汇全量复用（不另立词汇）
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
 		})
 	case "core-workflow":
 		return builtinSpec(name, []Phase{ // 系统级循环（A41；A67 core-loop→core-workflow）
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
 		})
-	default: // default-task
-		// #451 default-task v2：经典链保留（老 TaskStateChanged/ProposalApproved 入口——
-		// AwaitingApproval 闸路径不变），chat 直达入口（ChatTaskSubmitted）按触发源选
-		// chat-direct 相位序列（无审批闸；安全兜底=brakes+写面闸+maxRiskLevel——免的是
-		// 人工放行不是纪律，default-task-design.md §5）。两条序列并存按触发源选择：
-		// StartRunOutcome 入口步按 rec.Type==ChatTaskSubmitted 落 chat-direct；其余照旧
-		// 经典链（Phases 投影仍经典序列——投影面形态不变，入口步重排生效，单测锚定）。
-		return builtinSpec("default-task", []Phase{
+	case "install-task":
+		return builtinSpec(name, []Phase{
 			Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting,
 		})
+	default:
+		return &Spec{Name: name}
 	}
 }
 
-// ChatTaskEvent default-task v2 chat 直达触发事件形态（scheme eventTypes ChatTaskSubmitted
-// 注册名同源；sessionchat451.go 发布侧同形态零二次源——#451）。
 const ChatTaskEvent = schemelib.EventTypeChatTaskSubmitted
-
 const ProjectGuideEvent = "ProjectGuideSubmitted"
-
-// chatDirectPhases chat 直达相位序列（#451 §5.2：Idle→Analyzing→Planning→Executing→
-// Verifying→Reporting——无 AwaitingApproval 闸相位）。
-var chatDirectPhases = []Phase{
-	Idle, Analyzing, Planning, Executing, Verifying, Reporting,
-}
-
-// chatDirectSpec chat-direct 声明表物化（MaterializeTransitions 同款——序列物化相邻行，
-// 无闸锚=无审批边；再补 ChatTaskSubmitted 入口边 Idle→Analyzing）。
-func chatDirectSpec() *Spec {
-	spec := builtinSpec("default-task", chatDirectPhases)
-	spec.Transitions = append(spec.Transitions,
-		Transition{From: Idle, On: "entry:" + ChatTaskEvent, To: Analyzing},
-	)
-	return spec
-}
 
 // builtinSpec 构造 builtin spec：相位序列 + 声明表物化（workflow.md 规则 14——表=序列
 // 物化相邻行+审批边表行先例；判定器查表，行为面与序列前进等价）。
@@ -248,8 +225,8 @@ var builtinSet = map[string]bool{
 	"runtime-artifact-cleanup":   true, // #276：运行态产物与 raw session 清理工作流（默认关闭）
 	"core-system-developer-loop": true,
 	"core-workflow":              true,
-	"default-task":               true,
-	"simple-shot":                true,
+	"install-task":               true,
+	"simple-task":                true,
 	"watch-only":                 true,
 	"dev-delivery":               true,
 	"apply-workflow":             true,

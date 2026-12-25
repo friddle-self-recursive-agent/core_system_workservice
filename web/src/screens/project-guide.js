@@ -91,7 +91,7 @@ export function render(el, ctx) {
       ${s.resources ? `<article class="card project-guide-user"><strong>现有资源</strong><p>${esc(s.resources)}</p></article>` : ''}
       <article class="card project-guide-message"><strong>Fio</strong>
       <p>${esc(steps.get(s.stage) || '')}</p>${s.plan ? `<p>${esc(s.plan)}</p>` : ''}
-      ${s.run ? `<a href="#/wf/simple-shot/r/${encodeURIComponent(s.run)}">工作流 Run #${esc(s.run)}</a>` : ''}</article>
+      ${s.run ? `<a href="#/wf/simple-task/r/${encodeURIComponent(s.run)}">工作流 Run #${esc(s.run)}</a>` : ''}</article>
       <p data-guide-error role="alert" ${s.error ? '' : 'hidden'}>${esc(s.error || '')}</p>
       ${controls(s)}${systemOneForm(s)}</section>`;
     if (s.busy) {

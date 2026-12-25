@@ -16,9 +16,9 @@ func (workflowGroupObjects) List(_ context.Context, kind, scope string) ([]*repo
 func TestOneShotGroupPolicyDoesNotFallThrough(t *testing.T) {
 	const slot = "RuleScheme/storefront/workflow_run_policy"
 	const local = "Workflow/storefront/shared"
-	f := policyObjects{"Workflow/global/simple-shot": {"enabled": true}, local: {"enabled": true}}
+	f := policyObjects{"Workflow/global/simple-task": {"enabled": true}, local: {"enabled": true}}
 	resolve := func() (OneShotRoute, error) { return ResolveOneShot(t.Context(), workflowGroupObjects{f}, "shop") }
-	if route, err := resolve(); err != nil || route.WorkflowRef != "Workflow/global/simple-shot" {
+	if route, err := resolve(); err != nil || route.WorkflowRef != "Workflow/global/simple-task" {
 		t.Fatal(route, err)
 	}
 	f[slot] = map[string]any{"oneShotRef": local}
@@ -61,7 +61,7 @@ func TestOneShotSystemPolicyPrecedenceAndInstanceRestriction(t *testing.T) {
 	check(ref, slot)
 	validate := Validator(src, "RuleScheme")
 	own := "apiVersion: core/v1\nkind: RuleScheme\nmetadata: {scope: shop, name: workflow_run_policy}\nspec:\n  oneShotRef: "
-	for _, target := range []string{ref, shared, "Workflow/global/simple-shot"} {
+	for _, target := range []string{ref, shared, "Workflow/global/simple-task"} {
 		if err := validate([]byte(own + target)); err != nil {
 			t.Fatal(target, err)
 		}
@@ -77,7 +77,7 @@ func TestOneShotSystemPolicyPrecedenceAndInstanceRestriction(t *testing.T) {
 	if _, err := ResolveOneShot(t.Context(), src, "shop"); err == nil {
 		t.Fatal("ignored disabled system policy")
 	}
-	f[global] = map[string]any{"sharedWorkflowsOnly": true, "oneShotRef": "Workflow/global/simple-shot"}
+	f[global] = map[string]any{"sharedWorkflowsOnly": true, "oneShotRef": "Workflow/global/simple-task"}
 	if err := validate([]byte(own + ref)); err == nil {
 		t.Fatal("system policy accepted under shared-only restriction")
 	}

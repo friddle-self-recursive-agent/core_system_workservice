@@ -36,3 +36,17 @@ func TestExplicitTaskBeatsDraft(t *testing.T) {
 		t.Fatal("explicit chat correction ignored")
 	}
 }
+
+func TestResearchAssignmentVersusDiscussion(t *testing.T) {
+	const repo = "https://github.com/example/sample"
+	for _, s := range []string{repo + "\u00a0帮我研究这个项目。为编辑器做方案分析", repo + "\n请调研一下该仓库并提供报告", `https\://github.com/example/sample 帮我分析这个项目`} {
+		if !IsTaskSubmission(s) || !explicitTaskSubmission(s) {
+			t.Errorf("assignment missed %q", s)
+		}
+	}
+	for _, s := range []string{repo, repo + " 帮我研究这个项目吗？", repo + " 帮我研究这个项目吗", repo + " 请分析这个项目，不要派发", repo + " 这个项目适合我们吗", repo + " 帮我研究这个项目只是示例", "“" + repo + " 帮我研究这个项目”", "https://github.com.evil.example/example/sample 帮我研究这个项目", "https://github.com/example/sample/issues/1 帮我研究这个项目", "现在开发环境有哪些员工，希望其中一人不能访问某站点"} {
+		if IsTaskSubmission(s) || explicitTaskSubmission(s) {
+			t.Errorf("unexpected task %q", s)
+		}
+	}
+}

@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,32 +31,26 @@ func TestChatTaskBridgeDispatchAndReceipt(t *testing.T) {
 	if _, err := b.SubmitChatTask(context.Background(), "s", text); err == nil {
 		t.Fatal("missing event registration accepted")
 	}
-	sch.Spec.EventTypes = []scheme.EventType{{Type: workflow.ChatTaskEvent, Source: sessionchat.ChatTaskSource, DefaultLevel: "info", Route: "workflows/default-task"}}
+	sch.Spec.EventTypes = []scheme.EventType{{Type: workflow.ChatTaskEvent, Source: sessionchat.ChatTaskSource, DefaultLevel: "info", Route: "workflows/install-task"}}
 	if _, err := b.SubmitChatTask(context.Background(), "s", text); err == nil {
 		t.Fatal("unbound event accepted")
 	}
-	sch.Spec.Dispatch = []scheme.DispatchRule{{On: workflow.ChatTaskEvent, For: "any", Dispatch: "workflows/default-task"}}
-	go func() {
-		e, ok := <-ch
-		if !ok {
-			return
-		}
-		if e.Source != eventpub.SourceSystem || !strings.Contains(e.Note, "保留全部验收条件") || strings.Contains(e.Note, "abcdef123456") {
-			t.Error("body omitted or sensitive value exposed")
-		}
-		b.runs.StartRunOutcome(workflow.TriggerRecord{EventID: e.ID, Type: e.Type, Source: e.Source, Involved: e.Involved, DedupKey: e.DedupKey, Route: "workflows/default-task", Note: e.Note}, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: "default-task"})
-	}()
-	r, err := b.SubmitChatTask(context.Background(), "s", text)
-	if err != nil || r.Run <= 0 || r.Workflow != "default-task" || r.EventID == "" {
-		t.Fatalf("%+v %v", r, err)
+	sch.Spec.Dispatch = []scheme.DispatchRule{{On: workflow.ChatTaskEvent, For: "any", Dispatch: "workflows/install-task"}}
+	if _, err := b.SubmitModeTask(context.Background(), "s", text, []string{"Workflow/global/install-task"}); err == nil {
+		t.Fatal("chat must never enter installation")
 	}
-	second, err := b.SubmitChatTask(context.Background(), "s", text)
-	if err != nil || r != second || b.runs.State().Started != 1 {
-		t.Fatal("repeat task receipt changed")
+	select {
+	case <-ch:
+		t.Fatal("rejected task published an event")
+	default:
+	}
+	note := chatTaskPayload(text)
+	if !strings.Contains(note, "保留全部验收条件") || strings.Contains(note, "abcdef123456") {
+		t.Fatal("body omitted or sensitive value exposed")
 	}
 }
 
-func TestOrdinaryChatTaskRunsSimpleShot(t *testing.T) {
+func TestOrdinaryChatTaskRunsSimpleTask(t *testing.T) {
 	ctx := t.Context()
 	sch, err := scheme.Load(setup.DefaultScheme())
 	if err != nil {
@@ -90,11 +87,11 @@ func TestOrdinaryChatTaskRunsSimpleShot(t *testing.T) {
 	stop := hub.AttachDispatch(bus, sch.DispatchRules())
 	defer stop()
 	text := "执行任务 复核报告\n只读取 v5"
-	if _, err := bridge.SubmitModeTask(ctx, "blocked", text, []string{sessionchat.LegacyTaskWorkflow}); err == nil {
+	if _, err := bridge.SubmitModeTask(ctx, "blocked", text, []string{"Workflow/global/install-task"}); err == nil {
 		t.Fatal("mode cannot authorize a different workflow")
 	}
 	receipt, err := bridge.SubmitChatTask(ctx, "review", text)
-	if err != nil || receipt.Run < 1 || receipt.EventID == "" || receipt.Workflow != "simple-shot" {
+	if err != nil || receipt.Run < 1 || receipt.EventID == "" || receipt.Workflow != "simple-task" {
 		t.Fatalf("receipt %+v, %v, triggers %+v", receipt, err, hub.State())
 	}
 	again, err := bridge.SubmitChatTask(ctx, "review", text)
@@ -105,6 +102,52 @@ func TestOrdinaryChatTaskRunsSimpleShot(t *testing.T) {
 	if run.Phase != "Executing" || run.RunRequest == nil || run.RunRequest.Intent != "执行任务 复核报告" || run.RunRequest.Context != "只读取 v5" || run.RunRequest.PolicyRevision != 1 {
 		t.Fatalf("phase %s, request %+v", run.Phase, run.RunRequest)
 	}
+	// Exercise the HTTP path, persisted chat mode, event dispatch and pinned run together.
+	svc := sessionchat.New(t.TempDir(), nil, nil)
+	svc.Schemes = true
+	svc.Objects = db
+	svc.AttachChatTaskPublisher(bridge)
+	mux := http.NewServeMux()
+	svc.Register(mux)
+	post := func(path string, body any) map[string]any {
+		t.Helper()
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v1/chat/sessions"+path, bytes.NewReader(raw)))
+		var result map[string]any
+		if w.Code/100 != 2 || json.Unmarshal(w.Body.Bytes(), &result) != nil {
+			t.Fatalf("HTTP %d %s", w.Code, w.Body.String())
+		}
+		return result
+	}
+	sid := post("", map[string]string{})["sessionId"].(string)
+	command := map[string]string{"text": "https://github.com/example/sample 帮我研究这个项目。为编辑器做方案分析\n仅输出参考报告"}
+	submit := func() map[string]any { return post("/"+sid+"/messages?async=1", command) }
+	got := submit()
+	if got["channel"] != "task" || got["workflow"] != "simple-task" || got["eventId"] == nil || got["run"] == nil || got["run"] == float64(0) {
+		t.Fatal(got)
+	}
+	if dup := submit(); dup["run"] != got["run"] || dup["eventId"] != got["eventId"] || bridge.runs.State().Started != 2 {
+		t.Fatal("HTTP request duplicate", dup)
+	}
+	httpRun, ok := bridge.runs.RunOf(int64(got["run"].(float64)))
+	intent, background, _ := strings.Cut(command["text"], "\n")
+	if !ok || httpRun.EventID != got["eventId"] || httpRun.Phase != "Executing" || httpRun.RunRequest == nil ||
+		httpRun.RunRequest.Intent != intent || httpRun.RunRequest.Context != background ||
+		httpRun.RunRequest.WorkflowRef != sessionchat.SimpleTaskWorkflow || httpRun.RunRequest.WorkflowRevision != run.RunRequest.WorkflowRevision ||
+		httpRun.RunRequest.PolicyRevision != run.RunRequest.PolicyRevision {
+		t.Fatalf("HTTP run %d lost its request or binding", httpRun.Run)
+	}
+	t.Logf("HTTP task event=%v run=%v workflow=%v", got["eventId"], got["run"], got["workflow"])
+	original := sch.Spec.Dispatch
+	sch.Spec.Dispatch = append(append([]scheme.DispatchRule(nil), original...), scheme.DispatchRule{On: workflow.ChatTaskEvent, For: "any", Dispatch: "workflows/install-task"})
+	if _, err := bridge.SubmitChatTask(ctx, "ambiguous", text); err == nil || bridge.runs.State().Started != 2 {
+		t.Fatal("ambiguous dispatch accepted")
+	}
+	sch.Spec.Dispatch = original
 	rule, err := db.Get(ctx, "RuleScheme", "global", sessionpolicy.WorkflowRunPolicy)
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +156,7 @@ func TestOrdinaryChatTaskRunsSimpleShot(t *testing.T) {
 	if _, _, err := db.Write(ctx, rule, "operator", "disable"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bridge.SubmitChatTask(ctx, "next", text); err == nil || bridge.runs.State().Started != 1 {
+	if _, err := bridge.SubmitChatTask(ctx, "next", text); err == nil || bridge.runs.State().Started != 2 {
 		t.Fatal("disabled policy was ignored")
 	}
 }

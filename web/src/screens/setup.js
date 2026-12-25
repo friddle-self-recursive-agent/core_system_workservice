@@ -79,7 +79,7 @@ export function stepsBarModel(cur) {
   }));
 }
 
-/** 安装进度行（相位词与 default-task 同名；MCP 调用如实标「模拟」）。 */
+/** 安装进度行（相位词与 install-task 同名；MCP 调用如实标「模拟」）。 */
 export function installRowOf(step) {
   const s = (step && typeof step === 'object') ? step : {};
   const mcp = s.mcp && typeof s.mcp === 'object' ? s.mcp : null;
@@ -605,7 +605,7 @@ function step5Html(m) {
     '<div class="setup-progress"><div class="setup-progress-bar" data-width="' + pct + '"></div></div>' +
     '<p class="setup-hint">' + esc(tr('当前相位')) + '：<b>' + esc(phaseWord) + '</b> · ' + pct + '%' +
     (m.task ? ' · ' + esc(tr('任务')) + ' ' + esc(m.task) : '') +
-    (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/default-task/r/' + esc(String(m.run)) + '">#' +
+    (m.run ? ' · ' + esc(tr('流程 run')) + ' <a href="#/wf/install-task/r/' + esc(String(m.run)) + '">#' +
       esc(String(m.run)) + '</a>' : '') + '</p>' +
     '<ul class="setup-runs">' + rows + '</ul>' +
     selfManageHtml(m) +

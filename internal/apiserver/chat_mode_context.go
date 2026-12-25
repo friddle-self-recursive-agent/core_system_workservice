@@ -171,7 +171,7 @@ func (d *deps) validateChatMode(raw []byte) error {
 	allowed := []string{sessionchat.ToolContextFind, sessionchat.ToolWorkflowAuthoring, sessionchat.ToolTaskSubmit,
 		sessionchat.ToolDocumentEdit, sessionchat.ToolCredentialInput}
 	for _, tool := range mode.Tools {
-		if !slices.Contains(allowed, tool) {
+		if !slices.Contains(allowed, tool) && !sessionchat.IsReadTool(tool) {
 			return fmt.Errorf("ChatMode 工具未接线: %q", tool)
 		}
 	}

@@ -29,7 +29,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if err := boot.seedBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"simple-shot", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "workflow-design-loop", "main-codex-development"} {
+	for _, name := range []string{"install-task", "simple-task", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "workflow-design-loop", "main-codex-development"} {
 		obj, err := db.Get(ctx, "Workflow", "global", name)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -38,8 +38,16 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 			Enabled   *bool
 			DesignRef string `yaml:"designRef"`
 		}
-		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled != (name == "simple-shot") || spec.DesignRef == "" {
+		if err := repository.DecodeObjectSpec(obj.Content, &spec); err != nil || spec.Enabled == nil || *spec.Enabled != (name == "simple-task" || name == "install-task") || spec.DesignRef == "" {
 			t.Errorf("%s unexpected initial state or missing design: %+v %v", name, spec, err)
+		}
+	}
+	for _, removed := range []string{"default-task", "simple-shot"} {
+		if db.IsBuiltin("Workflow", "global", removed) || sch.IsUndeletableWorkflow(removed) {
+			t.Fatalf("removed workflow still registered: %s", removed)
+		}
+		if _, err := db.Get(ctx, "Workflow", "global", removed); !errors.Is(err, repository.ErrNotFound) {
+			t.Fatalf("unexpected old object %s: %v", removed, err)
 		}
 	}
 	for _, node := range []string{"workflow-design-loop", "issue-rules"} {
@@ -47,11 +55,11 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 			t.Fatal("missing builtin rule node", node)
 		}
 	}
-	if route, err := sessionpolicy.ResolveOneShot(ctx, db, ""); err != nil || route.WorkflowRef != "Workflow/global/simple-shot" || route.WorkflowRevision != 1 {
+	if route, err := sessionpolicy.ResolveOneShot(ctx, db, ""); err != nil || route.WorkflowRef != "Workflow/global/simple-task" || route.WorkflowRevision != 1 {
 		t.Fatal(route, err)
 	}
 	taskMode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-task")
-	if err != nil || !bytes.Contains(taskMode.Content, []byte("Workflow/global/simple-shot")) {
+	if err != nil || !bytes.Contains(taskMode.Content, []byte("Workflow/global/simple-task")) {
 		t.Fatal("task mode must authorize the ordinary workflow", err)
 	}
 	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
@@ -111,9 +119,9 @@ func TestDeclaredBuiltinTakesPriorityOverLegacyAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	wf := sch.Spec.Runtime["workflows"].(map[string]any)
-	wf["aliases"] = map[string]any{"simple-shot": "default-task", "legacy-task": "default-task"}
+	wf["aliases"] = map[string]any{"simple-task": "install-task", "legacy-task": "install-task"}
 	aliases := sch.WorkflowAliases()
-	if aliases["simple-shot"] != "" || aliases["legacy-task"] != "default-task" {
+	if aliases["simple-task"] != "" || aliases["legacy-task"] != "install-task" {
 		t.Fatalf("unexpected aliases %v", aliases)
 	}
 }

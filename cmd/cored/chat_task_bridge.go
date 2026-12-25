@@ -77,7 +77,7 @@ func chatRequest(ctx context.Context, repo lifecycle.Reader, note string) (*work
 	if err != nil {
 		return nil, err
 	}
-	if route.WorkflowRef != sessionchat.DefaultTaskWorkflow {
+	if route.WorkflowRef != sessionchat.SimpleTaskWorkflow {
 		return nil, errors.New("普通任务入口与 ChatTaskSubmitted 派发规则不一致，请核对运行规则")
 	}
 	if strings.HasPrefix(note, "routeRecord:") {
@@ -94,7 +94,7 @@ func chatRequest(ctx context.Context, repo lifecycle.Reader, note string) (*work
 // Verify the current Scheme at submission time, including after a hot reload.
 // Publishing alone does not prove that the hub accepted a workflow run.
 func (b *chatTaskBridge) SubmitChatTask(ctx context.Context, sessionID, text string) (sessionchat.TaskReceipt, error) {
-	return b.SubmitModeTask(ctx, sessionID, text, []string{sessionchat.DefaultTaskWorkflow, sessionchat.LegacyTaskWorkflow})
+	return b.SubmitModeTask(ctx, sessionID, text, []string{sessionchat.SimpleTaskWorkflow})
 }
 
 func (b *chatTaskBridge) SubmitModeTask(ctx context.Context, sessionID, text string, allowed []string) (sessionchat.TaskReceipt, error) {
@@ -105,21 +105,25 @@ func (b *chatTaskBridge) SubmitModeTask(ctx context.Context, sessionID, text str
 	if len(text) > 12<<10 {
 		return empty, errors.New("任务内容超过 12 KiB，请精简后提交")
 	}
-	if _, err := b.sch.LookupEventType(sessionchat.ChatTaskEventType); err != nil {
+	event, err := b.sch.LookupEventType(sessionchat.ChatTaskEventType)
+	if err != nil {
 		return empty, errors.New("任务未派发，当前 Scheme 缺少 ChatTaskSubmitted 事件")
 	}
 	var target string
 	for _, rule := range b.sch.DispatchRules() {
-		if rule.On == sessionchat.ChatTaskEventType && rule.For == "any" {
-			target, _ = strings.CutPrefix(rule.Dispatch, "workflows/")
-			if target == rule.Dispatch {
-				target = ""
-			}
-			break
+		if rule.On != sessionchat.ChatTaskEventType {
+			continue
 		}
+		if target != "" || rule.For != "any" || rule.Dispatch != "workflows/simple-task" {
+			return empty, errors.New("普通聊天任务需要唯一的 simple-task 派发规则")
+		}
+		target = "simple-task"
 	}
 	if target == "" || !b.sch.WorkflowInstalled(target, false) {
 		return empty, errors.New("ChatTaskSubmitted 缺少已安装的工作流路由")
+	}
+	if event.Route != "workflows/"+target || b.sch.WorkflowAliases()[target] != "" {
+		return empty, errors.New("普通聊天任务的事件和派发规则必须同时指向 simple-task")
 	}
 	if !slices.Contains(allowed, "Workflow/global/"+target) {
 		return empty, errors.New("当前任务模式未授权目标工作流")
@@ -132,10 +136,8 @@ func (b *chatTaskBridge) SubmitModeTask(ctx context.Context, sessionID, text str
 	if prev := lookup(); prev.Run != 0 {
 		return prev, nil
 	}
-	if target == "simple-shot" {
-		if _, err := chatRequest(ctx, b.repo, chatTaskPayload(text)); err != nil {
-			return empty, err
-		}
+	if _, err := chatRequest(ctx, b.repo, chatTaskPayload(text)); err != nil {
+		return empty, err
 	}
 	id, ok := b.PublishChatTask(sessionID, text)
 	if !ok {

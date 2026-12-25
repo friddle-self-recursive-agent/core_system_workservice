@@ -20,7 +20,7 @@ test('教学入口主动提问，示例不会提交任何操作，文档和运�
   assert.ok(el.querySelector('a[href$="scheme.md"]'));
   el.querySelector('[data-lesson="workflow"]').click();
   el.querySelector('[data-lesson="runs"]').click();
-  assert.ok(el.querySelector('a[href="#/wf/simple-shot"]'));
+  assert.ok(el.querySelector('a[href="#/wf/simple-task"]'));
   assert.equal(findLesson('查看 Workflow 运行记录'),'runs');
   assert.equal(findLesson('运行失败了'),'debug');
 });

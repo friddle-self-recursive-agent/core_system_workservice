@@ -1,6 +1,6 @@
 /* issue452-chat-three-breaks.test.mjs —— #452 浏览器实测三断点的源码侧单测锚。
  *
- * 背景会话 sc-20261209-173417-2286：浏览器 console chat 提交「修改 default-task 设计文档」，
+ * 背景会话 sc-20261209-173417-2286：浏览器 console chat 提交「修改 install-task 设计文档」，
  * M3 主链走通但三处断/坏。R-DOC-12 文档先行核对结论：B1（Enter 发送+乐观回显，chat.js
  * 11-26）、B3（版本漂移黄条 main.js 12-02 + DEPLOY_SYNC.md §6.3 一键重建脚本）与草稿入
  * pendingItems（#20/#318）均已在册且与现象不矛盾→文档无需改；实测断链根因是部署面旧 dist

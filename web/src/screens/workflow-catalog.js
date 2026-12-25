@@ -3,7 +3,7 @@ import { t as tr } from '../core/i18n.js';
 
 export function catalogLabel(catalog) {
   if (!catalog?.family) return '';
-  const purpose = catalog.family === 'simple-shot' ? tr('一次性任务') : catalog.family;
+  const purpose = catalog.family === 'simple-task' ? tr('一次性任务') : catalog.family;
   return [catalog.system_group || tr('全局'), purpose].join(' · ');
 }
 

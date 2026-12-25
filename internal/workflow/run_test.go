@@ -29,7 +29,7 @@ func TestResolveRunAnchor(t *testing.T) {
 		{"workflows/watch-only", "watch-only", SpecBuiltin, 3},                        // 直接引用 builtin 命中
 		{"workflows/core-workflow", "core-workflow", SpecBuiltin, 7},                  // 直接引用对账循环本体
 		{"workflows/dev-delivery", "dev-delivery", SpecBuiltin, 8},                    // v0.19 注册表对齐：交付态机 8 正向相位（含 Deploying；F-04 尾=Reporting）
-		{"workflows/apply-workflow", "apply-workflow", SpecBuiltin, 7},                // 落地 agent 任务态机=default-task 词汇全量复用
+		{"workflows/apply-workflow", "apply-workflow", SpecBuiltin, 7},                // 落地 agent 任务态机=install-task 词汇全量复用
 		{"workflows/deploy-system-workflow", "deploy-system-workflow", SpecObject, 0}, // 未命中=平台对象引用（注册表外不收编，锚保留）
 		{"workflows/builtin-root", "builtin-root", SpecObject, 0},                     // 同上（权威表词汇）
 		{"root-agent", "", "", 0},                                                     // 非 workflow 家族=空锚（不到达；防御性）
@@ -101,7 +101,7 @@ func TestStartRunRouteAlias(t *testing.T) {
 // TestIsBuiltin 注册表判定：scheme builtinSet 六项全量对齐（v0.19——声明面相位词汇映射
 // 先行落设计，注册表随后收编，声明↔注册表同源）；注册表外。
 func TestIsBuiltin(t *testing.T) {
-	for _, name := range []string{"core-workflow", "default-task", "simple-shot", "watch-only", "dev-delivery", "apply-workflow"} {
+	for _, name := range []string{"core-workflow", "install-task", "simple-task", "watch-only", "dev-delivery", "apply-workflow"} {
 		if !IsBuiltin(name) {
 			t.Errorf("IsBuiltin(%q) 应 true（注册表与 scheme builtinSet 六项同源）", name)
 		}
@@ -114,15 +114,15 @@ func TestIsBuiltin(t *testing.T) {
 }
 
 // TestBuiltinSequences 六项声明相位序列机械锚（concepts/workflow.md §1 映射表的代码同源面）：
-// 序列、首尾相位、dev-delivery 的 Deploying 锚位、apply-workflow 与 default-task 同族全等。
+// 序列、首尾相位、dev-delivery 的 Deploying 锚位、apply-workflow 与 install-task 同族全等。
 func TestBuiltinSequences(t *testing.T) {
 	// F-04（2026-11-26 状态机纠偏，workflow.md §1/规则 14）：声明序列=正向业务步序——
 	// 侧轨终态 Failed 不再列线性尾（Reporting 完成即 converged 收束；Failed 仅经
 	// ApprovalRejected 驳回边可达）。bug-lifecycle（§9a 缺陷闭环）随注册表七项入锚。
 	want := map[string][]Phase{
 		"core-workflow":  {Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting},
-		"default-task":   {Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting},
-		"simple-shot":    {Idle, Executing, Reporting},
+		"install-task":   {Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting},
+		"simple-task":    {Idle, Executing, Reporting},
 		"watch-only":     {Idle, Analyzing, Reporting},
 		"dev-delivery":   {Idle, Analyzing, AwaitingApproval, Planning, Executing, Verifying, Deploying, Reporting},
 		"apply-workflow": {Idle, Analyzing, Planning, AwaitingApproval, Executing, Verifying, Reporting},
@@ -147,14 +147,14 @@ func TestBuiltinSequences(t *testing.T) {
 	if tail := Builtin("dev-delivery").Phases[len(Builtin("dev-delivery").Phases)-1]; tail != Reporting {
 		t.Fatalf("dev-delivery 正向序列尾应为 Reporting（F-04 侧轨纠偏）: %v", Builtin("dev-delivery").Phases)
 	}
-	// apply-workflow 任务态机=default-task 词汇全量复用（不另立词汇——解耦口径）。
-	a, d := Builtin("apply-workflow").Phases, Builtin("default-task").Phases
+	// apply-workflow 任务态机=install-task 词汇全量复用（不另立词汇——解耦口径）。
+	a, d := Builtin("apply-workflow").Phases, Builtin("install-task").Phases
 	if len(a) != len(d) {
-		t.Fatalf("apply-workflow 与 default-task 序列应同族全等: %v vs %v", a, d)
+		t.Fatalf("apply-workflow 与 install-task 序列应同族全等: %v vs %v", a, d)
 	}
 	for i := range a {
 		if a[i] != d[i] {
-			t.Errorf("apply-workflow[%d]=%s ≠ default-task[%d]=%s", i, a[i], i, d[i])
+			t.Errorf("apply-workflow[%d]=%s ≠ install-task[%d]=%s", i, a[i], i, d[i])
 		}
 	}
 }
@@ -304,9 +304,9 @@ func TestBuiltinTransitionTable(t *testing.T) {
 	if to, ok := synthetic.Can(Idle, EdgeAdvance); !ok || to != Reporting {
 		t.Fatalf("非相邻推进行应按表命中 Idle→Reporting（不隐式走序列）: %s %v", to, ok)
 	}
-	// 无闸锚序列（simple-shot/watch-only）=无审批边（零动作面在表物化即收口）；
+	// 无闸锚序列（simple-task/watch-only）=无审批边（零动作面在表物化即收口）；
 	// 无终点锚序列亦无驳回边。
-	for _, name := range []string{"simple-shot", "watch-only"} {
+	for _, name := range []string{"simple-task", "watch-only"} {
 		s := Builtin(name)
 		wantRows := len(s.Phases) - 1
 		if got := len(s.Transitions); got != wantRows {
@@ -319,7 +319,7 @@ func TestBuiltinTransitionTable(t *testing.T) {
 		}
 	}
 	// 六项 builtin 全量：有闸锚序列的审批边成对出现（批准+驳回）。
-	for _, name := range []string{"core-workflow", "default-task", "dev-delivery", "apply-workflow"} {
+	for _, name := range []string{"core-workflow", "install-task", "dev-delivery", "apply-workflow"} {
 		s := Builtin(name)
 		var grant, reject bool
 		for _, row := range s.Transitions {

@@ -28,7 +28,7 @@ spec:
 
 `tools` 填宿主已接线的工具。`context.find` 提供资料查询，`document.edit` 提供对象编辑入口，`workflow-authoring` 提供工作流草稿与预检，`task.submit` 对接任务事件，`credential.input` 对接运行中的凭据输入。相应操作同时遵循能力和主体权限。
 
-`workflows` 使用 `Workflow/<scope>/<name>` 全路径。工作流创建用此列表检查可引用的子流程，任务提交通道使用其中的 `Workflow/global/default-task`。任务入口还要求 Scheme 已登记 `ChatTaskSubmitted` 并关联对应执行定义。旧对象缺少字段时继承上层或内置默认值。可用 `tools: []` 或 `workflows: []` 清除继承的列表。
+`workflows` 使用 `Workflow/<scope>/<name>` 全路径。工作流创建用此列表检查可引用的子流程，任务提交通道使用其中的 `Workflow/global/simple-task`。任务入口还要求 Scheme 已登记 `ChatTaskSubmitted` 并关联对应执行定义。旧对象缺少字段时继承上层或内置默认值。可用 `tools: []` 或 `workflows: []` 清除继承的列表。
 
 ## 对话入口与结果
 
@@ -48,3 +48,22 @@ spec:
 ### 跳过追问
 
 `ask_user_question` 在交互式 Chat 中允许逐题跳过、撤销跳过和整组跳过。每题按 ID 提交一次。跳过题只传 `{"id":"q1","skipped":true}`，不能附带选项或补充文本。跳过后模型依据已知信息继续，当次续答不再开放追问工具。稍后回答仅收起弹窗。工作流审批和执行节点的提问保留原有协议。
+
+### 普通任务与安装任务
+
+`ChatTaskSubmitted` 只进入 `Workflow/global/simple-task`。安装向导使用 `install-task` 并保留审批阶段。事件注册、唯一派发表、任务模式的工作流授权、运行策略和启用开关须一致。重复提交同一会话的相同内容返回原事件和运行编号。受理后还要查看执行节点回执，不能用运行编号代替实际交付。
+
+公开 GitHub 仓库地址后接“帮我研究这个项目，出一份适配报告”可直接发起普通任务。单独链接、提问、否定与引用保留在对话里。执行端只在获准联网的临时目录检出，报告注明提交版本、源码位置、适用范围和未测试项。归档方按目标系统的文档权限保存 `ReferenceDoc` 并回读，拿到版本和链接后才能声明已归档。
+
+### 从旧内置名称迁移
+
+现有实例的数据库与启动 Scheme 需要一起核对。用一致的离线 SQLite 快照操作。以下两个命令分别预览变化和输出新副本。输出目录事先不能存在。使用内置启动 Scheme 时省略 `-scheme`。
+
+```sh
+go run ./cmd/taskmigrate -docs snapshot/docs.db -scheme snapshot/scheme.yaml -enable-simple-task
+go run ./cmd/taskmigrate -docs snapshot/docs.db -scheme snapshot/scheme.yaml -enable-simple-task -out candidate
+```
+
+- `simple-shot` 改名为 `simple-task`，`default-task` 改名为 `install-task`。省略 `-enable-simple-task` 将保留原开关。旧名称退出活动目录，历史版本及原始内置基线保留。命名冲突、缺少基线、自定义路由冲突和过期的绑定须人工复核。
+- 工具保留实例已有的节点、提示词与执行身份。比对新版出厂提示词，确认节点读取 `trigger.request` 和 `trigger.context`。另行检查 Agent、Provider、ConnectorOps 及工作区权限，不会在迁移时创建账号、授予权限或测试外部访问。
+- 切换前核对在途运行、挂起任务、工作区锁与恢复策略，隔离验证候选配置。新程序和新配置配套切换，保留旧程序及同一时点的原快照供回退。不要改写旧运行或把历史请求重新派发。

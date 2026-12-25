@@ -1,4 +1,4 @@
-# simple-shot
+# simple-task
 
 执行一次明确的任务，按结果报告或失败。手动 ProjectGuideSubmitted 使用 Idle → Analyzing → AwaitingApproval → Executing → Reporting 专用序列。
 

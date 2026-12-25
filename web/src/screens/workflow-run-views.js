@@ -53,8 +53,8 @@ export const WF_ALIASES = {
   'bug-lifecycle': 'core-system-developer-loop',
   'core-workflow': 'core-system-developer-loop',
   'dev-delivery': 'core-system-developer-loop',
-  'apply-workflow': 'default-task',
-  'watch-only': 'default-task',
+  'apply-workflow': 'install-task',
+  'watch-only': 'install-task',
 };
 
 export function wfApiRows(res) { return (res && res.ok && res.data && Array.isArray(res.data.workflows)) ? res.data.workflows : []; }

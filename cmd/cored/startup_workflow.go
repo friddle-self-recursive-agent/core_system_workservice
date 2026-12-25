@@ -84,7 +84,7 @@ func (boot *coredStartup) configureRunOptions() {
 		runOpts.SystemGuard = func(rec workflow.TriggerRecord, v workflow.SpecView, name string) string {
 			// A disabled built-in cannot be bypassed by a manual start. The
 			// onboarding guide uses its own synthetic phases and no template executor.
-			if rec.Source == "manual" && !(rec.Type == workflow.ProjectGuideEvent && name == "simple-shot") {
+			if rec.Source == "manual" && !(rec.Type == workflow.ProjectGuideEvent && name == "simple-task") {
 				if db, ok := repo.(*repository.SQLiteRepo); ok && db.IsBuiltin(schemelib.KindWorkflow, "global", name) {
 					if enabled, found := workflowEnabledResolver(repo).Enabled(name); !found || !enabled {
 						return workflow.StartReasonDisabled
@@ -317,8 +317,8 @@ func (boot *coredStartup) configureWorkflowPolicy() {
 					return on, true
 				}
 			}
-			// The legacy task engine remains available to ordinary chat/task entry points.
-			if name == "default-task" {
+			// Keep installation and ordinary tasks separate. Explicit switches win.
+			if name == "install-task" || name == "simple-task" {
 				return true, true
 			}
 			return false, true

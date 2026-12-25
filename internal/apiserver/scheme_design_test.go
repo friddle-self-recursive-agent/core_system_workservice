@@ -249,7 +249,7 @@ func TestBuiltinWorkflowDesignsWithoutExternalRepo(t *testing.T) {
 			t.Fatalf("incorrect workflow design %s: %d %v", name, code, body)
 		}
 	}
-	_, facet := facetGet(t, ts, "/v1/scheme/design-facets/Workflow?scope=other&name=simple-shot")
+	_, facet := facetGet(t, ts, "/v1/scheme/design-facets/Workflow?scope=other&name=simple-task")
 	if facet["object"] != nil {
 		t.Fatalf("shipped design must not resolve a different scoped object: %v", facet["object"])
 	}

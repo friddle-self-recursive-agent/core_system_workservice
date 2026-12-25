@@ -40,7 +40,7 @@ spec:
       storage: "global/connector-ops/<name>.yaml | systems/<s>/connector-ops/<name>.yaml"
       spec:
         workservice: "!ref"
-        workflow: "?string (=default-task)"
+        workflow: "?string (=install-task)"
         config: "?map"
         auth: "?{provider: ref}"
         ops: "[]string"

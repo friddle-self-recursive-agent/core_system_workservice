@@ -75,7 +75,7 @@ spec:
     - {kind: ConnectorOps, builtin: true, storage: "global/connector-ops/<name>.yaml | systems/<s>/connector-ops/<name>.yaml"}
   runtime:
     workflows:
-      builtin: [core-system-developer-loop, default-task]
+      builtin: [core-system-developer-loop, install-task]
 `
 
 func testCacheScheme(t *testing.T) *scheme.Scheme {

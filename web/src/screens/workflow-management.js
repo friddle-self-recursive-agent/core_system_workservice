@@ -339,7 +339,7 @@ async function renderDetail(el, host, ctx, scope, name) {
   const declaration = loadYaml(raw);
   const row = { ...registered, undeletable: object?.data?.undeletable || registered?.undeletable, scope, name, title: registered?.displayRevision ? registered.title : declaration?.spec?.title || declaration?.metadata?.title || registered?.title || name,
     resourceVersion: object?.data?.resourceVersion, stored: !!object?.ok, enabled: declaration?.spec?.enabled ?? registered?.enabled ?? true };
-  // 内置判定：labels.core/origin=builtin（发行面 distTiers 五件——simple-shot/开发环两件/self-update/bug-report）。
+  // 内置判定：labels.core/origin=builtin（发行面 distTiers 五件——simple-task/开发环两件/self-update/bug-report）。
   const builtin = (declaration?.metadata?.labels?.['core/origin'] ?? declaration?.spec?.labels?.['core/origin']) === 'builtin'
     || registered?.specSource === 'builtin';
   const doc = facet?.data?.object?.designDoc || facet?.data?.design?.designDoc;

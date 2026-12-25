@@ -26,6 +26,13 @@ type ChatToolRunner interface {
 	Run(ctx context.Context, name, arguments string) (string, error)
 }
 
+// IsReadTool reports whether a tool is declared by the read-only chat protocol.
+// The executor still checks availability and scope for each invocation.
+func IsReadTool(name string) bool {
+	_, ok := chatReadOnlySchemas[name]
+	return ok
+}
+
 // chatToolSchemas 声明工具的 function schema（未知名/执行面不支持=跳过；ask_user_question
 // 由 askSchema 单独随行）。顺序稳定（按 mode.Tools 声明序），便于回归断言。
 func (s *Service) chatToolSchemas(tools []string) []json.RawMessage {
@@ -149,7 +156,7 @@ func (s *Service) runChatTool(ctx context.Context, sess *Session, turn int, call
 func declaredChatTools(mode Mode) []string {
 	out := []string{}
 	for _, t := range mode.Tools {
-		if _, ok := chatReadOnlySchemas[t]; ok && !slices.Contains(out, t) {
+		if IsReadTool(t) && !slices.Contains(out, t) {
 			out = append(out, t)
 		}
 	}

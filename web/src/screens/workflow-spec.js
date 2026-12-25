@@ -61,7 +61,7 @@ export function defaultLoopSpec(name = 'core-system-developer-loop', existing = 
     name,
     enabled: s.enabled != null ? Boolean(s.enabled) : false,
     immutableNodes: Boolean(s.immutableNodes),   // 2026-11-27 用户裁决：节点可加删（内置主干也不恒锁定）——前端节点表加节点/删节点/改参数，draft→apply 入库
-    undeletable: name === 'core-system-developer-loop' || name === 'default-task' ? true : Boolean(s.undeletable),
+    undeletable: name === 'core-system-developer-loop' || name === 'install-task' || name === 'simple-task' ? true : Boolean(s.undeletable),
     servicesInvolved: Array.isArray(s.services && s.services.involved) ? s.services.involved.join(', ') : 'self-recursive-core, developer-system, deploy-system',
     servicesMode: (s.services && s.services.mode) || 'act',
     provider: llm.provider || 'openai-default',

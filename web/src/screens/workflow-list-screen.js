@@ -26,7 +26,8 @@ import { wfHasEventTriggers, openManualRunPanel, runManualTrigger, wfManualRunBt
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 const defaultWorkflowTitles = {
   'core-system-developer-loop': '研发迭代',
-  'default-task': '通用任务',
+  'simple-task': '普通任务',
+  'install-task': '安装任务',
   'gh-issue-trigger': 'GitHub 问题处理',
   'chat-page-self-check': '会话页面自检',
   'builtin-devops-core': '运维处理',

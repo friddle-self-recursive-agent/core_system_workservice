@@ -42,13 +42,13 @@ func (p *prepareLauncherStub) CommitChildContext(childRun int64, payload map[str
 
 func TestIssue544PrebindCommittedWithRealChildRun(t *testing.T) {
 	runs := NewRunLog(&RunOptions{
-		Installed: func(name string, nested bool) bool { return name == "simple-shot" && nested },
+		Installed: func(name string, nested bool) bool { return name == "simple-task" && nested },
 	})
 	prepare := &prepareLauncherStub{}
 	runs.opts.FanoutLauncher = prepare
 	parent := RunRecord{Run: 99, Workflow: "intake", EventID: "event-source", Involved: "Deployment/global/demo"}
 	id, ok, why := runs.StartChildRunOutcome(parent, ChildRunSpec{
-		Key: "543", Workflow: "simple-shot", Type: "sub:dev-execute",
+		Key: "543", Workflow: "simple-task", Type: "sub:dev-execute",
 	})
 	if !ok {
 		t.Fatalf("子 run 未受理: %s", why)
@@ -63,7 +63,7 @@ func TestIssue544PrebindCommittedWithRealChildRun(t *testing.T) {
 
 func TestIssue544PrebindDropOnRejected(t *testing.T) {
 	runs := NewRunLog(&RunOptions{
-		Installed: func(name string, nested bool) bool { return name == "simple-shot" && nested },
+		Installed: func(name string, nested bool) bool { return name == "simple-task" && nested },
 	})
 	prepare := &prepareLauncherStub{}
 	runs.opts.FanoutLauncher = prepare
@@ -83,12 +83,12 @@ func TestIssue544PrebindDropOnRejected(t *testing.T) {
 
 func TestIssue544PrebindDedupHitNoResidue(t *testing.T) {
 	runs := NewRunLog(&RunOptions{
-		Installed: func(name string, nested bool) bool { return name == "simple-shot" && nested },
+		Installed: func(name string, nested bool) bool { return name == "simple-task" && nested },
 	})
 	prepare := &prepareLauncherStub{}
 	runs.opts.FanoutLauncher = prepare
 	parent := RunRecord{Run: 99, Workflow: "intake"}
-	item := ChildRunSpec{Key: "543", Workflow: "simple-shot", Type: "sub:dev-execute"}
+	item := ChildRunSpec{Key: "543", Workflow: "simple-task", Type: "sub:dev-execute"}
 	id1, ok, _ := runs.StartChildRunOutcome(parent, item)
 	if !ok {
 		t.Fatalf("首次受理失败")

@@ -837,7 +837,10 @@ func (r *RunLog) StartRunOutcome(rec TriggerRecord, b ExecutorBinding) (out Star
 	}
 
 	normalizeStartTime(&rec)
-	if r.opts.ChatRequest != nil && rec.Type == ChatTaskEvent && rec.Route == "workflows/simple-shot" && rec.ReplayOf == 0 {
+	if rec.Type == ChatTaskEvent && rec.ReplayOf == 0 && (rec.Route != "workflows/simple-task" || r.resolveStartRoute(rec.Route) != rec.Route) {
+		return StartOutcome{Reason: "chat-task-route-mismatch"}
+	}
+	if r.opts.ChatRequest != nil && rec.Type == ChatTaskEvent && rec.ReplayOf == 0 {
 		request, err := r.opts.ChatRequest(rec)
 		if err != nil {
 			return StartOutcome{Reason: err.Error()}

@@ -22,7 +22,7 @@
 | ⑥ | 点「提交安装」 | 头部显示执行模式（模拟/实际执行）；实际执行时步骤 `mock=false` 且 result 是真实命令输出 | 未通（#241） |
 | ⑦ | 装完 | `curl :36711/v1/version` 有版本；`#/home` 可打开；`#/chat` 发一句话能进 `#/session/<id>` 并拿到回复 | 部分（本系统自身未由页面装出：#243） |
 | ⑧ | 故意失败一次（镜像不存在/端口占用） | 失败步标红 + lastError 原文；已起的容器被回滚（页面显示「已回滚 N 项（容器 X / 镜像 Y）」）；有「重试这一步」；run history 有 rollback 行 | 已实现（#242；单测覆盖，真机 docker 待复验） |
-| ⑨ | 装完看 `#/workflows` | 有 `default-task` 的安装 run（involved=Task/global/install-*），可点进详情看相位历史 | 通（#237） |
+| ⑨ | 装完看 `#/workflows` | 有 `install-task` 的安装 run（involved=Task/global/install-*），可点进详情看相位历史 | 通（#237） |
 
 ## 反向判据（出现即缺陷）
 - 页面写着「正在装 / 100% / Done」，但机器上没有任何新容器 → 模拟执行未标注（#241）。

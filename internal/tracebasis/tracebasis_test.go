@@ -118,7 +118,7 @@ func TestBuiltinWorkflowDeclaredAnchors(t *testing.T) {
 			t.Fatalf("%s 应带权威章节锚：%+v", n, d.Verifies[0])
 		}
 	}
-	for _, n := range []string{"simple-shot", "watch-only", "custom-flow", ""} {
+	for _, n := range []string{"simple-shot", "default-task", "watch-only", "custom-flow", ""} {
 		if !BuiltinWorkflowDeclared(n).Empty() {
 			t.Fatalf("不在册名 %q 不得编造设计关联", n)
 		}

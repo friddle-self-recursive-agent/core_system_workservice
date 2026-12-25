@@ -11,7 +11,7 @@ func TestAppendHistoryExternalRollbackRow(t *testing.T) {
 	runs := NewRunLog(nil)
 	runs.StartRun(TriggerRecord{
 		EventID: "setup-install-1", Type: "TaskStateChanged", DedupKey: "setup/install-1",
-		Source: "setup", Involved: "Task/global/install-1", Route: "workflows/default-task",
+		Source: "setup", Involved: "Task/global/install-1", Route: "workflows/install-task",
 		At: time.Now(), ReceivedAt: time.Now(),
 	}, ExecutorBinding{})
 	st := runs.State()

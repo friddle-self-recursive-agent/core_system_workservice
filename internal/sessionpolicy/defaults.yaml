@@ -178,7 +178,7 @@ workflow_run_policy:
   type: rule
   enabled: true
   refRules: [DesignDoc/cored-builtin/concepts/workflow.md]
-  oneShotRef: Workflow/global/simple-shot
+  oneShotRef: Workflow/global/simple-task
   sharedWorkflowsOnly: false
 TaskTemplates:
   develop-feature:

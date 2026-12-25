@@ -8,7 +8,7 @@ func TestDistTiers(t *testing.T) {
 	if len(def) != 3 {
 		t.Fatalf("标准版核心内置应仅三，得 %v", def)
 	}
-	for _, n := range []string{"simple-shot", "builtin-devops-core", "core-system-developer-loop"} {
+	for _, n := range []string{"simple-task", "builtin-devops-core", "core-system-developer-loop"} {
 		if DistTier(n) != DistBuiltinDefault || !InStandardDist(n) {
 			t.Fatalf("%s 应 builtin-default 在标准发行面", n)
 		}

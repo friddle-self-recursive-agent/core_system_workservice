@@ -418,7 +418,7 @@ spec:
     - {kind: Workflow, builtin: true, storage: "global/workflows/<name>.yaml | systems/<s>/workflows/<name>.yaml"}
   runtime:
     workflows:
-      builtin: [core-system-developer-loop, default-task]
+      builtin: [core-system-developer-loop, install-task]
 `
 	sch := testSchemeRaw(t, schRaw)
 	if got := sch.BuiltinWorkflows(); len(got) != 2 {

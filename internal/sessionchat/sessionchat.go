@@ -272,7 +272,7 @@ type Service struct {
 	WorkflowAuthoring *WorkflowAuthoring
 	ModeSources       func(context.Context, Mode) ([]WorkflowSource, error)
 
-	// ChatTasks ChatTaskSubmitted 发布面（#451 default-task v2 chat M2 直达——nil=通道
+	// ChatTasks ChatTaskSubmitted 发布面（#451 simple-task 直达——nil=通道
 	// 关断，任务句式回执诚实形态不派单；装配=eventpub.Publisher.PublishAs 桥）。
 	ChatTasks ChatTaskPublisher
 	// ChatTools 会话只读工具执行面（2026-12-25 工具接线——nil=工具环关断，仅 ask 问句；

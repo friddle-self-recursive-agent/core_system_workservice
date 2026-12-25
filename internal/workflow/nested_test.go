@@ -15,14 +15,14 @@ import (
 func TestNestedWorkflowInheritsArchivedTrigger(t *testing.T) {
 	parent := RunRecord{Run: 99, Workflow: "intake", EventID: "event-source", Involved: "Deployment/global/demo"}
 	runs := NewRunLog(&RunOptions{
-		Installed: func(name string, nested bool) bool { return name == "simple-shot" && nested },
+		Installed: func(name string, nested bool) bool { return name == "simple-task" && nested },
 	})
-	manual := runs.StartRunOutcome(TriggerRecord{Route: "workflows/simple-shot", Source: "manual"}, ExecutorBinding{})
+	manual := runs.StartRunOutcome(TriggerRecord{Route: "workflows/simple-task", Source: "manual"}, ExecutorBinding{})
 	if manual.Accepted || manual.Reason != "workflow-not-installed" {
 		t.Fatalf("nested-only workflow accepted manual start: %+v", manual)
 	}
 	id, ok, why := runs.StartChildRunOutcome(parent, ChildRunSpec{
-		Key: "ref-repair", Workflow: "simple-shot", UseParentEvent: true,
+		Key: "ref-repair", Workflow: "simple-task", UseParentEvent: true,
 	})
 	if !ok {
 		t.Fatalf("nested repair was rejected: %s", why)

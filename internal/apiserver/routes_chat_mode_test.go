@@ -222,3 +222,24 @@ func TestChatCredentialCodexBoundToLoginAndNoResidue(t *testing.T) {
 		t.Fatalf("stored=%d calls=%d err=%v", len(rows), f.loginCount, err)
 	}
 }
+
+func TestTaskModeKeepsDeclaredReadTools(t *testing.T) {
+	d := &deps{o: &options{}, objects: &fakeObjects{}}
+	raw := `kind: ChatMode
+metadata: {scope: global, name: chat-mode-task}
+spec:
+  mode: task
+  enable: true
+  designRef: DesignDoc/cored-builtin/chat-modes/task.md
+  refRules: [DesignDoc/cored-builtin/concepts/rule.md]
+  refDocs: [DesignDoc/cored-builtin/concepts/workflow.md]
+  prompt: 核对任务范围
+  tools: [context.find, run.read, event.read, log.read, ops.read, provider.read, secret.status, task.submit]
+`
+	if err := d.validateChatMode([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.validateChatMode([]byte(strings.Replace(raw, "run.read", "unregistered.write", 1))); err == nil {
+		t.Fatal("accepted unknown tool")
+	}
+}

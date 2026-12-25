@@ -61,7 +61,7 @@ func assembleProjectGuide(fl *coredFlags, sch *scheme.Scheme, svc *setup.Service
 		now := time.Now().UTC()
 		rec := workflow.TriggerRecord{EventID: fmt.Sprintf("guide-%s-%d", name, now.UnixNano()),
 			Type: workflow.ProjectGuideEvent, Source: "manual", Involved: "ServiceDesc/global/" + name,
-			Route: "workflows/simple-shot", At: now, ReceivedAt: now, Level: "info"}
+			Route: "workflows/simple-task", At: now, ReceivedAt: now, Level: "info"}
 		result := runs.StartRunOutcome(rec, workflow.ExecutorBinding{})
 		if !result.Accepted {
 			return 0, fmt.Errorf("引导运行未受理：%s", result.Reason)
@@ -72,7 +72,7 @@ func assembleProjectGuide(fl *coredFlags, sch *scheme.Scheme, svc *setup.Service
 	g.Record = func(run int64, on, note string) { runs.AppendHistory(run, on, note) }
 	g.FinishRun = func(run int64) {
 		now := time.Now().UTC()
-		runs.ResumeSignal(workflow.TriggerRecord{Type: schemelib.EventTypeApprovalGranted, Involved: "Workflow/global/simple-shot",
+		runs.ResumeSignal(workflow.TriggerRecord{Type: schemelib.EventTypeApprovalGranted, Involved: "Workflow/global/simple-task",
 			TargetRun: run, Source: "manual", At: now, ReceivedAt: now, Note: "工作流 Ask 和项目资料已提交"})
 		runs.Advance()
 	}

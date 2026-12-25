@@ -52,7 +52,7 @@ func ResolveProviderName(name, defaultOrg string) string {
 type OpsSpec struct {
 	Name         string            // ops 名（Agent/TaskScheme 引用它）
 	Workservice  string            // v0.13 A53：指向 WorkService（原 Provider 字段）
-	Workflow     string            // 绑定的 Workflow（缺省 default-task，A26）
+	Workflow     string            // 绑定的 Workflow（由连接器配置指定）
 	Config       map[string]string // endpoint 等（值可为 ref: 引用）
 	AuthProvider string            // v0.8：鉴权走 Provider.auth.secret（Credential 已删，A40）
 	Ops          []string          // 提供的功能（op 子集）

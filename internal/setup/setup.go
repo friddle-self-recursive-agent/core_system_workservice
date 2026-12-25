@@ -3,14 +3,14 @@
 // 现象：裸机首启（无 --scheme / scheme 文件不存在 / 无 Provider 对象）时 cored 直接
 // 「缺少 scheme 路径」退出，页面打不开，任何配置都无从下手。用户裁决（2026-12-02）：
 // 什么都没有做时默认落「初始化引导页」——问 key、测 key、LLM 解析安装指南、问目标与
-// 规模、联网推荐组件，提交后落 Task 由内置 default-task 流程把安装过程走完。
+// 规模、联网推荐组件，提交后落 Task 由内置 install-task 流程把安装过程走完。
 //
 // 本包只做三件事，全部无旁路：
 //  1. 首启基线：内置默认 scheme（go:embed default_scheme.yaml）让 cored 能起服务；
 //     初始化提交时把它写到 --scheme 指向的路径（磁盘可见、可改、可审）。
 //  2. 向导数据面：/v1/setup/{state,llm/test,guide,recommend,apply,install}。
 //     key 只落秘密库（secretstore，值不回显）；对象只走 apply 引擎（Provider/Task）。
-//  3. 安装执行：按 default-task 相位词（Analyzing/Planning/Executing/Verifying/Reporting）
+//  3. 安装执行：按 install-task 相位词（Analyzing/Planning/Executing/Verifying/Reporting）
 //     逐步骤推进，每步是一次 MCP 模拟调用。
 package setup
 
@@ -118,7 +118,7 @@ type MCPCall struct {
 	MS     int64          `json:"ms"`
 }
 
-// Step 安装步骤（phase=default-task 相位词：Analyzing/Planning/Executing/Verifying/Reporting）。
+// Step 安装步骤（phase=install-task 相位词：Analyzing/Planning/Executing/Verifying/Reporting）。
 type Step struct {
 	ID     string   `json:"id"`
 	Title  string   `json:"title"`
@@ -191,7 +191,7 @@ type State struct {
 	Components   []Component `json:"components,omitempty"`
 	Steps        []Step      `json:"steps,omitempty"`
 	Task         string      `json:"task,omitempty"`
-	Run          int64       `json:"run,omitempty"` // default-task run 序号（#237：进度真值可下钻）
+	Run          int64       `json:"run,omitempty"` // install-task run 序号（#237：进度真值可下钻）
 	SchemePath   string      `json:"schemePath,omitempty"`
 	StartedAt    string      `json:"startedAt,omitempty"`
 	FinishedAt   string      `json:"finishedAt,omitempty"`
@@ -218,7 +218,7 @@ type SecretWriter interface {
 }
 
 // RunDriver 安装 run 驱动面（cored 装配；nil=不落 run 记录，setup.json 为唯一进度源）。
-// 契约：Start 受理一条 default-task run；Advance 走引擎逐段推进并返回当前相位/状态
+// 契约：Start 受理一条 install-task run；Advance 走引擎逐段推进并返回当前相位/状态
 // （闸锚自动按「提交安装」这次人工批准续行）。实现不得在引擎锁内回调。
 type RunDriver interface {
 	Start(task, target, scale string) (int64, error)
@@ -757,7 +757,7 @@ func (s *Service) applyTask(ctx context.Context, name, target, scale string, com
 	var b strings.Builder
 	b.WriteString("apiVersion: core/v1\nkind: Task\nmetadata:\n  name: " + name + "\n  scope: global\n")
 	b.WriteString("spec:\n  title: \"" + escapeYAML("首次安装（"+target+" / "+scale+"）") + "\"\n")
-	b.WriteString("  summary: \"" + escapeYAML("安装向导提交：按 default-task 相位落 "+fmt.Sprint(len(comps))+" 个组件") + "\"\n")
+	b.WriteString("  summary: \"" + escapeYAML("安装向导提交：按 install-task 相位落 "+fmt.Sprint(len(comps))+" 个组件") + "\"\n")
 	b.WriteString("  source: manual\n  priority: high\n  agent: " + ProviderName + "\n")
 	b.WriteString("status:\n  phase: queued\n  attempts: 0\n  lastAction: 已受理，等安装步骤推进\n")
 	_, err := s.Applier.Apply(ctx, &repository.Object{Kind: schemelib.KindTask, Scope: "global", Name: name,
@@ -765,9 +765,9 @@ func (s *Service) applyTask(ctx context.Context, name, target, scale string, com
 	return err
 }
 
-// runInstall 按 default-task 相位推进安装（MCP 模拟调用；每步落盘可读）。
+// runInstall 按 install-task 相位推进安装（MCP 模拟调用；每步落盘可读）。
 func (s *Service) runInstall() {
-	// 相位与 default-task run 同步推进（#237）：每一步先记向导相位，再把 run 推到同一相位。
+	// 相位与 install-task run 同步推进（#237）：每一步先记向导相位，再把 run 推到同一相位。
 	s.enterPhase("Analyzing", "解析安装目标与规模", 400*time.Millisecond)
 	s.enterPhase("Planning", "把组件拆成可执行步骤", 300*time.Millisecond)
 	s.enterPhase("Executing", "逐步执行安装步骤（MCP 模拟调用）", 0)
@@ -1355,7 +1355,7 @@ func componentOfLocked(comps []Component, id string) Component {
 	return Component{Name: name}
 }
 
-// BuildSteps 组件 → 安装步骤（三轮：取镜像 / 起服务 / 健康探查；相位词与 default-task 同名）。
+// BuildSteps 组件 → 安装步骤（三轮：取镜像 / 起服务 / 健康探查；相位词与 install-task 同名）。
 // #243 升级组件在健康后多一拍 cleanup（健康通过才清理上一版本容器）。
 func BuildSteps(comps []Component) []Step {
 	out := make([]Step, 0, len(comps)*4)

@@ -1,10 +1,10 @@
 // setup_runs.go —— 安装进程挂到真 run 上（issue #237）。
 //
 // 现象：初始化向导的安装进度只写 Task 对象与 setup.json，「流程运行」页看不到任何 run——
-// 用户要的「default-task 内置 workflow 把安装过程落地」只剩相位词借用，没有真运行记录。
+// 用户要的「install-task 内置 workflow 把安装过程落地」只剩相位词借用，没有真运行记录。
 //
 // 本文件把 RunLog 的三个既有入口接成安装驱动面（零新语义、零旁路判定）：
-//   - StartRun：以 route=workflows/default-task 受理一条 run（受理即沿序列前进到 Analyzing）；
+//   - StartRun：以 route=workflows/install-task 受理一条 run（受理即沿序列前进到 Analyzing）；
 //   - Advance：走引擎自己的逐段推进器（查表 advance 边）；
 //   - ResumeSignal：落到闸锚 AwaitingApproval 时，用「提交安装」这一次人工动作作为
 //     ApprovalGranted 续行（不是绕过审批，是把人已点过的那次批准记进 run 历史）。
@@ -23,7 +23,7 @@ type installRuns struct {
 	rl *workflow.RunLog
 }
 
-// Start 受理一条 default-task run 并返回 run 序号（受理即前进到第二相位）。
+// Start 受理一条 install-task run 并返回 run 序号（受理即前进到第二相位）。
 func (a *installRuns) Start(task, target, scale string) (int64, error) {
 	if a == nil || a.rl == nil {
 		return 0, fmt.Errorf("run 引擎未装配")
@@ -39,12 +39,12 @@ func (a *installRuns) Start(task, target, scale string) (int64, error) {
 		Level:      "info",
 		At:         now,
 		ReceivedAt: now,
-		Route:      "workflows/default-task",
+		Route:      "workflows/install-task",
 		CC:         "",
 	}, workflow.ExecutorBinding{})
 	id := a.maxRun()
 	if id <= before {
-		return 0, fmt.Errorf("run 未落环（route=workflows/default-task 未解析出相位？）")
+		return 0, fmt.Errorf("run 未落环（route=workflows/install-task 未解析出相位？）")
 	}
 	return id, nil
 }
@@ -61,7 +61,7 @@ func (a *installRuns) Advance(runID int64) (string, string) {
 		// 记进 run 历史（resume 走的是引擎声明表里的审批边，不是直改相位）。
 		a.rl.ResumeSignal(workflow.TriggerRecord{
 			EventID: "setup-approve-" + fmt.Sprint(runID), Type: schemelib.EventTypeApprovalGranted,
-			Involved: "Workflow/global/default-task", TargetRun: runID, Source: "setup",
+			Involved: "Workflow/global/install-task", TargetRun: runID, Source: "setup",
 			At: time.Now(), ReceivedAt: time.Now(),
 		})
 		a.rl.Advance()

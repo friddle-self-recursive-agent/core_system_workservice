@@ -822,7 +822,7 @@ func (s *Scheme) OpenAICLIRuntime() map[string]any {
 	return raw
 }
 
-// IsUndeletableWorkflow 判定给定 workflow 名称是否受内置不可删除保护（core-system-developer-loop / default-task）。
+// IsUndeletableWorkflow 判定给定 workflow 名称是否受内置不可删除保护（core-system-developer-loop / install-task）。
 func (s *Scheme) IsUndeletableWorkflow(name string) bool {
 	if name == "core-system-developer-loop" {
 		return true

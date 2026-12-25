@@ -1,7 +1,4 @@
-// docupdate451_decl_test.go —— #451 权威实例 YAML 对账：default-task v2（chat 直达
-// chat-direct 序列）与 doc-update-loop（DocWatch→CodeDiffReport→builtin-devops-core 引用）
-// 真节点/真边在册——防止「引擎有能力、权威 workflow 没声明」导致空运行（standalone 检出缺
-// 实例仓则 skip）。
+// Verify the external document update loop where installed.
 package workflow
 
 import (
@@ -19,64 +16,6 @@ func docUpdateLoopPath() string {
 		return filepath.Join(v, "examples", "workflows", "doc-update-loop.yaml")
 	}
 	return filepath.Join("..", "..", "..", "core_system_instance", "examples", "workflows", "doc-update-loop.yaml")
-}
-
-func defaultTaskV2Path() string {
-	if v := strings.TrimSpace(os.Getenv("CORE_SYSTEM_INSTANCE_DIR")); v != "" {
-		return filepath.Join(v, "examples", "workflows", "default-task.yaml")
-	}
-	return filepath.Join("..", "..", "..", "core_system_instance", "examples", "workflows", "default-task.yaml")
-}
-
-// TestDefaultTaskV2DeclChatDirect #451 §5：chat 直达入口（entry:ChatTaskSubmitted→
-// Analyzing）与 chat-direct 无闸序列在权威声明在册；经典链闸保留。
-func TestDefaultTaskV2DeclChatDirect(t *testing.T) {
-	raw, err := os.ReadFile(defaultTaskV2Path())
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			t.Skipf("权威 workflow YAML 不可达（standalone 检出）: %s", defaultTaskV2Path())
-		}
-		t.Fatal(err)
-	}
-	if err := ValidateDecl(raw, nil); err != nil {
-		t.Fatalf("default-task v2 声明未过准入: %v", err)
-	}
-	var doc struct {
-		Spec struct {
-			EntryPoints []struct {
-				Node   string   `yaml:"node"`
-				Events []string `yaml:"events"`
-			} `yaml:"entryPoints"`
-			Transitions []struct {
-				From string `yaml:"from"`
-				On   string `yaml:"on"`
-				To   string `yaml:"to"`
-			} `yaml:"transitions"`
-		} `yaml:"spec"`
-	}
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		t.Fatal(err)
-	}
-	sawChatEntry := false
-	for _, ep := range doc.Spec.EntryPoints {
-		for _, ev := range ep.Events {
-			if ev == ChatTaskEvent {
-				sawChatEntry = true
-			}
-		}
-	}
-	if !sawChatEntry {
-		t.Fatalf("default-task v2 缺 ChatTaskSubmitted 入口（chat M2 直达面缺席）")
-	}
-	sawChatDirectEdge := false
-	for _, tr := range doc.Spec.Transitions {
-		if tr.From == "Idle" && tr.On == "entry:"+ChatTaskEvent && tr.To == "Analyzing" {
-			sawChatDirectEdge = true
-		}
-	}
-	if !sawChatDirectEdge {
-		t.Fatalf("default-task v2 缺 entry:ChatTaskSubmitted 迁移行（引擎表驱动查不中=零动作停）")
-	}
 }
 
 // TestDocUpdateLoopDeclWiresChain #451 §6：doc-update-loop 判断面（CodeDiffReport 触发、
