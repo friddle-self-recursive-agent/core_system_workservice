@@ -53,6 +53,12 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	if len(report.Missing) == 0 {
 		return nil
 	}
+	// A probe-only gap can never be fixed by an initialization session.
+	for _, gap := range report.Missing {
+		if !gap.CanInitialize {
+			return fmt.Errorf("缺少节点依赖 %s，未声明安装动作", gap.Name)
+		}
+	}
 	if r.agent == nil {
 		return fmt.Errorf("节点缺依赖，初始化 Agent 未接入")
 	}

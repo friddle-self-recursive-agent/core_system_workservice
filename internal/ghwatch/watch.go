@@ -70,6 +70,10 @@ func ghIssueWatchConfig(runtime map[string]any) (Config, bool) {
 	if !ok {
 		return Config{}, false
 	}
+	// Absent retains legacy opt-in by interval and repository list.
+	if value, present := m["enabled"]; present && value != true {
+		return Config{}, false
+	}
 	cfg := Config{}
 	if v, ok := m[ghscheme.IssueWatchFieldInterval].(string); ok {
 		cfg.Interval = v

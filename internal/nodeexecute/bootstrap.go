@@ -41,8 +41,12 @@ var (
 )
 
 func (s BootstrapSpec) Validate() error {
-	if len(s.Checks) == 0 || strings.TrimSpace(s.Initializer.AgentRef) == "" ||
-		strings.TrimSpace(s.Initializer.Connector) == "" || strings.TrimSpace(s.Initializer.Prompt) == "" {
+	requireAgent := s.Initializer != (BootstrapAgent{})
+	for _, check := range s.Checks {
+		requireAgent = requireAgent || strings.TrimSpace(check.Install) != ""
+	}
+	if len(s.Checks) == 0 || requireAgent && (strings.TrimSpace(s.Initializer.AgentRef) == "" ||
+		strings.TrimSpace(s.Initializer.Connector) == "" || strings.TrimSpace(s.Initializer.Prompt) == "") {
 		return fmt.Errorf("bootstrap 需要检查项及初始化 Agent 引用、连接器和 prompt")
 	}
 	seen := map[string]bool{}

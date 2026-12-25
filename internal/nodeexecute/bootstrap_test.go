@@ -52,3 +52,18 @@ func TestBootstrapRequiresCompleteProbeResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeOnlyBootstrap(t *testing.T) {
+	s := BootstrapSpec{Checks: []BootstrapCheck{{Name: "compiler", Command: "go"}}}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ProbeBootstrap(t.Context(), s, func(context.Context, string) ([]byte, error) { return []byte("compiler\n_bootstrap_complete\n"), nil })
+	if err != nil || len(report.Missing) != 1 || report.Missing[0].CanInitialize {
+		t.Fatalf("%+v %v", report, err)
+	}
+	s.Checks[0].Install = "exit 1"
+	if s.Validate() == nil {
+		t.Fatal("executable installer accepted without initializer")
+	}
+}

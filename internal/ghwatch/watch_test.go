@@ -274,3 +274,21 @@ func TestChannelDiagnosisWordforms(t *testing.T) {
 		t.Fatalf("token 在场形态不符: %q", d)
 	}
 }
+
+func TestExplicitDisableOverridesValidLegacyWatch(t *testing.T) {
+	cfg := map[string]any{"interval": "2m", "repos": []any{"example/demo"}}
+	rt := map[string]any{SchemeConfigKey: cfg}
+	if _, ok := ghIssueWatchConfig(rt); !ok {
+		t.Fatal("legacy configuration no longer works")
+	}
+	for _, value := range []any{false, "false", nil} {
+		cfg["enabled"] = value
+		if _, ok := ghIssueWatchConfig(rt); ok {
+			t.Fatal("disabled or invalid setting started a watcher")
+		}
+	}
+	cfg["enabled"] = true
+	if _, ok := ghIssueWatchConfig(rt); !ok {
+		t.Fatal("valid enabled watch rejected")
+	}
+}
