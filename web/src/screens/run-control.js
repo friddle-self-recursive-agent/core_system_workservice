@@ -115,6 +115,11 @@ export function manualControlCardHtml(run, tr0) {
   const r = run || {};
   if (!r || String(r.status || '') !== 'suspended') return '';
   if (String(r.phase || '') === 'AwaitingApproval') return ''; // 审批闸——批准/驳回通路有专属入口
+  if (r.planManaged || r.runRequest?.stage) {
+    const system = r.runRequest?.system || /^ChangePlan\/([^/]+)\//.exec(r.involved || '')?.[1];
+    const route = '#/concepts?tab=plans' + (system ? '&system=' + encodeURIComponent(system) : '');
+    return '<div class="mb-4"><a class="lk" href="' + esc(route) + '">' + esc(t('查看变更计划')) + '</a></div>';
+  }
   const acts = runRescueActionsOf(r);
   const why = String(r.suspendWhy || '');
   if (!acts.length && !['service', 'inner-agent', 'connectops', 'nodeExecute', 'plan-session', 'fanout', 'escalate-pause', ''].includes(why)) return '';

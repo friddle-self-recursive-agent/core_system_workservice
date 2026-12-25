@@ -77,7 +77,7 @@ func (d *deps) oneShotRun(w http.ResponseWriter, r *http.Request) {
 		if !runScopeAllowed(d, w, r, src.WorkflowScope) {
 			return
 		}
-		if src.HasReviewedInputs() || src.RunRequest != nil && src.RunRequest.Stage != "" || strings.HasPrefix(src.Involved, "ChangePlan/") {
+		if src.PlanManaged() || strings.HasPrefix(src.Involved, "ChangePlan/") {
 			fail(409, "计划管理的运行请通过 SystemLoop 处理")
 			return
 		}

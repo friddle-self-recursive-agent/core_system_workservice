@@ -62,7 +62,9 @@ func suspendedStallGateApplies(run *RunRecord) bool {
 	if run.operatorPaused || run.Status != RunSuspended {
 		return false
 	}
-	if run.SuspendWhy == SuspendAgentCLI {
+	// The generic probe falls back to skip, then terminal failure. Both
+	// decisions must stay with the plan while its evidence is outstanding.
+	if run.PlanManaged() || run.SuspendWhy == SuspendAgentCLI {
 		return false
 	}
 	return Phase(run.Phase) != AwaitingApproval

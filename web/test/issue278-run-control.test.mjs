@@ -19,6 +19,16 @@ import { runInterventionsOf } from '../src/screens/run-trace.js';
 const waitingService = { run: 26916, status: 'suspended', phase: 'Executing', suspendWhy: 'service' }; // 常规等待态（无悬挂投影）
 const stuckService = { ...waitingService, suspendedFor: '2h13m' };
 
+test('变更计划管理的阶段仅由计划恢复，不展示跳过或重派入口', () => {
+  for (const binding of [{ planManaged: true }, { runRequest: { stage: 'bootstrap' } }]) {
+    const run = { ...stuckService, involved: 'ChangePlan/example/change-a', ...binding };
+    assert.match(manualControlCardHtml(run), /#\/concepts\?tab=plans&amp;system=example/);
+    assert.deepEqual(runRescueActionsOf(run), []);
+    assert.doesNotMatch(manualControlCardHtml(run), /data-run-manual|data-np-save|data-plan-save/);
+  }
+  assert.deepEqual(runRescueActionsOf({ ...stuckService, runRequest: { intent: 'review' } }), ['skip', 'respawn']);
+});
+
 test('#278/#326 常规等待态不出急救刀（卡死/超时才展开）', () => {
   assert.deepEqual(runRescueActionsOf(waitingService), []);
   assert.equal(isRunStuck(waitingService), false);

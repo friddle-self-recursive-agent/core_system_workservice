@@ -199,6 +199,7 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 			"approvalMode": rec.ApprovalMode, "suspendWhy": rec.SuspendWhy,
 			"parentRun": rec.ParentRun, "subRuns": rec.SubRuns, "replayOf": rec.ReplayOf, "controls": d.runControls(rec), "runRequest": rec.RunRequest,
+			"planManaged":    rec.PlanManaged(),
 			"deliveryStatus": rec.DeliveryStatus,
 			"history":        historyRowsPayload(rec.History),
 			"llmSnapshots":   llmSnapshotsPayload(rec.LLMSnapshots),
