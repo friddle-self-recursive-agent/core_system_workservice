@@ -102,14 +102,20 @@ func TestRenderObjectMarkdownAndDiff(t *testing.T) {
 		t.Fatalf("markdown 渲染 code=%d body=%s", resp.StatusCode, body)
 	}
 	// diff=prev：同 target 上一版 r1。
-	resp2, _ := http.Get(ts.URL + "/v1/render/VerifyReport/global/r2?format=markdown&diff=prev")
+	resp2, err := http.Get(ts.URL + "/v1/render/VerifyReport/global/r2?format=markdown&diff=prev")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp2.Body.Close()
 	b2 := readAllBody(t, resp2)
 	if resp2.StatusCode != 200 || !strings.Contains(b2, "diffFrom") {
 		t.Fatalf("diff=prev body=%s", b2)
 	}
 	// html 形态 + 默认 DocumentDiff markdown。
-	resp3, _ := http.Get(ts.URL + "/v1/render/VerifyReport/global/r2?format=html")
+	resp3, err := http.Get(ts.URL + "/v1/render/VerifyReport/global/r2?format=html")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp3.Body.Close()
 	if !strings.Contains(readAllBody(t, resp3), "text/html") {
 		t.Fatalf("html mime 缺席")
@@ -120,25 +126,37 @@ func TestRenderHonestAbsence(t *testing.T) {
 	ts := renderServer(t, renderFixtures())
 	defer ts.Close()
 	// 未注册 kind = 400 形态闸。
-	resp, _ := http.Get(ts.URL + "/v1/render/NopeKind/global/x?format=markdown")
+	resp, err := http.Get(ts.URL + "/v1/render/NopeKind/global/x?format=markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("未注册 kind code=%d want 400", resp.StatusCode)
 	}
 	// 对象缺席 = 404。
-	resp2, _ := http.Get(ts.URL + "/v1/render/VerifyReport/global/ghost?format=markdown")
+	resp2, err := http.Get(ts.URL + "/v1/render/VerifyReport/global/ghost?format=markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("对象缺席 code=%d want 404", resp2.StatusCode)
 	}
 	// 格式缺席 = 404（DocumentDiff 无 html 形态）。
-	resp3, _ := http.Get(ts.URL + "/v1/render/DocumentDiff/global/d1?format=html")
+	resp3, err := http.Get(ts.URL + "/v1/render/DocumentDiff/global/d1?format=html")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp3.Body.Close()
 	if resp3.StatusCode != http.StatusNotFound {
 		t.Fatalf("格式缺席 code=%d want 404", resp3.StatusCode)
 	}
 	// 非 GET = 405（mux 方法闸）。
-	resp4, _ := http.Post(ts.URL+"/v1/render/VerifyReport/global/r2", "application/json", strings.NewReader("{}"))
+	resp4, err := http.Post(ts.URL+"/v1/render/VerifyReport/global/r2", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp4.Body.Close()
 	if resp4.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("POST code=%d want 405", resp4.StatusCode)
@@ -157,25 +175,37 @@ func TestAssetsRouteGateAndServe(t *testing.T) {
 	ts := renderServer(t, renderFixtures(), WithAssetRoots([]string{root}))
 	defer ts.Close()
 	// 合法取图。
-	resp, _ := http.Get(ts.URL + "/v1/assets/r1/01-login.png")
+	resp, err := http.Get(ts.URL + "/v1/assets/r1/01-login.png")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 || readAllBody(t, resp) != "PNGDATA" {
 		t.Fatalf("合法 asset code=%d", resp.StatusCode)
 	}
 	// 路径穿越（编码形态绕 mux 清洗）= 拒绝。
-	resp2, _ := http.Get(ts.URL + "/v1/assets/..%2F..%2Fetc%2Fpasswd")
+	resp2, err := http.Get(ts.URL + "/v1/assets/..%2F..%2Fetc%2Fpasswd")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp2.Body.Close()
 	if resp2.StatusCode != http.StatusNotFound {
 		t.Fatalf("穿越 code=%d want 404", resp2.StatusCode)
 	}
 	// file:// 绝对路径逃逸=拒绝。
-	resp3, _ := http.Get(ts.URL + "/v1/assets/file://%2Fetc%2Fpasswd")
+	resp3, err := http.Get(ts.URL + "/v1/assets/file://%2Fetc%2Fpasswd")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp3.Body.Close()
 	if resp3.StatusCode != http.StatusNotFound {
 		t.Fatalf("绝对逃逸 code=%d want 404", resp3.StatusCode)
 	}
 	// 根外白名单缺席文件=404。
-	resp4, _ := http.Get(ts.URL + "/v1/assets/r1/ghost.png")
+	resp4, err := http.Get(ts.URL + "/v1/assets/r1/ghost.png")
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer resp4.Body.Close()
 	if resp4.StatusCode != http.StatusNotFound {
 		t.Fatalf("缺席 asset code=%d want 404", resp4.StatusCode)
