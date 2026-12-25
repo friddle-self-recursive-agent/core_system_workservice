@@ -77,7 +77,7 @@ export function loginScreenHtml(errorText = '') {
     '<form data-login-password="1">' +
     '<div class="login-sep"><span>' + esc(tr('使用账号密码')) + '</span></div>' +
     '<label class="small" for="login-password-user">' + esc(tr('账号')) + '</label>' +
-    '<input class="inp mono" id="login-password-user" required data-login-pw-user autocomplete="username" />' +
+    '<input class="inp mono" id="login-password-user" autocapitalize="none" spellcheck="false" required data-login-pw-user autocomplete="username" />' +
     '<label class="small" for="login-password-value">' + esc(tr('密码')) + '</label>' +
     '<input class="inp mono" id="login-password-value" type="password" required data-login-pw autocomplete="current-password" />' +
     '<div class="row gap mt-25">' +
@@ -255,7 +255,11 @@ export function render(el, ctx) {
         if (pwMsg) pwMsg.textContent = tr('未设置用户（密码凭据未初始化）——先用 token 登录');
         return;
       }
-      if (pwMsg) pwMsg.textContent = tr('登录失败：账号或密码不匹配');
+      if (pwMsg) {
+        pwMsg.textContent = r.status === 400 && r.data?.error === '登录名无效'
+          ? tr('登录名格式无效。请以英文字母或数字开头，只使用英文字母、数字、英文句点、下划线或连字符。')
+          : r.status === 401 ? tr('登录失败：账号或密码不匹配') : tr('登录请求失败，请稍后重试。');
+      }
     });
   }
 

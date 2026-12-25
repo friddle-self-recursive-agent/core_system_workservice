@@ -44,7 +44,7 @@ FROM docker.io/library/golang:1.26-bookworm AS ldap-cli
 # stand-user-system#3：部署侧实时 LDAP bind 的 cli 信封薄壳（public 仓，depth 1），
 # 独立阶段构建——不触碰主构建的 go.mod（主构建仍只依赖 connectops-gh）。
 WORKDIR /sus
-ARG LDAP_CLI_COMMIT=a8cc423ef6b5513a44c5962188adfa49c7e87770
+ARG LDAP_CLI_COMMIT=d2b4008c2c1400b1a9e83486a4342583f6e8bf8f
 RUN git init . \
   && git fetch --depth 1 https://github.com/friddle-self-recursive-agent/stand-user-system "$LDAP_CLI_COMMIT" \
   && git checkout --detach FETCH_HEAD \

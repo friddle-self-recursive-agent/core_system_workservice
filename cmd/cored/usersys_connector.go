@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -152,18 +153,16 @@ func (b *connectorAuthBridge) AuthSource(ctx context.Context, connector, op, use
 	payload := map[string]any{"uid": user, "password": password}
 	identity, err := b.directoryIdentity(ctx, user)
 	if err != nil || (identity != nil && identity.Connector != connector) {
+		log.Print("LDAP user-auth denied reason=invalid_binding")
 		return "", fmt.Errorf("LDAP 用户目录绑定无效")
 	}
 	if identity != nil {
 		payload["expectedEntryUUID"] = identity.EntryUUID
 	}
 	data, err := b.invokeLDAP(ctx, settings.LDAP, "user-auth", payload)
-	var reply struct {
-		Authenticated bool
-		EntryUUID     string
-	}
-	if err != nil || json.Unmarshal(data, &reply) != nil || !reply.Authenticated ||
-		(identity != nil && usersys.NormalizeDirectoryID(reply.EntryUUID) != identity.EntryUUID) {
+	if reason := ldapAuthFailure(data, err, identity); reason != "" {
+		// Never log payloads, connector error text, submitted names or directory IDs.
+		log.Printf("LDAP user-auth denied reason=%s", reason)
 		return "", fmt.Errorf("LDAP 认证未通过")
 	}
 	current, _, active := b.ldapScheme(connector)
@@ -178,6 +177,41 @@ func (b *connectorAuthBridge) AuthSource(ctx context.Context, connector, op, use
 		source += "/" + identity.EntryUUID
 	}
 	return source, nil
+}
+
+// ldapAuthFailure limits operational diagnostics to fixed codes from trusted
+// connector versions. The login API returns the same denial for every code.
+func ldapAuthFailure(data []byte, err error, identity *usersys.DirectoryIdentity) string {
+	if err != nil {
+		return "connector_error"
+	}
+	var reply struct {
+		Authenticated bool
+		EntryUUID     string
+		Failure       string
+	}
+	if json.Unmarshal(data, &reply) != nil {
+		return "invalid_response"
+	}
+	if !reply.Authenticated || reply.Failure != "" {
+		switch reply.Failure {
+		case "invalid_credentials", "insufficient_access", "entry_not_found", "timeout",
+			"directory_error", "entry_unreadable", "identity_unreadable", "identity_mismatch":
+			return reply.Failure
+		default:
+			return "authentication_denied"
+		}
+	}
+	if identity != nil {
+		id := usersys.NormalizeDirectoryID(reply.EntryUUID)
+		if id == "" {
+			return "identity_unreadable"
+		}
+		if id != identity.EntryUUID {
+			return "identity_mismatch"
+		}
+	}
+	return ""
 }
 
 func (b *connectorAuthBridge) authConnector(ctx context.Context, connector, op, user, password string) error {

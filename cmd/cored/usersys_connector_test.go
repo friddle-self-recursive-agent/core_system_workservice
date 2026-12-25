@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 )
 
 // fakeConnectorOpsRepo ConnectorOps 声明读面假体。
@@ -174,5 +175,28 @@ func TestConnectorAuthBridgeHTTP(t *testing.T) {
 		if err := invoke(); err == nil || strings.Contains(err.Error(), "account-fixture") {
 			t.Errorf("unexpected auth result for rejected response: %v", err)
 		}
+	}
+}
+
+func TestConnectorAuthBridgeLDAPFailureCodes(t *testing.T) {
+	binding := &usersys.DirectoryIdentity{EntryUUID: "710af6b9-4106-4854-b10f-3858a872c331"}
+	for _, tc := range []struct{ raw, want string }{
+		{`{"authenticated":false,"failure":"invalid_credentials"}`, "invalid_credentials"},
+		{`{"authenticated":false,"failure":"sensitive input"}`, "authentication_denied"},
+		{`{"authenticated":true,"failure":"identity_mismatch"}`, "identity_mismatch"},
+		{`{"authenticated":true}`, "identity_unreadable"},
+		{`{"authenticated":true,"entryUUID":"710af6b9-4106-4854-b10f-3858a872c332"}`, "identity_mismatch"},
+		{`{"authenticated":true,"entryUUID":"710AF6B9-4106-4854-B10F-3858A872C331"}`, ""},
+		{`not JSON`, "invalid_response"},
+	} {
+		if got := ldapAuthFailure([]byte(tc.raw), nil, binding); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+	if got := ldapAuthFailure(nil, errors.New("sensitive input"), binding); got != "connector_error" {
+		t.Fatalf("unbounded failure %q", got)
+	}
+	if got := ldapAuthFailure([]byte(`{"authenticated":true}`), nil, nil); got != "" {
+		t.Fatal(got)
 	}
 }

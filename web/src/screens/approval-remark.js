@@ -1,8 +1,7 @@
 /* approval-remark.js —— #8 审批批注面（2026-12-06 用户裁决）：
  * ① 批准/驳回默认必填批注（驳回恒必填；批准默认必填、localStorage 可配置豁免）——
  *    空批注确认按钮直接拒绝提交并内联提示，不再零理由放行/终止；
- * ② 批注输入框旁「LLM 生成」：基于本次 digest/判定上下文由 chat 通路生成一段判定理由
- *    草稿，人可改可弃；通路缺席=显式报错不装可用（与 docFix 同口径）；
+ * ② 批准时可明确选择生成批注并提交；驳回只起草，需另行确认。
  * ③ 批注随判定上行：run 闸=ApprovalGranted/Rejected 载荷 note 字段（#276 人工介入留痕，
  *    引擎落 approval_log）；草稿 Apply=reasonRef 携带批注（approval_log reasonRef 账面）。
  * 纯函数 node 直测 + 弹窗装配。 */
@@ -37,19 +36,22 @@ export function remarkValid(text) {
   return remarkOfText(text).length > 0;
 }
 
-/** 批注块 HTML（纯函数）：textarea + 「LLM 生成」按钮 + 内联提示槽。 */
+/** 批注块 HTML（纯函数）：手写批注和按判定类型区分的辅助操作。 */
 export function remarkBlockHtml(decision, contextText) {
   const req = remarkRequired(decision, approveExemptRead());
+  const approve = decision === 'approve';
+  const label = approve ? tr('审批通过[自动调用llm]') : tr('生成驳回理由草稿');
   return '<div class="ap-remark mt-25">' +
     '<div class="small mb-1"><b>' + esc(tr('批注')) +
     (req ? ' <span  class="kx-color-var-danger">*</span>' : '') + '</b> ' +
-    '<span class="small faint">' + esc(tr('判定理由必填，随判定入审批账，可追溯')) + '</span></div>' +
+    '<span class="small faint">' + esc(approve ? tr('自动生成批注后立即提交审批，也可以手写批注后确认。') : tr('驳回理由必填，确认后记入审批记录。')) + '</span></div>' +
     '<textarea class="inp kx-width-100 kx-min-height-5-5em kx-resize-vertical" data-ap-remark rows="3"  placeholder="' +
-    esc(tr('为什么批/为什么驳回（必填）——可手写，也可点「LLM 生成」出草稿后修改')) +
+    esc(approve ? tr('填写批准理由') : tr('填写驳回理由')) +
     '" data-ap-remark-ctx="' + esc(String(contextText == null ? '' : contextText).slice(0, 2000)) + '"></textarea>' +
     '<div class="mt-1 d-flex align-items-center gap-2">' +
-    '<button type="button" class="btn btn-secondary sm" data-ap-remark-llm>' + esc(tr('LLM 生成')) + '</button>' +
-    '<span class="small faint" data-ap-remark-hint></span></div></div>';
+    '<button type="button" class="btn sm ' + (approve ? 'btn-primary' : 'btn-secondary') +
+    '" data-ap-remark-llm>' + esc(label) + '</button>' +
+    '<span class="small faint" role="status" data-ap-remark-hint></span></div></div>';
 }
 
 /** LLM 生成批注提示词（纯函数）：判定上下文 → 一段人读判定理由（不编造未提供的事实）。 */
@@ -77,27 +79,36 @@ export function assistantTextOf(data) {
 /** LLM 生成批注：chat 通路（宿主优先、core 兜底）create→send→轮询 transcript；
  * 通路缺席/发送失败/超时=显式错误抛出（不装可用、不静默）。 */
 export async function llmGenerateRemark(decision, contextText, opts = {}) {
-  const f = resolveChatFaces();
+  const f = resolveChatFaces('create', 'send', 'transcript');
   if (!f || typeof f.create !== 'function' || typeof f.send !== 'function' || typeof f.transcript !== 'function') {
     throw new Error(tr('LLM 会话通路未注入——批注请手写。'));
   }
   const cr = await f.create();
+  opts.signal?.throwIfAborted();
   if (cr.status !== 200 || !cr.data || !cr.data.sessionId) {
     throw new Error(tr('LLM 会话创建失败（') + String(cr.status) + tr('）——批注请手写。'));
   }
   const sid = String(cr.data.sessionId);
-  const sr = await f.send(sid, llmRemarkPrompt(decision, contextText), 'queue');
-  if (sr.status !== 200) {
+  // Use text-only suggestions so quoted workflow commands cannot dispatch a task.
+  const prompt = llmRemarkPrompt(decision, contextText);
+  const sr = f.suggestDocument ? await f.suggestDocument(sid, prompt) : await f.send(sid, prompt, 'queue');
+  if (![200, 202].includes(sr.status) || sr.data?.ok === false) {
     throw new Error(tr('LLM 发送失败（') + String(sr.status) + tr('）——批注请手写。'));
   }
   const deadline = Date.now() + (Number(opts.timeoutMs) || 60000);
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 1500));
+    opts.signal?.throwIfAborted();
     const trs = await f.transcript(sid, 20);
-    if (trs.status === 200 && trs.data && Array.isArray(trs.data.events)) {
+    const events = trs.data?.events;
+    if (trs.status === 200 && Array.isArray(events)) {
+      const end = events.findLast(e => e.type === 'turn/end');
       const text = assistantTextOf(trs.data);
-      if (text) return remarkOfText(text);
+      if (events.some(e => e.type === 'notice/error') || (end && (end.data?.reason !== 'completed' || !text))) {
+        throw new Error(tr('批注生成失败，未提交。请重试或手写批注。'));
+      }
+      if (text && (end || !events.some(e => e.type === 'turn/start'))) return remarkOfText(text);
     }
+    await new Promise((r) => setTimeout(r, 1500));
   }
   throw new Error(tr('LLM 生成超时——批注请手写。'));
 }
@@ -123,21 +134,41 @@ export async function remarkConfirmModal(options = {}) {
   const okBtn = modal.querySelector('[data-cc-modal-ok]');
   modal.querySelector('[data-cc-modal-cancel]').addEventListener('click', close);
   const llmBtn = modal.querySelector('[data-ap-remark-llm]');
-  if (llmBtn) llmBtn.addEventListener('click', async () => {
-    llmBtn.disabled = true;
+  const cancel = new AbortController();
+  modal.addEventListener('hide.bs.modal', () => cancel.abort(), { once: true });
+  const approve = decision === 'approve';
+  const label = llmBtn.textContent;
+  // A handwritten approval must never be discarded by an automatic submission.
+  const syncButton = () => { llmBtn.disabled = approve && remarkValid(ta.value); };
+  ta.addEventListener('input', syncButton);
+  llmBtn.addEventListener('click', async () => {
+    if (llmBtn.disabled || cancel.signal.aborted || (approve && remarkValid(ta.value))) return;
+    llmBtn.disabled = okBtn.disabled = ta.readOnly = true;
     llmBtn.textContent = tr('生成中…');
+    hint.textContent = '';
     try {
-      const text = await llmGenerateRemark(decision, (ta && ta.getAttribute('data-ap-remark-ctx')) || '');
-      if (ta) ta.value = text;
-      if (hint) hint.textContent = tr('已生成草稿——可修改后提交');
+      const note = await llmGenerateRemark(decision, ta.getAttribute('data-ap-remark-ctx'), { signal: cancel.signal });
+      if (cancel.signal.aborted || !modal.isConnected) return;
+      if (!remarkValid(note)) throw new Error(tr('批注生成失败，未提交。请重试或手写批注。'));
+      if (approve) {
+        outcome = { ok: true, note };
+        close();
+        return;
+      }
+      ta.value = note;
+      hint.textContent = tr('已生成草稿——可修改后提交');
     } catch (e) {
-      if (hint) hint.textContent = String((e && e.message) || e);
+      if (!cancel.signal.aborted) hint.textContent = String(e?.message || e);
     } finally {
-      llmBtn.disabled = false;
-      llmBtn.textContent = tr('LLM 生成');
+      if (!cancel.signal.aborted) {
+        ta.readOnly = okBtn.disabled = false;
+        llmBtn.textContent = label;
+        syncButton();
+      }
     }
   });
   okBtn.addEventListener('click', () => {
+    if (okBtn.disabled || cancel.signal.aborted) return;
     const note = remarkOfText(ta && ta.value);
     if (remarkRequired(decision, approveExemptRead()) && !remarkValid(note)) {
       if (hint) hint.textContent = tr('批注必填——请填写判定理由后再提交。');
