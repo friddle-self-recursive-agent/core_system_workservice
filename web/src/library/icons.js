@@ -15,6 +15,7 @@ const paths = new Map(Object.entries({
   chatlist: 'M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 3v-4a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3ZM8 9h8M8 13h5',
   designdoc: 'M5 3h9l5 5v13H5zM14 3v6h5M9 12h6M9 16h5',
   obj: 'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10',
+  'object-editor': 'M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M8 16l1-4 9-9a2.12 2.12 0 0 1 3 3l-9 9-4 1Zm8-11 3 3',
   proposals: 'M9 21h6M9 17c0-3-4-4-4-8a7 7 0 0 1 14 0c0 4-4 5-4 8Z',
   secrets: 'M6 10V8a6 6 0 1 1 12 0v2M4 10h16v11H4zM12 14v3',
   'work-traces': 'M3 12a9 9 0 1 0 2-6L3 9m0-5v5h5m4-2v6l3 2',
@@ -33,7 +34,6 @@ const paths = new Map(Object.entries({
   'system/memory': 'M4 6c0-5 16-5 16 0s-16 5-16 0v12c0 5 16 5 16 0V6M4 12c0 5 16 5 16 0',
   'system/concurrency': 'M5 3v18M12 3v18M19 3v18M3 9h4m3 6h4m3-9h4',
   'system/scheme': 'M8 4H4v16h4M16 4h4v16h-4M9 10l-2 2 2 2m6-4 2 2-2 2',
-  'system/runtime': 'M3 6h5m5 0h8M3 18h9m5 0h4M8 4h5v4H8ZM12 16h5v4h-5Z',
 }));
 
 export function icon(name, fallback = '') {

@@ -78,7 +78,7 @@ function agentFields(providers, baseline) {
 function providerHint(services, value, chat) {
   if (!value) return t(chat ? '按会话规则自动选择 HTTP 模型服务。' : '未指定默认模型服务');
   const row = services.find(p => value === p.name || value === providerRef(p));
-  if (!row) return value.startsWith('Alias/') ? '<a href="#/system/aliases?q=' + esc(encodeURIComponent(value)) + '">' + t('查看别名指向') + '</a>' : t('当前目录中未找到此服务');
+  if (!row) return value.startsWith('Alias/') ? '<a href="#/aliases?q=' + esc(encodeURIComponent(value)) + '">' + t('查看别名指向') + '</a>' : t('当前目录中未找到此服务');
   const type = row.spec.kind || row.spec.type || row.spec.connector;
   if (!row.model || (chat && !isChatModel(row.spec))) {
     const ref = objRoute('Provider', row.scope || 'global', row.name);

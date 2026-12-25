@@ -75,7 +75,7 @@ test('系统、对象和运行时按使用场景归组，秘密管理与 Alias �
   const groups = Object.fromEntries([...treeSrc[0].matchAll(/\{ label: '([^']+)', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/g)]
     .map(([,name,items])=>[name,routes(items)]));
   assert.deepEqual(groups['系统管理'],['concepts','designdoc','work-traces']);
-  assert.deepEqual(groups['对象编辑'],['obj','tree','workflow-design','system/providers','secrets','aliases']);
+  assert.deepEqual(groups['对象编辑'],['obj','chatlist','tree','workflow-design','system/providers','secrets','aliases']);
   assert.deepEqual(groups['运行时'],['workflows','activity/events','activity/reports','activity/approvals','activity/sessions']);
   assert.doesNotMatch(treeSrc[0], /\['(?:welcome|skills|providers|connectors|report|builtins)',/);
   for(const route of ['approvals','chatlist','agent-design','proposals','tags','builtins','events']) {

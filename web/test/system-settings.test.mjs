@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { mountAliases } from '../src/screens/settings-aliases.js';
+import { render as renderSystem } from '../src/screens/system.js';
+import { SETTINGS_SECTIONS, SETTINGS_GROUPS } from '../src/core/settings-sections.js';
 import { mountParameters, runtimeFields, runtimePatch } from '../src/screens/settings-parameters.js';
 import { mountResource } from '../src/screens/system-resources.js';
 import { treeGroups } from '../src/screens/system-directory.js';
@@ -40,6 +42,23 @@ function fixture() {
   };
   return { api, writes };
 }
+
+test('Alias lives outside settings and both direct and bookmarked URLs retain the search', async t => {
+  assert.equal(Object.hasOwn(SETTINGS_SECTIONS, 'aliases'), false);
+  assert.equal(Object.hasOwn(SETTINGS_GROUPS.agents, 'aliases'), false);
+  assert.equal(Object.hasOwn(SETTINGS_GROUPS.scheme, 'runtime'), false);
+  for (const route of ['aliases', 'system']) {
+    const { host, find, window } = screen(t);
+    window.location.hash = '#/' + (route === 'aliases' ? 'aliases' : 'system/aliases') + '?q=active';
+    const { api } = fixture();
+    renderSystem(host, { api, route, params: route === 'aliases' ? {} : { section: 'aliases' } });
+    await tick();
+    assert.equal(find('h1').textContent, 'Alias 管理');
+    assert.equal(find('[type=search]').value, 'active');
+    assert.ok(find('[data-alias-list]'));
+    assert.equal(find('.settings-nav, [data-settings-guide]'), null);
+  }
+});
 
 test('Agent drafts keep their scope, initial revision and other fields across switches and consecutive saves', async t => {
   const { host, find, input, window } = screen(t, 'agents?object=team%2Fworker');

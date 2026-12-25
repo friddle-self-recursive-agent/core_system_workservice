@@ -33,7 +33,7 @@ const groupKey = r => r.scope + '/' + r.name;
 const rowViews = {
   documents: r => [r.title || r.path, [r.docType,r.path], designDocRoute(r), r.updatedAt],
   providers: r => [r.name, [r.scope,r.system === 'all' ? tr('共享') : r.system], objRoute('Provider',r.scope,r.name)],
-  aliases: r => [r.name,[r.scope],listRoute('system/aliases',{q:'Alias/'+groupKey(r)})],
+  aliases: r => [r.name,[r.scope],listRoute('aliases',{q:'Alias/'+groupKey(r)})],
   pools: r => [r.name,[r.scope],listRoute('system/pools',{object:groupKey(r)})],
   workflows: r => [r.name,[r.scope],objRoute('Workflow',r.scope,r.name)],
   agents: r => [r.name, [r.scope], listRoute('system/agents',{object:groupKey(r)})],
