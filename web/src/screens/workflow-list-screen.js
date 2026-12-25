@@ -381,7 +381,7 @@ export function listScreen(el, ctx) {
     const latest = h => h.startedAt ? String(h.startedAt).replace('T',' ').slice(0,16) : '—';
     const row = (h, registered) => '<tr ' + (registered ? 'data-wf-reg-row="' : 'data-wf-hist-row="') + esc(h.name) + '">' +
       '<td class="mono small">' + esc(h.name) + (h.undeletable ? ' ' + chip(tr('内置'), 'mute') : '') + '</td>' +
-      '<td>' + h.count + (h.unfinished ? ' ' + chip(h.unfinished + tr(' 条未结束'), 'warn') : '') + '</td>' +
+      "<td>" + h.count + esc(tr(' 条')) + (h.unfinished ? ' ' + chip(h.unfinished + tr(' 条未结束'), 'warn') : '') + '</td>' +
       '<td class="small mono">' + esc(latest(h)) + '</td>' +
       '<td><button type="button" class="btn btn-ghost btn-danger sm" data-wf-hist-del="' + esc(h.name) +
       '"' + (busy || h.unfinished || !h.count ? ' disabled' : '') + '>' + esc(registered ? tr('清运行') : tr('清理')) + '</button></td></tr>';

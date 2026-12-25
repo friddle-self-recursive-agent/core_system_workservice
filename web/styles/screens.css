@@ -1361,3 +1361,14 @@
 .cc-app .tbl .wf-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-block: 3px; }
 .cc-app .wf-display-btn:has(svg) { padding: 4px; color: var(--text-2); }
 .cc-app .wf-display-btn:has(svg):hover { color: var(--ds-accent-text); background: var(--accent-dim); }
+@media (max-width: 650px) {
+  .cc-app .wf-cleanup-table, .cc-app .wf-cleanup-table tbody { display: block; width: 100%; min-width: 0; }
+  .cc-app .wf-cleanup-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .cc-app .wf-cleanup-table tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    gap: 3px 12px; padding-block: 9px; border-bottom: 1px solid var(--border);
+  }
+  .cc-app .wf-cleanup-table tbody td { padding: 0; border: 0; }
+  .cc-app .wf-cleanup-table td:first-child { grid-column: 1 / -1; }
+  .cc-app .wf-cleanup-table td:nth-child(3) { color: var(--text-2); font-size: 12px; }
+}
