@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/mongodocs"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
@@ -20,6 +21,7 @@ import (
 // travel in command arguments. A fresh snapshot must match the reviewed digest.
 func runDocumentSync(args []string) error {
 	f := flag.NewFlagSet("documents sync", flag.ContinueOnError)
+	backend := f.String("docs-backend", "", "mariadb or mongodb (required when both are configured)")
 	file := f.String("scheme", "", "instance scheme file")
 	target := f.String("system", "", "target system, or * for all systems")
 	confirm := f.String("confirm", "", "reviewed change plan digest")
@@ -29,15 +31,35 @@ func runDocumentSync(args []string) error {
 	if *file == "" || *target == "" || f.NArg() != 0 {
 		return errors.New("usage: cored documents sync --scheme FILE --system NAME [--confirm DIGEST]")
 	}
-	dsn, e := sqlcompat.PerDatabase(os.Getenv("CORE_SYSTEM_DB_DSN"), "docs")
-	if e != nil || dsn == "" {
-		return errors.New("MariaDB instance is not configured")
-	}
 	sch, e := scheme.LoadFile(*file)
 	if e != nil {
 		return errors.New("cannot read instance scheme")
 	}
-	db, e := repository.OpenMariaDB(dsn, sch, nil, "")
+	var db *repository.SQLiteRepo
+	if *backend == "" {
+		*backend = "mariadb"
+		if os.Getenv("CORE_SYSTEM_MONGODB_URI") != "" {
+			if os.Getenv("CORE_SYSTEM_DB_DSN") != "" {
+				return errors.New("select --docs-backend mariadb or mongodb explicitly when both databases are configured")
+			}
+			*backend = "mongodb"
+		}
+	}
+	switch *backend {
+	case "mongodb":
+		db, e = repository.OpenMongoDB(mongodocs.FromEnv(), sch, nil, "")
+	case "mariadb":
+		if os.Getenv("CORE_SYSTEM_DB_DSN") == "" {
+			return errors.New("MariaDB instance is not configured")
+		}
+		dsn, err := sqlcompat.PerDatabase(os.Getenv("CORE_SYSTEM_DB_DSN"), "docs")
+		if err != nil {
+			return err
+		}
+		db, e = repository.OpenMariaDB(dsn, sch, nil, "")
+	default:
+		return errors.New("documents sync requires mariadb or mongodb")
+	}
 	if e != nil {
 		return errors.New("cannot open instance document repository")
 	}

@@ -75,9 +75,9 @@ test('系统、对象和运行时按使用场景归组，秘密管理与 Alias �
   const groups = Object.fromEntries([...treeSrc[0].matchAll(/\{ label: '([^']+)', icon: '[^']+', items: \[([\s\S]*?)\n      \] \}/g)]
     .map(([,name,items])=>[name,routes(items)]));
   assert.deepEqual(groups['系统管理'],['concepts','designdoc','work-traces']);
-  assert.deepEqual(groups['对象编辑'],['obj','tree','workflow-design','system/providers','secrets','aliases']);
-  assert.deepEqual(groups['运行时'],['workflows','activity/events','activity/reports','activity/approvals','activity/sessions','chatlist']);
-  assert.match(treeSrc[0], /\['chatlist', 'Chat 会话',/);
+  assert.deepEqual(groups['对象编辑'],['obj','chatlist','tree','workflow-design','system/providers','secrets','aliases']);
+  assert.deepEqual(groups['运行时'],['workflows','activity/events','activity/reports','activity/approvals','activity/sessions']);
+  assert.match(treeSrc[0], /\['chatlist', '会话列表',/);
   assert.doesNotMatch(treeSrc[0], /\['(?:welcome|skills|providers|connectors|report|builtins)',/);
   for(const route of ['approvals','chatlist','agent-design','proposals','tags','builtins','events']) {
     assert.ok(main.includes(".route('" + route + "'"),route+' 深链必须保留');
@@ -100,9 +100,9 @@ test('T-UI-01 全站源码零豆腐块字形 / 零黑话展示', () => {
   }
 });
 
-test('运行时的 Chat 会话和 Agent 会话各自只选中自己的入口', () => {
+test('对象编辑的会话列表和运行时的 Agent 会话各自只选中自己的入口', () => {
   const src = read('web/src/main.js');
-  const code = src.slice(src.indexOf('function activeNavRoute('), src.indexOf('function navItemHtml('));
+  const code = src.slice(src.indexOf('function navRouteOf('), src.indexOf('function navItemHtml('));
   const router = { current: { route: 'activity', params: { dimension: 'sessions' } } };
   const active = Function('router', code + '\nreturn activeNavRoute;')(router);
   for (const route of ['chatlist', 'chat', 'session']) {

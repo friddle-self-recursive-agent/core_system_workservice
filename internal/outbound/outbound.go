@@ -157,12 +157,18 @@ func RenderWithApproval(env *connectors.OutboundEnvelope, review *workflow.Appro
 					fmt.Fprintf(&b, "%s  %s\n", label, value)
 				}
 			}
-			line("本次申请", review.Action)
-			line("目标", review.Target)
-			line("判断依据", strings.Trim(strings.Join([]string{review.Trigger, review.Evidence}, " · "), " ·"))
+			if review.Text != "" {
+				b.WriteString(review.Text + "\n")
+			} else {
+				line("本次申请", review.Action)
+				line("目标", review.Target)
+				line("判断依据", strings.Trim(strings.Join([]string{review.Trigger, review.Evidence}, " · "), " ·"))
+				line("权限范围", review.Scope)
+				line("申请流程", fmt.Sprintf("%s  #%d", review.Workflow, id))
+				line("工单", review.Ticket)
+			}
 			line("处置建议", review.Advice)
 			line("风险", review.Risk)
-			line("权限范围", review.Scope)
 			line("审批事项", review.Gate)
 			line("批准后", review.After)
 			line("执行方", review.Executor)
@@ -174,8 +180,6 @@ func RenderWithApproval(env *connectors.OutboundEnvelope, review *workflow.Appro
 			} else {
 				line("暂缓批准", "请先补齐目标、操作、风险、判断依据或责任人，再在审批中心核实。")
 			}
-			line("申请流程", fmt.Sprintf("%s  #%d", review.Workflow, id))
-			line("工单", review.Ticket)
 		}
 	} else {
 		fmt.Fprintf(&b, "事由: cored 发生 %s（%s 级），需要你知悉", typ, levelWord(env.Level))

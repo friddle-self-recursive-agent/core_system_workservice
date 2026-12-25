@@ -10,6 +10,7 @@ import (
 
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/mongodocs"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/objectmanager"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -141,7 +142,7 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 	managed := newManagedObjects(sch)
 	var ctxIndex *contextidx.Index
 	repoOpts := &repository.Options{Ops: store, OnCommit: managed.Invalidate}
-	if *fl.DocsBackend == "sqlite" || *fl.DocsBackend == "mariadb" {
+	if *fl.DocsBackend != "git" {
 		sch.EnableDocuments()
 		sessionpolicy.Register(sch)
 		repoOpts.OnObjectCommit = func(obj repository.Object) {
@@ -160,6 +161,13 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 		st.store2 = repo
 		fmt.Fprintf(os.Stderr, "cored: 文档库已挂载 db=%s（sqlite 后端，串行写+乐观锁；种子导入来源=%q 空库一次性导入）\n",
 			*fl.DocsDB, *fl.DocsRoot)
+	case *fl.DocsBackend == "mongodb":
+		repo, err = repository.OpenMongoDB(mongodocs.FromEnv(), sch, repoOpts, *fl.DocsRoot)
+		if err != nil {
+			return nil, err
+		}
+		st.store2 = repo
+		fmt.Fprintln(os.Stderr, "cored: 文档库已挂载 MongoDB")
 	case *fl.DocsBackend == "mariadb":
 		// issue #268：docs DB ↔ database docs（--docs-db 给 DSN 或 CORE_SYSTEM_DB_DSN）。
 		docsDSN, derr := mariadbDSN(*fl.DocsDB, "CORE_SYSTEM_DB_DSN", "docs")

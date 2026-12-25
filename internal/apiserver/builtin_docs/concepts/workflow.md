@@ -6,6 +6,21 @@ Workflow 是定义，Run 是一次执行。排查 Run 时，先看触发事件�
 
 工作流可以通过 `spec.designRef` 关联自己的设计文档。现有工作流也可以通过 `workflow-design/<scope>/<name>.md` 关联说明。在[内置方案与版本](#/builtins)可以分别修改工作流和说明，查看变更并还原。
 
+## 权限审核说明
+
+在[审批事件](#/activity/approvals)选择待办即可查看申请。生成审核文档时，先用可核对的记录填写同一段说明。发起方填写申请人或工作流和运行号，事项填写工单与任务，执行 Agent 填写本次执行者。所属系统和目标系统分别填写，权限写清允许执行的操作和范围。缺失的事实显示「未记录」，不能用审批人代替发起人，也不能根据告警推测写权限。
+
+在[生效 Scheme](#/obj/Scheme/builtin/default) 的 `spec.runtime.approval.reviewTemplate` 调整格式。每个占位符只出现一次。缺少字段、重复字段或使用其他占位符时，系统使用内置格式。
+
+```yaml
+reviewTemplate: |-
+  {{initiator}} 为「{{task}}」发起申请。
+  {{sourceSystem}} 的 Agent {{agent}} 申请访问 {{targetSystem}}。
+  所需权限　{{permission}}
+```
+
+审批节点的 `params.approvalBriefs` 可按规则声明 `sourceSystem`、`targetSystem`、`action` 和 `scope`。模板只控制文字展示。授权、执行者选择和流程迁移仍由原有规则决定。点击「查看依据、风险与执行步骤」核对详情。
+
 ## 工作流归属和存量整理
 
 Workflow 默认支持系统级、系统组和全局定义。专属流程可以使用 `Workflow/<system>/<name>`，共享流程可以使用 `Workflow/<system_group>/<name>` 或 `Workflow/global/<name>`。是否只允许共享工作流由实例的[运行规则](rulescheme.md#工作流复用)决定。SystemLoop 按系统组和 `planStages` 中的阶段类型匹配共享工作流。系统只需在 [SystemScheme](systemscheme.md) 配置差异化输入或例外绑定，在 Run 中携带目标、工单、文档引用、环境和验收条件。同组成员不能借用其他系统的权限或执行材料。

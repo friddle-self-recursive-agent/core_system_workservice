@@ -33,6 +33,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghcred"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
@@ -591,6 +592,18 @@ func buildDoc(run workflow.RunRecord, objKey, docName, verdict, base, working st
 	} else if base == "" && working != "" {
 		changed = "新对象（基线缺席）"
 	}
+	// Render the permission statement from recorded facts. Model-written
+	// analysis remains a separate section and cannot expand the request.
+	var request string
+	if strings.HasPrefix(objKey, "AgentAuthReq/") && working != "" {
+		request = schRef.RenderPermissionReview(scheme.PermissionRequestOf(scheme.SpecOfYAMLDoc([]byte(working))))
+	} else if review := workflow.ReviewForRun(run); review != nil {
+		review.Format(schRef)
+		request = review.Text
+	}
+	if request != "" {
+		request += "\n\n"
+	}
 	crit := parseCritRows(verdict) // 人审判决文本里的六判据逐项形态；缺席=人审待判占位
 	if len(crit) == 0 {
 		crit = pendingCriteria()
@@ -610,7 +623,7 @@ func buildDoc(run workflow.RunRecord, objKey, docName, verdict, base, working st
 		"  changed: " + quoteYAML(changed),
 		"  criteriaRule: " + quoteYAML(criteriaRuleRef), // 权威源引用——不复制六判据全文（与自批判决同表）
 		"  verdict: |",
-	}, "\n") + "\n" + indentBlock(criteriaTable(crit)+"\n——判决理由——\n"+stripCritRows(verdict), "    ")
+	}, "\n") + "\n" + indentBlock(request+criteriaTable(crit)+"\n——判决理由——\n"+stripCritRows(verdict), "    ")
 }
 
 // —— 小工具 ——

@@ -1598,6 +1598,34 @@
   .cc-app .system-folders details > ul,.cc-app .system-folders [data-leaves] { padding-left: 5px; margin-left: 8px; }
 }
 
+/* 审批记录正文留在当前行，只有展开后的辅助链接离开审批页。 */
+.cc-app .ap-record { border-bottom: 1px solid var(--workspace-line); overflow-wrap: anywhere; }
+.cc-app .ap-record > summary {
+  display: grid; grid-template-columns: 14px auto minmax(0,1fr) auto auto; align-items: center;
+  gap: 12px; padding: 14px 8px; cursor: pointer; list-style: none;
+}
+.cc-app .ap-record > summary::-webkit-details-marker { display: none; }
+.cc-app .ap-record > summary::before {
+  content: ''; width: 7px; height: 7px; margin-left: 2px; transform: rotate(-45deg);
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+}
+.cc-app .ap-record[open] > summary::before { transform: rotate(45deg); }
+.cc-app .ap-record[open] > summary, .cc-app .ap-record > summary:hover { background: var(--panel-2); }
+.cc-app .ap-record-body { display: grid; gap: 8px; padding: 12px 16px 18px 34px; }
+.cc-app .ap-reason { white-space: pre-wrap; line-height: 1.65; }
+.cc-app .ap-record-links, .cc-app .ap-pager { display: flex; gap: 12px; align-items: center; }
+.cc-app .ap-pager { margin-left: auto; }
+.cc-app .resource-tools.ap-ledger-filters { padding: 8px 0; gap: 8px; }
+.cc-app .ap-read { overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .cc-app .ap-grid .ap-list { max-height: 28vh; }
+}
+@media (max-width: 720px) {
+  .cc-app .ap-record > summary { grid-template-columns: 12px auto 1fr; gap: 6px; }
+  .cc-app .ap-record > summary > span.faint { grid-column: 2; }
+  .cc-app .ap-record-body { padding: 10px; }
+}
+
 .cc-app .run-chat-origin { display: inline-flex; align-items: center; font-weight: 550; }
 .cc-app .run-conclusion { margin-bottom: 12px; overflow-wrap: anywhere; }
 .cc-app .run-conclusion .card-h { display: flex; align-items: center; gap: 10px; }
@@ -1608,3 +1636,11 @@
 .cc-app .run-conclusion li + li { margin-top: 4px; }
 .cc-app .run-conclusion summary, .cc-app [data-run-acceptance-index] summary { cursor: pointer; }
 .cc-app .run-conclusion pre, .cc-app [data-run-acceptance-index] pre { max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.cc-app .ap-review-text {
+  white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.85;
+  padding: 12px 16px; background: var(--panel-2); border-radius: var(--rad-sm);
+}
+.cc-app .ap-evidence { margin-top: 12px; }
+.cc-app .ap-evidence > summary { color: var(--text-2); font-size: var(--fs-small); cursor: pointer; }
+.cc-app .ap-evidence[open] > summary { margin-bottom: 10px; }

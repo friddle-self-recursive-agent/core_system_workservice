@@ -2,8 +2,9 @@ import { esc, fmtAbs } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 import { icon } from '../library/icons.js';
-import { docRoute, involvedRoute, objRoute } from '../render/chips.js';
+import { docRoute, objRoute } from '../render/chips.js';
 import { designDocRoute } from './design-navigation.js';
+import { approvalRecordHtml } from './approval-record.js';
 import { workspaceHeading } from './workspace-heading.js';
 
 const t = key => esc(tr(key));
@@ -33,14 +34,13 @@ const groupKey = r => r.scope + '/' + r.name;
 const rowViews = {
   documents: r => [r.title || r.path, [r.docType,r.path], designDocRoute(r), r.updatedAt],
   providers: r => [r.name, [r.scope,r.system === 'all' ? tr('共享') : r.system], objRoute('Provider',r.scope,r.name)],
-  aliases: r => [r.name,[r.scope],listRoute('system/aliases',{q:'Alias/'+groupKey(r)})],
+  aliases: r => [r.name,[r.scope],listRoute('aliases',{q:'Alias/'+groupKey(r)})],
   pools: r => [r.name,[r.scope],listRoute('system/pools',{object:groupKey(r)})],
   workflows: r => [r.name,[r.scope],objRoute('Workflow',r.scope,r.name)],
   agents: r => [r.name, [r.scope], listRoute('system/agents',{object:groupKey(r)})],
   secrets: r => [r.name, r.providers || [], listRoute('secrets',{name:r.name}), r.updatedAt],
   proposals: r => [r.title || r.name, [r.name,r.status], listRoute('proposals/' + encodeURIComponent(r.name),{scope:r.scope}),r.createdAt],
   events: r => [r.type, [r.involved,r.source,r.scope], 'event/' + encodeURIComponent(r.eventId),r.ts,r.level],
-  approvals: r => [r.obj || r.approvalId,[r.judgedBy,r.approvalId],involvedRoute(r.obj) || 'approvals',r.ts,r.decision],
   reports: r => [r.title || r.name || r.workflow, [r.kind,r.system,r.unit,r.run ? '#' + r.run : ''],
     r.run ? (r.workflow ? 'wf/' + encodeURIComponent(r.workflow) + '/r/' + Number(r.run) : listRoute('workflows',{run:r.run})) : object(r),
     r.startedAt,r.status || r.category],
@@ -48,6 +48,7 @@ const rowViews = {
 };
 
 export function resourceRows(key, rows) {
+  if (key === 'approvals') return rows.map(row => approvalRecordHtml(row)).join('');
   return '<ul class="resource-list">' + rows.map(row => {
     const [title, meta, path, time, state] = rowViews[key](row);
     return '<li>' + icon(dimensions[key][1]) + '<div>' + link(path,title) +
@@ -173,6 +174,11 @@ export async function mountResource(host, api, key, {system='',nodes=[],compact=
 
 export function render(el,ctx) {
   const key = Object.hasOwn(activity,ctx.params.dimension) ? ctx.params.dimension : 'events';
+  if (key === 'approvals') {
+    return import('./approvals.js').then(screen => {
+      if (!ctx.signal?.aborted) return screen.render(el, ctx);
+    });
+  }
   const [title,route,caption] = activity[key];
   const query = listStateOf();
   const tabs = Object.entries(activity).map(([id,[name]]) => '<a data-activity="' + id + '" href="#/' +

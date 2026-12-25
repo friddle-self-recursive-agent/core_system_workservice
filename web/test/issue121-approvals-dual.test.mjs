@@ -1,6 +1,6 @@
 /* issue121-approvals-dual.test.mjs —— #121 审批中心双栏验收机械回归：
  * ①左栏紧凑清单（人话标题 + 次级徽章 + 挂起时长）②右栏单判读面板（不点开即见判据）
- * ③重复策略提示全页仅 1 处（banner）④同屏 .btn-primary ≤1（style.md S-03）。 */
+ * ③普通待审项不显示系统策略提示④同屏 .btn-primary ≤1（style.md S-03）。 */
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -106,7 +106,7 @@ test('#121 ②：kind 降次级徽章、内部 ID 只作脚注、挂起时长可
   } finally { dom.restore(); }
 });
 
-test('#121 ③④：双栏布局 + 不点开即见判据 + banner 唯一 + 主操作唯一', async () => {
+test('#121 ③④：双栏布局 + 不点开即见判据 + 无冗余策略提示 + 主操作唯一', async () => {
   const dom = fakeDom();
   try {
     const el = fakeEl();
@@ -128,8 +128,8 @@ test('#121 ③④：双栏布局 + 不点开即见判据 + banner 唯一 + 主�
     assert.equal(count(html, /data-apdiff=/g), 1, '右栏只注水当前判读对象的差异');
     assert.equal(count(html, /data-apverdict=/g), 0, '草稿项不混挂判决容器');
 
-    // 重复提示收敛：策略句全页仅 1 处（banner）。#318 起策略句换「已决记录口径」形态。
-    assert.equal(count(html, /非生产来源的草稿与判决已隔离/g), 1);
+    // 生产过滤继续执行，不占用每张审批卡的判读区域。
+    assert.equal(count(html, /非生产来源的草稿与判决已隔离/g), 0);
     assert.equal(count(html, /已决记录按时刻倒序/g), 1);
 
     // style.md S-03：同屏主按钮至多一个

@@ -282,6 +282,7 @@ export function createApi(base = '', paths = {}) {
     // #276 单 run 全留痕读/写面（触发溯源/节点产物/人工介入/原始会话/关联图/清理策略）。
     controlRun: (run, action, expectedStatus) =>
       request('v1/workflows/runs/' + enc(String(run)) + '/' + enc(action), { method: 'POST', body: { expectedStatus } }),
+    approvalText: run => request('v1/workflows/runs/' + enc(String(run)) + '/trace?view=approval'),
     workflowRunTrace: (run, until) => request('v1/workflows/runs/' + enc(String(run)) + '/trace' +
       (until ? '?eventUntil=' + enc(until) : '')),
     // #339 人工重命名（右键「重命名」）——titleSource=manual 落盘（自动补名永不覆盖）。
@@ -375,6 +376,8 @@ export function createApi(base = '', paths = {}) {
       const q = new URLSearchParams({ limit: String(Number(limit) || 20) });
       const pr = params || {};
       if (Number(pr.offset) > 0) q.set('offset', String(Number(pr.offset)));
+      if (pr.system) q.set('system', pr.system);
+      if (pr.q) q.set('q', pr.q);
       if (pr.decision) q.set('decision', String(pr.decision));
       if (pr.obj) q.set('obj', String(pr.obj));
       if (pr.by) q.set('by', String(pr.by));

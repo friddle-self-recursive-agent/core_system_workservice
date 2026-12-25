@@ -246,12 +246,12 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
             const { html } = renderHeadlessTranscript(events);
             if (html) {
               live.innerHTML = '<div class="sesslog-turns">' + html + '</div>';
-              bindSessionTranscript(live, ctx);
             } else {
               const raw = events.map((e) => e.text || e.message || e.involved || e.type).join('\n');
               const model = { raw };
               live.innerHTML = sessionLogTurnsHtml(parseSessionTurns(model), model, { renderAssistant });
             }
+            bindSessionTranscript(live, ctx);
           }
         } else if (spawn.logPath) {
           live.textContent = tr('宿主日志') + ' · ' + spawn.logPath;

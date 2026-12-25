@@ -1,17 +1,13 @@
 import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { renderMarkdown } from '../render/md.js';
+import { jsonOutput, jsonOutputHtml } from '../render/json-output.js';
 
 // Only a whole JSON value is a structured result. A routing annotation in the
 // text is never evidence of a transition or of a successful verification.
 export function receiptData(value) {
   if (value && typeof value === 'object') return value;
-  if (typeof value !== 'string') return null;
-  const text = value.trim().replace(/\s*\[decision:[\w.-]+\]$/i, '').trim();
-  const json = /^~~~(?:json)?\s*\n([\s\S]+)\n~~~$/i.exec(text)?.[1] ||
-    /^\x60{3}(?:json)?\s*\n([\s\S]+)\n\x60{3}$/i.exec(text)?.[1] || text;
-  if (!/^[{[]/.test(json)) return null;
-  try { return JSON.parse(json); } catch { return null; }
+  return jsonOutput(value)?.data ?? null;
 }
 
 const labels = new Map(Object.entries({
@@ -77,9 +73,5 @@ export function resultHtml(value, key) {
 }
 
 export function renderAssistant(text) {
-  const data = receiptData(text);
-  if (!data) return '';
-  return '<details class="sesslog-disclosure run-assistant-output"><summary>' + esc(tr('结构化输出')) +
-    ' · ' + Object.keys(data).length + ' ' + esc(tr('项')) +
-    '</summary><pre class="mono run-raw-text">' + esc(text) + '</pre></details>';
+  return jsonOutputHtml(text, null, true);
 }

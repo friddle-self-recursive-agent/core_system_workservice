@@ -117,9 +117,9 @@ test('#318 ⑤ batchDecision：逐成员发布定向 run 事件；已决/终态�
   }
 });
 
-test('#318 ⑥ 已决记录口径行与时间倒序形态（源码锚）', () => {
+test('#318 ⑥ 合并多个来源后仅统计已载记录，保留判定主体筛选', () => {
   const src = read('screens/approvals.js');
-  assert.match(src, /按时刻倒序（最新判决在最前）/, '已决记录排序口径一行明示');
-  assert.match(src, /仅统计已载 /, '降级窗形态（无 stats.by 时诚实注记）');
-  assert.match(src, /与全集同源：各主体计数相加/, '全集口径 tooltip');
+  assert.match(src, /最新在前，当前筛选结果/);
+  assert.match(src, /条已加载记录/);
+  assert.match(src, /全部审批人/);
 });

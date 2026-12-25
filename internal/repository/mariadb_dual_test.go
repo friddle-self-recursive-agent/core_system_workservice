@@ -48,6 +48,9 @@ func newDualRepos(t *testing.T) map[sqlcompat.Backend]*SQLiteRepo {
 		t.Cleanup(func() { _ = mr.Close() })
 		out[sqlcompat.MariaDB] = mr
 	}
+	if os.Getenv("CORE_TEST_MONGO_URI") != "" {
+		out["mongodb"] = testMongo(t, &Options{Ops: ops})
+	}
 	return out
 }
 

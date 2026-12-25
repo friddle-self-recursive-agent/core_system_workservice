@@ -96,9 +96,10 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		"文档库根目录（缺省读 CORE_SYSTEM_DOCS；sqlite 后端=种子导入/导出格式来源（空库一次性导入，非空库不导入）；"+
 			"git 后端=兼容权威布局根（需显式 --docs-backend git））")
 	fl.DocsBackend = flag.String("docs-backend", "sqlite",
-		"文档存储后端（git|sqlite|mariadb；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
+		"文档存储后端（git|sqlite|mariadb|mongodb；缺省 sqlite=root 默认）。sqlite=docs DB 为权威内容面（--docs-db 必配），"+
 			"git 布局降级为导出/公开格式（定时导出+push 远程；--docs 给定时作空库种子导入）；"+
 			"git=兼容后端（既有行为面，非 root 部署显式选择）；"+
+			"mongodb=文档存入 MongoDB 副本集（CORE_SYSTEM_MONGODB_URI），"+
 			"mariadb=docs 库落 MariaDB database docs（issue #268——--docs-db 给 DSN 或 CORE_SYSTEM_DB_DSN，每 sqlite 库对应一个 database：docs/ops/secrets）")
 	// issue #394：受控文件服务白名单根（/v1/assets；逗号分隔多根；缺席=出厂根
 	// /home/friddle/core-ops/page-audit——daily-page-audit 截图落盘根）。
@@ -286,13 +287,16 @@ func parseCoredFlags() (*coredFlags, *scheme.Scheme, error) {
 		*fl.Addr = "127.0.0.1:0"
 	}
 	// issue #268：mariadb 后端与 sqlite 同判据——--docs-db（DSN/路径）即满足写面装配。
-	if *fl.AllowApply && *fl.DocsRoot == "" && *fl.DocsBackend != "sqlite" && *fl.DocsBackend != "mariadb" {
+	if *fl.AllowApply && *fl.DocsRoot == "" && *fl.DocsBackend == "git" {
 		return nil, nil, errors.New("--allow-apply 需要文档库：git 后端同时给 --docs（布局即权威）；sqlite/mariadb 后端给 --docs-db 即可")
 	}
 	switch *fl.DocsBackend {
-	case "git", "sqlite", "mariadb": // issue #268：mariadb=docs 库落 database docs
+	case "git", "sqlite", "mariadb", "mongodb": // issue #268：mariadb=docs 库落 database docs
 	default:
-		return nil, nil, fmt.Errorf("--docs-backend 只允许 git|sqlite|mariadb（实得 %q）", *fl.DocsBackend)
+		return nil, nil, fmt.Errorf("--docs-backend 只允许 git|sqlite|mariadb|mongodb（实得 %q）", *fl.DocsBackend)
+	}
+	if *fl.DocsBackend == "mongodb" && strings.TrimSpace(os.Getenv("CORE_SYSTEM_MONGODB_URI")) == "" {
+		return nil, nil, errors.New("--docs-backend mongodb 需要 CORE_SYSTEM_MONGODB_URI")
 	}
 	if *fl.DocsBackend == "sqlite" && *fl.DocsDB == "" {
 		return nil, nil, errors.New("--docs-backend sqlite 需要 docs DB：同时给 --docs-db（文档内容权威，不可丢内存）")

@@ -159,8 +159,9 @@ const NAV_TREE = [
         ['designdoc', '设计文档', '✎'],
         ['work-traces', '工作报告', '◷'],
       ] },
-      { label: '对象编辑', icon: '▭', items: [
-        ['obj', '对象编辑器', '▭'],
+      { label: '对象编辑', icon: 'obj', items: [
+        ['obj', '对象编辑器', 'object-editor'],
+        ['chatlist', '会话列表', 'chatlist'],
         ['tree', '系统树', '▦'],
         ['workflow-design', 'Workflow', '✎'],
         ['system/providers', 'Provider 树', '↳'],
@@ -173,7 +174,6 @@ const NAV_TREE = [
         ['activity/reports', 'Report', '▤'],
         ['activity/approvals', '审批事件', '✓'],
         ['activity/sessions', 'Agent 会话', '✧'],
-        ['chatlist', 'Chat 会话', '◫'],
       ] },
       { label: '设置', icon: '⚙', items: Object.entries(SETTINGS_SECTIONS).map(([id, { label, icon }]) =>
         ['system/' + id, label, icon]) },
@@ -378,19 +378,27 @@ function currentUserNavRoute() {
   return pattern === 'user' ? 'user/directory' : pattern.split('/').slice(0, 2).join('/');
 }
 
-function activeNavRoute(route, current = router.current.route) {
+function navRouteOf(route) {
+  if (route === 'welcome') return 'home';
+  if (route === 'system' && router.current.params?.section === 'aliases') return 'aliases';
+  if (['chat', 'session', 'headless'].includes(route) ||
+      (route === 'doc' && router.current.params?.kind === 'SessionLog')) return 'chatlist';
+  return route;
+}
+
+function activeNavRoute(route, current = navRouteOf(router.current.route)) {
   const section = route.split('/')[0];
   if (section === 'user') return current === 'user' && route === currentUserNavRoute();
   if (section === 'system') {
     const page = settingsSectionOf(router.current.params?.section);
-    return current === 'system' && route === 'system/' + (page === 'aliases' ? page : settingsGroupOf(page));
+    return current === 'system' && route === 'system/' + settingsGroupOf(page);
   }
   if (section === 'chatlist') return ['chatlist', 'chat', 'session'].includes(current);
   if (section === 'activity') {
     const related = { event: 'events', events: 'events', approvals: 'approvals', approval: 'approvals', inbox: 'approvals' };
     return route === 'activity/' + (current === 'activity' ? router.current.params.dimension : related[current]);
   }
-  return current === section || (section === 'home' && current === 'welcome') ||
+  return current === section ||
     (section === 'tasks' && (current === 'task' || current === 'proposals' || current === 'prop')) ||
     (section === 'workflows' && current === 'wf') ||
     (section === 'obj' && ['objlist', 'doc', 'builtins', 'tags', 'agent-design'].includes(current));
@@ -405,7 +413,7 @@ function navItemHtml(route, label, icon, cls) {
   const current = activeNavRoute(route);
   return '<a class="nav-item ' + cls + (current ? ' active' : '') + '" href="#/' + esc(route) + '" aria-label="' + text + '" title="' + title +
     '" data-nav="' + esc(route.split('/')[0]) + '" data-go="' + esc(route) + '"' + (current ? ' aria-current="page"' : '') +
-    '><span class="nav-ico" aria-hidden="true">' + navIcon(route.replace(/^activity\//, ''), icon) + '</span><span class="nav-text">' + text + '</span>' + badge + '</a>';
+    '><span class="nav-ico" aria-hidden="true">' + (navIcon(icon) || navIcon(route.replace(/^activity\//, ''), icon)) + '</span><span class="nav-text">' + text + '</span>' + badge + '</a>';
 }
 
 function navEntryHtml(entry) {
@@ -414,7 +422,7 @@ function navEntryHtml(entry) {
   const closed = !!foldState[label];
   return '<button type="button" class="nav-sub-h" title="' + esc(tr(label)) + '" aria-label="' + esc(tr(label)) +
     '" aria-expanded="' + !closed + '" data-fold="' + esc(label) + '">' +
-    '<span class="nav-ico" aria-hidden="true">' + icon + '</span><span class="nav-text">' + esc(tr(label)) + '</span>' +
+    '<span class="nav-ico" aria-hidden="true">' + navIcon(icon, icon) + '</span><span class="nav-text">' + esc(tr(label)) + '</span>' +
     '<span class="fold-chev" aria-hidden="true"></span></button>' +
     (closed ? '' : '<div class="side-nav l3">' + items.map((item) => navItemHtml(...item, 'l3')).join('') + '</div>');
 }
@@ -515,7 +523,7 @@ function paintNav(route) {
   /* #262：先按路由切一级归属，再统一高亮侧栏。旧深链 #/magpie-metric 从 sys 进入
    * devops 时，若先高亮旧树再重绘，新渲染的 devops 树会丢失 active（工作台切对了、
    * 条目却没高亮）——顺序反过来，工作台与条目都按同一张 NAV_TREE 收敛。 */
-  const navRoute = route === 'welcome' ? 'home' : route;
+  const navRoute = navRouteOf(route);
   const wantLevel = (function () {
     const routesOf = (entry) => Array.isArray(entry)
       ? [entry[0]]
@@ -531,7 +539,7 @@ function paintNav(route) {
     paintWorkbenchLabel();
   }
   document.querySelectorAll('[data-nav]').forEach((item) => {
-    const on = activeNavRoute(item.dataset.go, route);
+    const on = activeNavRoute(item.dataset.go, navRoute);
     item.classList.toggle('active', on);
     if (on) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -814,7 +822,7 @@ export function mount(root, opts = {}) {
       void refreshPendingInbox(ctx.api).then((ib) => {
         if (!ib) return;
         const n = pendingCountOf(ib);
-        if (n === lastBadgeCount && n === Number(root.querySelector('[data-nav=approvals] .nav-badge')?.textContent)) return;
+        if (n === lastBadgeCount && n === Number(root.querySelector('[data-go="activity/approvals"] .nav-badge')?.textContent)) return;
         lastBadgeCount = n;
         const tree = root.querySelector('[data-nav-tree]');
         if (tree) tree.innerHTML = sidebarHtml();
@@ -1050,6 +1058,7 @@ export function mount(root, opts = {}) {
     .route('ticket-loop', lazyScreen('ticketLoop'))
     /* #432：系统页（调度并发 + 保存并重启）。 */
     .route('system', lazyScreen('system'))
+    .route('system/runtime', () => location.replace('#/system/scheme'))
     .route('system/:section', lazyScreen('system'))
     .route('task/:id', lazyScreen('tasks'))
     .route('report', () => router.go(ATTENTION_OBJECT_ROUTE))
