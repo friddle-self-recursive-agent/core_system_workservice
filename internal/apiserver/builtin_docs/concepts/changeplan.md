@@ -12,6 +12,9 @@ spec:
   descRef: shop/docs/desc.md
   schemeRef: SystemScheme/shop/production
 /sync system shop --plan
+/refresh system shop --plan
+/refresh system * --group=short-drama --plan
+/refresh system shop --force --plan
 /publish system shop --plan
 /state system shop --state=disable --plan
 /state system shop --state=predelete --plan

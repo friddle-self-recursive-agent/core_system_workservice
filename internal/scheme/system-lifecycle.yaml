@@ -8,6 +8,7 @@ spec:
   initial: design
   legacy: insync
   approval: {mode: auto, authLevel: 1}
+  recovery: {launchFailure: {maxRetries: 3, backoffSeconds: [60, 300, 900]}}
   states:
     - state: design
       action: 回到设计
@@ -33,9 +34,9 @@ spec:
     - state: outofsync
       label: 未同步
       execution: none
-      onChange: draft
+      onChange: retry
       next: [syncing, design, disable]
-      description: 查看失败原因，修正后按最新版本重新生成计划。
+      description: 查看失败原因，新的输入提交后按最新版本重新生成计划。
     - state: disable
       action: 停用
       label: 已停用
@@ -62,6 +63,7 @@ spec:
     - {name: import, label: 导入第三方服务, handler: declaration}
     - {name: update, label: 修改声明, handler: change}
     - {name: sync, label: 反向同步文档, handler: documents}
+    - {name: refresh, label: 按当前输入重新规划, handler: change}
     - {name: publish, label: 发布声明到 Git, handler: git}
     - {name: state, label: 切换系统状态, handler: transition}
     - {name: delete, label: 确认删除, handler: transition}

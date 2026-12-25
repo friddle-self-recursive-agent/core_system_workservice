@@ -7,6 +7,7 @@ import (
 
 	aq "github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -38,6 +39,14 @@ func recoveryChoice(rec *aq.Record, answers []aq.AnswerItem) string {
 // rejection with changed inputs may return to development automatically.
 func judgeExit(p lc.Plan, index int, exit workflow.SystemExit) string {
 	step := p.Stages[index]
+	// A confirmed launcher failure created no session, so nothing ran and
+	// nothing was delivered. Replace it from current inputs within the retry
+	// budget instead of spending an operator decision.
+	if exit.LaunchFailed && !exit.SessionReviewed && p.Loop != nil && p.Loop.Mode != schemelib.DesignLoopModeHuman {
+		if _, ok := scheme.LaunchRetry(p.Loop.LaunchRetries); ok {
+			return replan
+		}
+	}
 	if exit.SessionReviewed || !exit.Blocked || len(p.Loop.Pending) == 0 || p.Loop.ReworkOf != 0 || p.Loop.Mode == schemelib.DesignLoopModeHuman ||
 		(step.Kind != schemelib.StageKindDeployment && step.Kind != schemelib.StageKindVerification) {
 		return "ask"
@@ -53,6 +62,7 @@ func judgeExit(p lc.Plan, index int, exit workflow.SystemExit) string {
 type stageDecision struct {
 	action, reason, callID string
 	failedChecks           []string
+	launchFailure          bool
 }
 
 // Only observe the run claimed by this exact plan and stage. Poll both
@@ -88,7 +98,7 @@ func (l *systemLifecycle) judge(p lc.Plan, index int, row workflow.RunRecord) (s
 			return none, err
 		}
 	}
-	d := stageDecision{action: judgeExit(p, index, exit), reason: fmt.Sprintf("%s #%d · %s · %s", row.Workflow, row.Run, exit.Node, exit.Reason)}
+	d := stageDecision{action: judgeExit(p, index, exit), reason: fmt.Sprintf("%s #%d · %s · %s", row.Workflow, row.Run, exit.Node, exit.Reason), launchFailure: exit.LaunchFailed}
 	store := l.o.agentQuestions
 	if store == nil {
 		if d.action != "ask" {

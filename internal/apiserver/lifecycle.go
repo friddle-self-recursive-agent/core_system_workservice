@@ -305,6 +305,11 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		p.Phase = schemelib.ChangePhasePublished
 	case "replace":
 		p.Phase = schemelib.ChangePhaseNeedsMigration
+	case "refresh":
+		if e := l.refresh(ctx, repo, g, &p, sub.ID(), q.Force); e != nil {
+			return fail(e)
+		}
+		p.Phase = schemelib.ChangePhaseCompleted
 	default:
 		for _, o := range p.Objects() {
 			if old := g.Object(lc.ID(o)); old != nil && lc.Equivalent(old, o) {
@@ -441,6 +446,8 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 			continue
 		}
 		rule, _ := scheme.SystemRule(sys.State)
+		// A state may opt into replanning on a committed revision ("retry").
+		// Without a new revision nothing restarts, so a failure cannot loop.
 		switch rule.OnChange {
 		case "queue":
 			for _, entry := range g.Plans {
@@ -461,7 +468,7 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 				}
 				break
 			}
-		case "plan":
+		case "plan", "retry":
 			plan := g.RevisionPlan(sys, e.Involved, e.Action+" "+e.Revision, "")
 			for _, prior := range g.Plans {
 				if prior.Receipt == sys.Receipt && prior.Loop != nil && prior.Loop.Cycle != nil {

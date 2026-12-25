@@ -47,6 +47,7 @@ type System struct {
 }
 type Graph struct {
 	bootstrap        *BootstrapProfile
+	bootstrapMissing bool
 	DeliveryBindings func(*Object, string) (delivery.Bindings, error) `json:"-"`
 	Lifecycle        scheme.LifecycleRules                            `json:"lifecycle"`
 	Plans            []PlanEntry                                      `json:"plans,omitempty"`

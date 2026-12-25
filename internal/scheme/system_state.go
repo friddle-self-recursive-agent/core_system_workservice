@@ -3,6 +3,7 @@ package scheme
 import (
 	_ "embed"
 	"slices"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -39,6 +40,12 @@ type LifecycleRules struct {
 		Mode      string `json:"mode"`
 		AuthLevel int    `json:"authLevel" yaml:"authLevel"`
 	} `json:"approval"`
+	Recovery struct {
+		LaunchFailure struct {
+			MaxRetries     int   `json:"maxRetries" yaml:"maxRetries"`
+			BackoffSeconds []int `json:"backoffSeconds" yaml:"backoffSeconds"`
+		} `json:"launchFailure" yaml:"launchFailure"`
+	} `json:"recovery" yaml:"recovery"`
 	States     []SystemStateRule `json:"states"`
 	Operations []SystemOperation `json:"operations"`
 }
@@ -61,6 +68,24 @@ func SystemRule(state string) (SystemStateRule, bool) {
 	return SystemStateRule{}, false
 }
 func SystemInput(kind string) bool { return slices.Contains(builtinLifecycle.Inputs, kind) }
+
+// LaunchRetry reports whether automatic attempt retries+1 after a confirmed
+// launcher failure is allowed, and how long the system waits before it. A
+// launcher failure created no session, so nothing was executed or delivered.
+func LaunchRetry(retries int) (time.Duration, bool) {
+	rule := builtinLifecycle.Recovery.LaunchFailure
+	if retries < 0 || retries >= rule.MaxRetries || rule.MaxRetries < 1 {
+		return 0, false
+	}
+	seconds := 0
+	if len(rule.BackoffSeconds) > 0 {
+		i := min(retries, len(rule.BackoffSeconds)-1)
+		if rule.BackoffSeconds[i] > 0 {
+			seconds = rule.BackoffSeconds[i]
+		}
+	}
+	return time.Duration(seconds) * time.Second, true
+}
 func IsReferenceDoc(docType string) bool {
 	return docType != "" && slices.Contains(builtinLifecycle.ReferenceDocTypes, docType)
 }

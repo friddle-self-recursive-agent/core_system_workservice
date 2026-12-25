@@ -287,6 +287,44 @@ func (s *Store) SettleBy(callID string, answers []AnswerItem, answeredBy string)
 	return rec, err
 }
 
+// Withdraw 关闭一条因计划被取代而失效的提问：不选任何选项，只留说明与操作者，
+// 因此没有续行方能把它当成恢复决定消费。已作答或不在账的记录原样保留。
+func (s *Store) Withdraw(callID, note, by string) error {
+	s.mu.Lock()
+	rec, ok := s.all[callID]
+	if !ok || rec.Settled() {
+		s.mu.Unlock()
+		return nil
+	}
+	next := *rec
+	rec = &next
+	rec.Answers = make([]AnswerItem, 0, len(rec.Questions))
+	for _, q := range rec.Questions {
+		rec.Answers = append(rec.Answers, AnswerItem{ID: q.ID, Custom: strings.TrimSpace(note)})
+	}
+	rec.AnswerText = AnswerText(rec, rec.Answers)
+	rec.AnsweredBy = strings.TrimSpace(by)
+	rec.AnswerAt = s.now().UnixMilli()
+	err := s.persist(rec)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.all[callID] = rec
+	chans := s.waiters[callID]
+	delete(s.waiters, callID)
+	clone := *rec
+	s.mu.Unlock()
+	for _, ch := range chans {
+		select {
+		case ch <- &clone:
+		default:
+		}
+		close(ch)
+	}
+	return nil
+}
+
 // MarkResumed 记录续行结果（成功或显式失败原因），并落盘。
 func (s *Store) MarkResumed(callID string, resumed bool, resumeErr string) error {
 	s.mu.Lock()

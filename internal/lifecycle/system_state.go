@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -37,20 +38,35 @@ type DesignCycle struct {
 }
 
 type SystemLoop struct {
-	Cycle        *DesignCycle      `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
-	System       string            `json:"system"`
-	From         string            `json:"from"`
-	State        string            `json:"state"`
-	Reason       string            `json:"reason,omitempty"`
-	Sequence     int64             `json:"sequence"`
-	Mode         string            `json:"mode"`
-	Level        int               `json:"authLevel" yaml:"authLevel"`
-	Risk         string            `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
-	Actor        string            `json:"actor,omitempty"`
-	PendingDiff  []string          `json:"pendingDiff,omitempty" yaml:"pendingDiff,omitempty"`
-	Pending      map[string]string `json:"pending,omitempty"`
-	FailedChecks []string          `json:"failedChecks,omitempty" yaml:"failedChecks,omitempty"`
-	ReworkOf     int64             `json:"reworkOf,omitempty" yaml:"reworkOf,omitempty"`
+	Cycle         *DesignCycle      `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
+	System        string            `json:"system"`
+	From          string            `json:"from"`
+	State         string            `json:"state"`
+	Reason        string            `json:"reason,omitempty"`
+	Sequence      int64             `json:"sequence"`
+	Mode          string            `json:"mode"`
+	Level         int               `json:"authLevel" yaml:"authLevel"`
+	Risk          string            `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
+	Actor         string            `json:"actor,omitempty"`
+	PendingDiff   []string          `json:"pendingDiff,omitempty" yaml:"pendingDiff,omitempty"`
+	Pending       map[string]string `json:"pending,omitempty"`
+	FailedChecks  []string          `json:"failedChecks,omitempty" yaml:"failedChecks,omitempty"`
+	ReworkOf      int64             `json:"reworkOf,omitempty" yaml:"reworkOf,omitempty"`
+	LaunchRetries int               `json:"launchRetries,omitempty" yaml:"launchRetries,omitempty"`
+	RetryAt       string            `json:"retryAt,omitempty" yaml:"retryAt,omitempty"`
+}
+
+// RetryDelay is how much longer the system waits before its next dispatch.
+// A launcher failure is replaced without an operator decision, never at once.
+func (a *SystemLoop) RetryDelay(now time.Time) time.Duration {
+	if a == nil || a.RetryAt == "" {
+		return 0
+	}
+	at, err := time.Parse(time.RFC3339, a.RetryAt)
+	if err != nil || !at.After(now) {
+		return 0
+	}
+	return at.Sub(now)
 }
 
 func InitialStatus(s Map) SystemStatus {
@@ -138,6 +154,9 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 		}
 	}
 	g.prepareBootstrap(p, sys, id)
+	if g.bootstrapMissing && to == "syncing" {
+		p.Warnings = append(p.Warnings, "未安装初始化配置 "+sys.Name+".json（CORED_LIFECYCLE_BOOTSTRAP_DIR），按已登记的绑定检查")
+	}
 	g.configureDelivery(p, id)
 	for _, ref := range []string{id, p.Scheme} {
 		v := mapping(g.specs[ref][schemelib.SystemSchemeFieldApproval])

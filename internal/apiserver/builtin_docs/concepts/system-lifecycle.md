@@ -17,7 +17,7 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 | design 设计中 | syncing、disable、predelete | 保存声明和文档，可预览计划 | 禁止 |
 | insync 已同步 | syncing、disable | 生成 ChangePlan，按策略批准 Apply | 允许 |
 | syncing 同步中 | disable | 同一对象保留最新版本，等待当前运行结束再规划 | 仅允许当前计划派发 |
-| outofsync 未同步 | syncing、design、disable | 留存失败原因，修正后手动重试 | 禁止 |
+| outofsync 未同步 | syncing、design、disable | 留存失败原因；新输入提交后按最新版本重新规划 | 禁止 |
 | disable 已停用 | design、syncing、predelete | 保存变更，恢复时重新规划 | 暂停 |
 | predelete 待删除 | disable、delete | 冻结声明，核查外部依赖 | 禁止 |
 | delete 已删除 | 无 | 保留可追溯记录，不恢复执行 | 禁止 |
@@ -53,3 +53,11 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 ~~~
 
 Chat 使用 `/state system shop --state=syncing --plan`。核对后将最后一项换为 `--confirm=<完整摘要>`。初始化、导入、修改声明、反向同步文档、发布、替换依赖与删除的示例见 [ChangePlan](changeplan.md)。
+
+### 按当前输入重新规划
+
+`{"operation":"refresh","system":"shop"}` 是「一键重来」：作废所选系统当前的变更计划，按已提交的最新输入生成新一轮，旧的恢复询问随之关闭。`system: "*"` 覆盖全部已同步、同步中和未同步的系统，`group` 限定一个系统组；一个摘要确认整批，但每个系统仍是独立的计划、回执和循环，并遵守同样的并发名额、审批与证据要求。预览固定被取代计划的版本，计划有任何进展都要重新预览。
+
+默认不碰仍在等待运行回执的阶段，会提示加 `"force": true`。`force` 只用于管理员已确认执行机退出或愿意放弃该次执行的情形：原计划标记为已取代，在途运行记入历史并终态化，其后续回执不再采纳。停用、待删除、已删除和设计中（没有计划）的系统保持原状态；未绑定方案的存量系统跳过。
+
+已核实的启动器失败（未创建会话、未执行任何步骤）按 `recovery.launchFailure` 自动重新规划：默认最多 3 次，间隔 60、300、900 秒。超过次数或人工复核过的会话失败仍由管理员选择恢复操作。

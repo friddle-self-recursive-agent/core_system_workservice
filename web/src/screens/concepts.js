@@ -187,6 +187,8 @@ function controls(data) {
       <small>填写设计中的验收编号。返工后如需重新部署，另起一行写 redeploy: true。留空按普通同步处理。</small>
     </div>
     <label><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
+    <label data-refresh-only hidden><input type="checkbox" name="force"> 放弃在途运行（force）</label>
+    <input class="inp" name="group" aria-label="系统组" placeholder="限定系统组（目标填 * 时生效）" hidden>
     <button class="btn btn-primary" type="submit">生成计划</button>
     <textarea class="inp" name="content" rows="6" aria-label="系统声明" placeholder="粘贴 YAML 声明，或使用已绑定的 Git 仓库" hidden></textarea>
     </form><p class="faint" data-guide></p><div data-preview aria-live="polite"></div></details>`;
@@ -305,7 +307,10 @@ export async function render(el, ctx) {
     $('[data-cycle]').hidden = !wantsCycle;
     if (!wantsCycle) f.cycle.value = '';
     f.scheme.hidden = op === 'state' ? f.state.value !== 'syncing' : !['replace', 'delete'].includes(op);
+    for (const node of form.querySelectorAll('[data-refresh-only]')) node.hidden = op !== 'refresh';
+    f.group.hidden = op !== 'refresh';
     $('[data-guide]').textContent = wantsCycle ? t('按系统组匹配阶段工作流，使用当前系统的上下文和任务输入。跟踪任务只用于记录进度。') :
+      op === 'refresh' ? '按当前输入重新规划并开启新一轮。目标填系统名或 *；限定系统组时目标填 *。等待运行回执时需勾选 force。' :
       op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
       op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
   }
@@ -343,6 +348,10 @@ export async function render(el, ctx) {
       const f = form.elements, target = f.target.value.trim();
       const body = { operation: f.operation.value, task: f.task.checked, [target.startsWith('Provider/') ? 'provider' : 'system']: target };
       for (const key of ['replacement', 'content', 'repository', 'scheme', 'state']) if (!f[key].hidden && f[key].value.trim()) body[key] = f[key].value.trim();
+      if (body.operation === 'refresh') {
+        if (f.force.checked) body.force = true;
+        if (f.group.value.trim()) { body.group = f.group.value.trim(); if (target !== '*') delete body.system; }
+      }
       if (body.state === 'syncing' && f.cycle.value.trim()) {
         try {
           const config = yaml.load(f.cycle.value);

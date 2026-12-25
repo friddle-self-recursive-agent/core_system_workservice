@@ -24,11 +24,13 @@ type Request struct {
 	State       string         `json:"state,omitempty"`
 	Operation   string         `json:"operation"`
 	System      string         `json:"system,omitempty"`
+	Group       string         `json:"group,omitempty"`
 	Provider    string         `json:"provider,omitempty"`
 	Replacement string         `json:"replacement,omitempty"`
 	Scheme      string         `json:"scheme,omitempty"`
 	Content     string         `json:"content,omitempty"`
 	Repository  string         `json:"repository,omitempty"`
+	Force       bool           `json:"force,omitempty"`
 	Task        bool           `json:"task,omitempty"`
 	Confirm     string         `json:"confirm,omitempty"`
 }
@@ -377,8 +379,14 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 	if q.State != "" && q.Operation != "state" {
 		return p, errors.New("只有状态操作可指定目标状态")
 	}
+	if q.Force && q.Operation != "refresh" || q.Group != "" && q.Operation != "refresh" {
+		return p, errors.New("只有按当前输入重新规划允许指定 force 或系统组")
+	}
 	if q.Operation == "sync" && q.System == "" {
 		return p, errors.New("请选择系统或明确指定 *")
+	}
+	if q.Operation == "refresh" && q.System == "" && q.Group == "" {
+		return p, errors.New("请选择系统、系统组或明确指定 *")
 	}
 	if q.Content != "" && q.Operation != "init" && q.Operation != "import" && q.Operation != "update" {
 		return p, errors.New("此操作不接受声明正文")
@@ -394,10 +402,10 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 		}
 		p = g.ProviderChange(q.Provider, q.Replacement, event, q.Scheme)
 	} else {
-		if q.Operation != "sync" && (!slug.MatchString(q.System) || q.System == "builtin" || q.System == "global") {
+		if q.Operation != "sync" && q.Operation != "refresh" && (!slug.MatchString(q.System) || q.System == "builtin" || q.System == "global") {
 			return p, errors.New("需要有效系统名")
 		}
-		if q.Operation != "sync" && !exists && q.Operation != "init" && q.Operation != "import" {
+		if q.Operation != "sync" && q.Operation != "refresh" && !exists && q.Operation != "init" && q.Operation != "import" {
 			return p, errors.New("未找到目标系统")
 		}
 		if exists && (sys.State == "delete" || sys.State == "predelete") && q.Operation != "state" && q.Operation != "delete" {
@@ -420,6 +428,10 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			p.Warnings = append(p.Warnings, sp.Warnings...)
 			if len(sp.Warnings) > 0 {
 				p.Blockers = append(p.Blockers, "来源解析不完整")
+			}
+		case "refresh":
+			if err := g.planRefresh(&p, q); err != nil {
+				return p, err
 			}
 		case "state", "delete":
 			if err := g.transition(&p, q, sys); err != nil {
@@ -602,6 +614,13 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			revisions[n.ID] = n.Revision
 		}
 	}
+	// A refresh replaces the plans it lists. Any change to one of them
+	// invalidates the preview, including a stage that finished meanwhile.
+	if q.Operation == "refresh" {
+		for _, active := range g.activePlans(p.Systems) {
+			revisions["plan:"+active.Receipt] = active.Revision
+		}
+	}
 	if sys.Sequence > 0 {
 		revisions["systemState"] = sys.Sequence
 	}
@@ -646,16 +665,20 @@ func Command(input string) (Request, bool, error) {
 	if len(a) > 0 && a[0] == "system" {
 		a = a[1:]
 	}
+	// A group refresh names no system: /refresh system --group=<组>
 	if len(a) == 0 {
-		return q, true, errors.New("用法 /" + q.Operation + " system <系统名> --plan。第三方服务可在下一行提供 YAML 声明。")
+		return q, true, errors.New("用法 /" + q.Operation + " system <系统名|*> [--group=<系统组>] [--force] --plan。")
 	}
+	args := a
 	if strings.HasPrefix(a[0], "Provider/") {
 		q.Provider = a[0]
-	} else {
+		args = a[1:]
+	} else if !strings.HasPrefix(a[0], "--") {
 		q.System = a[0]
+		args = a[1:]
 	}
 	planOnly := false
-	for _, arg := range a[1:] {
+	for _, arg := range args {
 		switch {
 		case arg == "--plan":
 			planOnly = true
@@ -669,6 +692,10 @@ func Command(input string) (Request, bool, error) {
 			q.State = strings.TrimPrefix(arg, "--state=")
 		case strings.HasPrefix(arg, "--scheme="):
 			q.Scheme = strings.TrimPrefix(arg, "--scheme=")
+		case strings.HasPrefix(arg, "--group="):
+			q.Group = strings.TrimPrefix(arg, "--group=")
+		case arg == "--force":
+			q.Force = true
 		case strings.HasPrefix(arg, "Provider/") && q.Operation == "replace":
 			q.Replacement = arg
 		default:
@@ -688,6 +715,21 @@ func Command(input string) (Request, bool, error) {
 }
 
 func (g *Graph) System(name string) (System, bool) { sys, ok := g.bySystem[name]; return sys, ok }
+
+// activePlans returns the current plan of each named system that has one.
+func (g *Graph) activePlans(systems []string) []PlanEntry {
+	var out []PlanEntry
+	for _, name := range systems {
+		sys, ok := g.bySystem[name]
+		if !ok || sys.Receipt == "" {
+			continue
+		}
+		if i := slices.IndexFunc(g.Plans, func(e PlanEntry) bool { return e.Receipt == sys.Receipt }); i >= 0 {
+			out = append(out, g.Plans[i])
+		}
+	}
+	return out
+}
 func ReadPlan(o *Object) (Plan, error) {
 	var env struct {
 		Spec   Map

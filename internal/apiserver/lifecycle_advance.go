@@ -15,6 +15,7 @@ import (
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -87,6 +88,13 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	}
 	if err := g.StageAllowed(p, *step); err != nil {
 		return nil, err
+	}
+	if wait := p.Loop.RetryDelay(time.Now()); wait > 0 {
+		// Only the poll waits. An administrator may still read the plan.
+		if sub == nil {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("启动失败后自动重新派发，约 %s 后继续", wait.Round(time.Second))
 	}
 	if q.ApproveAll {
 		if sub == nil || q.Retry || p.Phase != schemelib.ChangePhaseNeedsReview || p.Loop == nil ||
@@ -409,7 +417,10 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			next.Loop.Actor = "system-channel"
 			next.Loop.ReworkOf = a.ReworkOf
 			next.Loop.FailedChecks = a.FailedChecks
-			if decision.action == replan {
+			if decision.action == replan && decision.launchFailure {
+				// Nothing ran, so there is no attempt to rework from.
+				noteLaunchRetry(p, &next, decision.reason)
+			} else if decision.action == replan {
 				next.Loop.ReworkOf = step.Run
 				next.Loop.FailedChecks = decision.failedChecks
 				if len(decision.failedChecks) > 0 && !hasRepairStages(next, *step) {
@@ -449,6 +460,17 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 	}
 	return lc.Map{"plan": p, "revision": rv}, nil
 }
+// noteLaunchRetry carries the automatic replacement of a confirmed launcher
+// failure into the next plan: one more counted attempt, after a backoff, so a
+// broken launcher cannot spin. judgeExit has already checked the budget.
+func noteLaunchRetry(p lc.Plan, next *lc.Plan, reason string) {
+	next.Loop.LaunchRetries = p.Loop.LaunchRetries + 1
+	if delay, ok := scheme.LaunchRetry(p.Loop.LaunchRetries); ok && delay > 0 {
+		next.Loop.RetryAt = time.Now().Add(delay).UTC().Format(time.RFC3339)
+	}
+	next.Warnings = append(next.Warnings, fmt.Sprintf("%s。第 %d 次自动重新派发", reason, next.Loop.LaunchRetries))
+}
+
 func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int, g *lc.Graph, actor string) error {
 	s := &p.Stages[index]
 	if s.Workflow == "" || l.o.manualRun == nil {

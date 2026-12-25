@@ -39,6 +39,8 @@ func (g *Graph) LoadBootstrap(dir, system string) error {
 	}
 	data, err := os.ReadFile(filepath.Join(dir, system+".json"))
 	if errors.Is(err, os.ErrNotExist) {
+		// Say so in the plan. A silent fallback reads as a binding error.
+		g.bootstrapMissing = true
 		return nil
 	}
 	var profile BootstrapProfile
