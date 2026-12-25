@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -37,19 +38,21 @@ type mentionEntry struct {
 	items   []mention
 }
 type mention struct {
-	recent   int64
-	aliases  string
-	priority float64
-	indexed  bool
-	shared   bool
-	Kind     string  `json:"kind"`
-	Scope    string  `json:"scope"`
-	Name     string  `json:"name"`
-	Title    string  `json:"title,omitempty"`
-	System   string  `json:"system,omitempty"`
-	Group    string  `json:"system_group,omitempty"`
-	Ref      string  `json:"ref"`
-	Score    float64 `json:"score,omitempty"`
+	recent     int64
+	aliases    string
+	priority   int
+	preference int
+	bySystem   bool
+	indexed    bool
+	shared     bool
+	Kind       string  `json:"kind"`
+	Scope      string  `json:"scope"`
+	Name       string  `json:"name"`
+	Title      string  `json:"title,omitempty"`
+	System     string  `json:"system,omitempty"`
+	Group      string  `json:"system_group,omitempty"`
+	Ref        string  `json:"ref"`
+	Score      float64 `json:"score,omitempty"`
 }
 
 func (m mention) in(s sessionchat.Selection) bool {
@@ -160,7 +163,7 @@ func (ms *mentionSearch) serve(w http.ResponseWriter, r *http.Request, view stri
 // Extend context/find with direct type and key lookup, including objects
 // without indexed prose. Intersect permissions and scope before RAG ranking.
 func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query string, k int) []mention {
-	term := strings.ToLower(query)
+	term := strings.TrimSuffix(strings.ToLower(query), "/")
 	words := strings.Fields(strings.ReplaceAll(term, "/", " "))
 	hits := []mention{}
 	allowed := map[string]bool{}
@@ -179,14 +182,22 @@ func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query 
 				break
 			}
 		}
+		// Adapter-selected system names are first-class lookup keys. A
+		// matching parent scope alone is weaker than the object itself.
+		key := name
+		if m.bySystem && m.System != "" {
+			key = strings.ToLower(m.System)
+		}
 		switch {
 		case term == "":
-			m.Score = m.priority
-		case term == name || strings.EqualFold(m.Ref, term):
+			m.Score = 1
+		case strings.EqualFold(m.Ref, term):
+			m.Score = 106
+		case term == kind || slices.Contains(strings.Fields(alias), term):
 			m.Score = 105
-		case term == kind || slices.Contains(strings.Fields(alias), strings.TrimSuffix(term, "/")):
+		case term == name || term == key:
 			m.Score = 104
-		case strings.HasPrefix(name, term) || strings.HasPrefix(kind, term):
+		case strings.HasPrefix(name, term) || strings.HasPrefix(kind, term) || strings.HasPrefix(key, term):
 			m.Score = 103
 		case all:
 			m.Score = 101
@@ -207,17 +218,13 @@ func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query 
 		}
 	}
 	slices.SortStableFunc(hits, func(a, b mention) int {
-		if a.Score > b.Score {
-			return -1
-		}
-		if a.Score < b.Score {
-			return 1
-		}
-		if a.recent > b.recent {
-			return -1
-		}
-		if a.recent < b.recent {
-			return 1
+		if order := cmp.Or(
+			cmp.Compare(b.Score, a.Score),
+			cmp.Compare(b.priority, a.priority),
+			cmp.Compare(b.preference, a.preference),
+			cmp.Compare(b.recent, a.recent),
+		); order != 0 {
+			return order
 		}
 		if (a.System == "") != (b.System == "") {
 			if a.System != "" {
@@ -227,13 +234,14 @@ func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query 
 		}
 		return strings.Compare(a.Ref, b.Ref)
 	})
-	if term == "" {
-		// Lead with one of each common type, then fill with ranked results.
+	if len(hits) > 0 && (term == "" || hits[0].Score >= 103) {
+		// Reserve a spot for each equally matched type before filling the
+		// remaining slots. Even a large document tree cannot hide its system.
 		seen := map[string]bool{}
 		var rest []mention
 		var first []mention
 		for _, m := range hits {
-			if !seen[m.Kind] {
+			if m.Score == hits[0].Score && !seen[m.Kind] {
 				seen[m.Kind] = true
 				first = append(first, m)
 			} else {

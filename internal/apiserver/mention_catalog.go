@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"net/http"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,21 +25,26 @@ type mentionView struct {
 	owners map[int64]string
 }
 type mentionAdapter struct {
-	keys                  []string
-	list                  func(*mentionView) ([]mention, error)
-	read                  func(*mentionView, string) (mention, string, string)
-	owner                 func(*mentionView, *repository.Object) (string, bool)
-	describe              func(*mentionView, *repository.Object) string
-	aliases               string
-	priority              float64
+	keys     []string
+	list     func(*mentionView) ([]mention, error)
+	read     func(*mentionView, string) (mention, string, string)
+	owner    func(*mentionView, *repository.Object) (string, bool)
+	describe func(*mentionView, *repository.Object) string
+	aliases  string
+	// Higher priority wins within the same match class. A zero value
+	// inherits the generic object adapter's priority.
+	priority              int
+	bySystem              bool
+	preference            func(mention) int
 	indexed, full, shared bool
 }
 
 func newMentionSearch(d *deps, index contextIdxFace) *mentionSearch {
 	ms := &mentionSearch{d: d, index: index, adapters: map[string]mentionAdapter{}}
 	ms.register(mentionAdapter{keys: []string{"Run"}, aliases: "workflow run 运行", priority: 3, list: ms.runs, read: ms.readRun})
-	ms.register(mentionAdapter{keys: []string{"*"}, indexed: true, list: ms.objects, read: ms.readObject})
-	ms.register(mentionAdapter{keys: []string{"DesignDoc"}, indexed: true, aliases: "文档 设计文档 doc", priority: 3, list: ms.designs, read: ms.readDesign})
+	ms.register(mentionAdapter{keys: []string{"*"}, priority: 1, indexed: true, list: ms.objects, read: ms.readObject})
+	ms.register(mentionAdapter{keys: []string{"DesignDoc"}, indexed: true, aliases: "文档 设计文档 doc", priority: 6, bySystem: true,
+		preference: designPreference, list: ms.designs, read: ms.readDesign})
 	ms.register(mentionAdapter{keys: []string{"WorkSession"}, aliases: "工作会话 执行会话", priority: 3, read: ms.readSession})
 	ms.register(mentionAdapter{keys: []string{"Approval"}, aliases: "审批 待审", priority: 3, list: ms.approvals, read: ms.readApproval})
 	ms.register(mentionAdapter{keys: []string{schemelib.KindServiceDesc}, priority: 5, aliases: "system sytem 系统", owner: func(_ *mentionView, o *repository.Object) (string, bool) { return o.Name, true },
@@ -59,7 +65,16 @@ func newMentionSearch(d *deps, index contextIdxFace) *mentionSearch {
 	return ms
 }
 
+// Within design documents, lead with the system overview rather than an
+// alphabetically earlier appendix. Explicit file and type queries still win.
+func designPreference(m mention) int {
+	return map[string]int{"design.md": 3, "architecture.md": 3, "overview.md": 2, "readme.md": 1}[strings.ToLower(path.Base(m.Name))]
+}
+
 func (ms *mentionSearch) register(a mentionAdapter) {
+	if a.priority == 0 {
+		a.priority = ms.adapters["*"].priority
+	}
 	if a.list != nil {
 		ms.sources = append(ms.sources, a)
 	}
@@ -94,7 +109,10 @@ func (ms *mentionSearch) list(ctx context.Context) ([]mention, error) {
 				continue
 			}
 			a := ms.adapter(m.Ref)
-			m.aliases, m.priority, m.indexed = a.aliases, max(1, a.priority), a.indexed
+			m.aliases, m.priority, m.indexed, m.bySystem = a.aliases, a.priority, a.indexed, a.bySystem
+			if a.preference != nil {
+				m.preference = a.preference(m)
+			}
 			items = append(items, m)
 		}
 	}

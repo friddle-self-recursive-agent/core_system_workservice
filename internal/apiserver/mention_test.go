@@ -146,3 +146,43 @@ spec:
 		t.Fatal("stale grant")
 	}
 }
+
+// A new source controls where it appears without modifying the search loop.
+func TestMentionAdapterPriority(t *testing.T) {
+	sch := testSchemeRaw(t, `apiVersion: core/v1
+kind: Scheme
+metadata: {name: default, scope: builtin}
+spec:
+  version: core/v1
+  kinds:
+    - {kind: ServiceDesc, storage: systems/<name>/system.yaml}
+`)
+	ms := newMentionSearch(&deps{sch: sch, o: &options{}}, nil)
+	rows := []mention{
+		{Kind: "ChangePlan", Name: "earlier", Ref: "ChangePlan/orders/earlier", System: "orders"},
+		{Kind: "Run", Name: "100", Ref: "Run/build/100", System: "orders", recent: 100},
+		{Kind: "Doc", Name: "acceptance.md", Ref: "DesignDoc/team/orders/acceptance.md", System: "orders"},
+		{Kind: "ServiceDesc", Name: "orders", Ref: "ServiceDesc/orders/orders", System: "orders"},
+		{Kind: "Doc", Name: "architecture.md", Ref: "DesignDoc/team/orders/architecture.md", System: "orders"},
+		{Kind: "Plugin", Name: "custom", Ref: "Plugin/orders/custom", System: "orders"},
+	}
+	ms.register(mentionAdapter{keys: []string{"Plugin"}, priority: 12, list: func(*mentionView) ([]mention, error) { return rows, nil }})
+	// Exercise the same adapter metadata enrichment as a live catalogue.
+	ms.sources = ms.sources[len(ms.sources)-1:]
+	items, err := ms.list(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"orders", "ord", "orders/"} {
+		hits := ms.find(items, sessionchat.Selection{}, query, 2)
+		if len(hits) != 2 || hits[0].Ref != rows[4].Ref || hits[1].Ref != rows[3].Ref {
+			t.Fatalf("system query %q: %+v", query, hits)
+		}
+	}
+	for q, want := range map[string]int{"": 5, "earlier": 0, "run": 1, "系统": 3, "文档": 4, "orders earlier": 0, "system/orders": 3, "DesignDoc/team/orders/acceptance.md": 2} {
+		hits := ms.find(items, sessionchat.Selection{}, q, 1)
+		if len(hits) != 1 || hits[0].Ref != rows[want].Ref {
+			t.Fatalf("priority %q: %v", q, hits)
+		}
+	}
+}
