@@ -691,7 +691,7 @@ func (s *Service) AnswerQuestion(ctx context.Context, sessionID, callID string, 
 }
 
 /* answerSession 人机协同·智能体提问的作答与续行闭环：
- * ① 校验 callId/answers，写入 user/message{source.kind=user-question-reply} 与 tool/result 销账；
+ * ① 校验 callId/answers，仅实际回答写入 user/message，tool/result 结束本次询问；
  * ② 若配置了可用 LLM Provider，按格式化答案自动触发下一回合（turn/start → assistant/message → turn/end），
  *    让会话真正继续；未配置 Provider 或调用失败时诚实返回 resumed=false + resumeError，不假装续行成功。 */
 func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID string, answers []QuestionAnswerItem) (map[string]any, int) {
@@ -710,7 +710,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 		seen[id] = true
 		if a.Skipped {
 			if len(a.Selected) != 0 || strings.TrimSpace(a.Custom) != "" {
-				return map[string]any{"error": "跳过的问题不能同时作答"}, http.StatusBadRequest
+				return map[string]any{"error": "已忽略的问题不能同时作答"}, http.StatusBadRequest
 			}
 			skipped[id] = true
 		}
@@ -744,7 +744,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	}
 	if !interactive && len(skipped) > 0 {
 		s.mu.Unlock()
-		return map[string]any{"error": "仅对话追问支持跳过"}, http.StatusBadRequest
+		return map[string]any{"error": "仅对话追问支持忽略"}, http.StatusBadRequest
 	}
 	var nextAsk *chatAsk
 	var requestText string
@@ -766,19 +766,23 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	}
 	sess.turning = true
 	defer s.endTurn(sess)
-	formatted := agentquestions.AnswerText(&agentquestions.Record{CallID: callID, Questions: qs}, aqAnswers)
-	outcome := "answered"
-	if len(skipped) == len(answers) {
-		outcome = "skipped"
-	} else if len(skipped) > 0 {
-		outcome = "partial"
-	}
+	// Ignoring is a tool outcome, not a message written by the user.
+	// Keep the omitted IDs in the receipt, never in the model's answers.
 	batch, _ := json.Marshal(map[string]any{"answers": answers})
-	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
-		"answerSummary": formatted,
-		"source":        map[string]any{"kind": "user-question-reply", "callId": callID, "outcome": outcome},
-		"content":       []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
-	})
+	qs = slices.DeleteFunc(qs, func(q agentquestions.Question) bool { return skipped[q.ID] })
+	formatted := ""
+	if len(qs) > 0 {
+		formatted = agentquestions.AnswerText(&agentquestions.Record{CallID: callID, Questions: qs}, aqAnswers)
+		outcome := "answered"
+		if len(skipped) > 0 {
+			outcome = "partial"
+		}
+		s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, map[string]any{
+			"answerSummary": formatted,
+			"source":        map[string]any{"kind": "user-question-reply", "callId": callID, "outcome": outcome},
+			"content":       []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
+		})
+	}
 	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{
 		"callId": callID, "name": "ask_user_question",
 		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: string(batch)}},
@@ -837,10 +841,13 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	if knowledgeText != "" {
 		knowledge += "\n\n" + knowledgeText
 	}
-	prompt := requestText + "\n" + formatted + "\n\n请依据以上用户回答继续完成会话中的当前任务。"
+	prompt := requestText
+	if formatted != "" {
+		prompt += "\n" + formatted + "\n\n请依据以上用户回答继续完成会话中的当前任务。"
+	}
 	if len(skipped) > 0 {
 		nextAsk = nil
-		prompt += "\n用户主动跳过了部分或全部问题。按已有信息继续，不得重复追问、猜测答案、代为同意或执行需要确认的操作。缺少必要信息时说明限制。"
+		prompt += "\n用户忽略了未回答的问题。直接按已有信息继续，不得重复追问、猜测答案、代为同意或执行需要确认的操作。缺少必要信息时说明限制。"
 	}
 	if memoryText != "" {
 		historyJSON, _ := json.Marshal(memoryText)

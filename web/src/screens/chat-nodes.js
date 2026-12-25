@@ -468,7 +468,8 @@ export function mapTranscript(events) {
         if (kind === 'compact-checkpoint') continue; // 压缩检查点=替换面事件，不渲染
         const b = blocksOf(data.content);
         if (kind === 'user-question-reply' && data.answerSummary) {
-          nodes.push({ kind: 'user', seq, time, injected: false, text: src.outcome === 'skipped' ? tr('已全部跳过') : String(data.answerSummary).split('\n').slice(1).join('\n') });
+          if (src.outcome === 'skipped') continue; // Older sessions recorded an empty answer on ignore.
+          nodes.push({ kind: 'user', seq, time, injected: false, text: String(data.answerSummary).split('\n').slice(1).join('\n') });
           continue;
         }
         if (kind !== 'user') {

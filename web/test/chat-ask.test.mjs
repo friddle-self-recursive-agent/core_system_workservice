@@ -85,5 +85,28 @@ test('skip all works from the dialog and the collapsed reminder, retries safely'
   assert.equal(sent.length, 2);
   for (const answers of sent) assert.deepEqual(answers, [{ id: 'q1', skipped: true }, { id: 'q2', skipped: true }]);
   assert.equal(dialog.open, false);
-  assert.match(root.querySelector('[data-cc-note]').textContent, /已全部跳过/);
+  assert.match(root.querySelector('[data-cc-note]').textContent, /已忽略/);
+});
+
+test('ignore resumes a single question immediately without an answer or user bubble', async t => {
+  const win = new Window();
+  t.after(() => win.happyDOM.close());
+  const root = win.document.body;
+  root.innerHTML = '<div data-cc-composer></div><div data-cc-note></div>';
+  const single = { ...event, data: { ...event.data, arguments: JSON.stringify({questions:[{id:'q',question:'请选择'}]}) } };
+  const sent = [];
+  syncQuestion(root, { answerQuestion: async (...args) => {
+    sent.push(args);
+    return {status:200, data:{resumed:true}};
+  } }, [single], 's1', () => {});
+  const dialog = root.querySelector('dialog');
+  const ignore = dialog.querySelector('[data-ask-skip-all]');
+  assert.equal(ignore.textContent.trim(), '忽略');
+  assert.equal(dialog.querySelector('[data-ask-skip]'), null);
+  dialog.querySelector('[data-aq-custom]').value = 'unsent';
+  await ignore.onclick();
+  assert.deepEqual(sent, [['s1','c1',[{id:'q', skipped:true}]]]);
+  assert.equal(dialog.open, false);
+  const legacy = {type:'user/message', data:{source:{kind:'user-question-reply',outcome:'skipped'},answerSummary:'empty'}};
+  assert.equal(mapTranscript([legacy]).some(n => n.kind === 'user'), false);
 });

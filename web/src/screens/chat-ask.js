@@ -9,9 +9,9 @@ export function chatQuestion(events) {
   return pendingQuestionsFromTranscript(events.filter(e => e.type !== 'tool/call' || e.data?.channel === 'chat'))[0];
 }
 
-function fields(q, i) {
+function fields(q, i, questions) {
   return '<fieldset><legend><span>' + esc(q.question) + '</span>' +
-    btn('跳过此题', { variant: 'ghost', attrs: 'data-ask-skip aria-pressed="false"' }) +
+    (questions.length > 1 ? btn('忽略此题', { variant: 'ghost', attrs: 'data-ask-skip aria-pressed="false"' }) : '') +
     '</legend><div data-ask-inputs>' +
     (q.detail ? '<p>' + esc(q.detail) + '</p>' : '') +
     (q.multiSelect ? '<small>' + esc(tr('可多选')) + '</small>' : '') +
@@ -38,7 +38,7 @@ export function syncQuestion(el, faces, events, sessionId, refresh) {
   if (!row || !composer || !el.isConnected) return;
   const wrap = el.ownerDocument.createElement('div');
   wrap.className = 'chat-ask';
-  const skipAll = () => btn('全部跳过', { variant: 'ghost', attrs: 'data-ask-skip-all' });
+  const skipAll = () => btn(row.questions.length > 1 ? '全部忽略' : '忽略', { variant: 'ghost', attrs: 'data-ask-skip-all' });
   wrap.innerHTML = btn('等待回答 · 查看问题') + skipAll() +
     '<dialog aria-labelledby="chat-ask-title"><form><h2 id="chat-ask-title" tabindex="-1" autofocus>' + esc(tr('补充信息')) +
     '</h2><div class="chat-ask-fields">' + row.questions.map(fields).join('') +
@@ -62,9 +62,10 @@ export function syncQuestion(el, faces, events, sessionId, refresh) {
       if (skip) skipped.add(id);
       else skipped.delete(id);
       button.setAttribute('aria-pressed', String(skip));
-      button.textContent = tr(skip ? '已跳过 · 撤销' : '跳过此题');
+      button.textContent = tr(skip ? '已忽略 · 撤销' : '忽略此题');
       button.closest('fieldset').querySelector('[data-ask-inputs]').hidden = skip;
       alert.textContent = '';
+      if (skipped.size === row.questions.length) return send(true);
     };
   }
   async function send(all) {
@@ -89,7 +90,7 @@ export function syncQuestion(el, faces, events, sessionId, refresh) {
       dialog.close();
       const note = el.querySelector('[data-cc-note]');
       if (note) note.textContent = result.resumed
-        ? tr(answers.every(a => a.skipped) ? '已全部跳过' : '已提交')
+        ? tr(answers.every(a => a.skipped) ? '已忽略' : '已提交')
         : tr('已记录，未能继续。') + result.error;
     }
     if (mounted.get(el) === entry) refresh();

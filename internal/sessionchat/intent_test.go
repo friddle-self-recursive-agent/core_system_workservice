@@ -138,7 +138,10 @@ func TestChatSkipsAreExplicitAndResumeOnce(t *testing.T) {
 			s.postChatHook = func(_ context.Context, _ resolvedCfg, payload map[string]any) (string, error) {
 				calls++
 				raw, _ := json.Marshal(payload)
-				if !strings.Contains(string(raw), "用户跳过") || !strings.Contains(string(raw), "查一下示例") || strings.Contains(string(raw), "ask_user_question") || !all && !strings.Contains(string(raw), "示例说明") {
+				prompt := string(raw)
+				if strings.Contains(prompt, "属于哪一类？") || all && strings.Contains(prompt, "哪一份文档？") ||
+					!strings.Contains(prompt, "用户忽略") || !strings.Contains(prompt, "查一下示例") ||
+					strings.Contains(prompt, "ask_user_question") || !all && !strings.Contains(prompt, "示例说明") {
 					t.Errorf("incorrect resume context %s", raw)
 				}
 				return "基于已有资料继续", nil
@@ -156,7 +159,13 @@ func TestChatSkipsAreExplicitAndResumeOnce(t *testing.T) {
 			if !all {
 				answers[0].Custom = "示例说明"
 			}
+			before := len(sess.Events)
 			submit(200)
+			for _, ev := range sess.Events[before:] {
+				if ev.Type == "user/message" && (all || strings.Contains(StringOf(ev.Data["answerSummary"]), "未作答")) {
+					t.Fatalf("ignored questions must not create user answers: %+v", ev)
+				}
+			}
 			submit(404)
 			if waitingForAnswer(sess) || calls != 1 {
 				t.Fatal("skip did not settle once")
