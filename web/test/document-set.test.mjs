@@ -42,7 +42,7 @@ test('one immutable review and allow per batch, no retry after partial commit', 
   }
 });
 
-import { relatedDocuments } from '../src/screens/document-scope.js';
+import { relatedDocuments, mergeRelatedCandidates } from '../src/screens/document-scope.js';
 import { savedDocumentDiff, documentProposalHtml } from '../src/screens/document-set.js';
 
 test('linked names tolerate missing letters, deduplicate, and exclude self, unsafe paths and different repositories', () => {
@@ -80,4 +80,15 @@ test('saved comparison links are read only, repository scoped and require exact 
   assert.equal(calls.length,4);
   ctx.api.request=async()=>({ok:true,data:{sha:b,content:'wrong blob'}});
   await assert.rejects(savedDocumentDiff(ctx,'demo','one.md',raw));
+});
+
+test('dependency closure candidates add referring documents from the impact view', () => {
+  const link = (path, repo = 'demo', label = 'Inventory') => ({
+    textContent: label, getAttribute: () => '#/designdoc/' + repo + '/' + encodeURIComponent(path),
+  });
+  const links = [link('two.md')];
+  const impact = { documents: [{ path: 'two.md', kind: 'link' }, { path: 'child.md', kind: 'ref' }, { path: '../bad.md' }, { path: '' }, { path: 'one.md' }], objects: [] };
+  const got = mergeRelatedCandidates(links, impact, 'demo', 'one.md', 'update inventry');
+  assert.deepEqual(got, [{ path: 'two.md', label: 'Inventory' }, { path: 'child.md', label: 'child.md' }]);
+  assert.deepEqual(mergeRelatedCandidates(links, null, 'demo', 'one.md', 'update inventry'), [{ path: 'two.md', label: 'Inventory' }]);
 });

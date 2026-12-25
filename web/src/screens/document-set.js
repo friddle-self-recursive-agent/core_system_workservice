@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 import { esc } from '../core/format.js';
 import { diffLines, renderDiff, diffStats } from '../render/diff.js';
 import { confirmModal, htmlModal } from './modal.js';
-import { relatedDocuments, chooseDocuments, validDocumentPath } from './document-scope.js';
+import { mergeRelatedCandidates, chooseDocuments, validDocumentPath } from './document-scope.js';
 
 function proposedEdits(reply) {
   const match = /^```doc-edits[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/m.exec(reply);
@@ -231,7 +231,12 @@ export function bindDocumentSet(el, ctx, repo, path, data, onSwitch, handoff) {
     if (loading || saving) return false;
     if (many()) return true;
     if (main.draft?.staged() && !await main.draft.save()) return false;
-    const candidates = relatedDocuments(el.querySelectorAll('[data-dde-left] [data-md-render] a[href]'), repo, path, intent);
+    let impact = null;
+    try {
+      const r = await ctx.api.request('v1/design-docs/impact?repo=' + encodeURIComponent(repo) + '&path=' + encodeURIComponent(path));
+      if (r?.ok) impact = r.data;
+    } catch { /* The impact view is optional; links found in the page still work. */ }
+    const candidates = mergeRelatedCandidates(el.querySelectorAll('[data-dde-left] [data-md-render] a[href]'), impact, repo, path, intent);
     if (!candidates.length) return true;
     loading = true;
     controls();

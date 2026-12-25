@@ -40,6 +40,21 @@ export function relatedDocuments(links, repo, path, intent) {
   return [...targets].map(([path, label]) => ({path, label}));
 }
 
+// Dependency closure candidates: the links named in the intent plus every
+// document the server reports as pointing at this one (impact view). A changed
+// document is usually referenced by dependants that have to stay consistent.
+export function mergeRelatedCandidates(links, impact, repo, path, intent) {
+  const out = relatedDocuments(links, repo, path, intent);
+  const seen = new Set([path, ...out.map(c => c.path)]);
+  for (const row of impact?.documents || []) {
+    const name = row?.path;
+    if (!validDocumentPath(name) || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ path: name, label: name });
+  }
+  return out;
+}
+
 export function validDocumentPath(path) {
   return typeof path === 'string' && path.endsWith('.md') && !/[\\\r\n\0]/.test(path) &&
     !path.split('/').some(k => ['', '.', '..', '.git'].includes(k));
