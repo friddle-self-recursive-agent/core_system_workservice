@@ -1,8 +1,10 @@
 """Read-only upstream adapters. Stdin is private. Only counts and enumerated findings leave this process."""
 import base64
 import collections
+from contextvars import ContextVar
 import datetime
 import concurrent.futures
+import gzip
 import hashlib
 import json
 import os
@@ -14,8 +16,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+# An explicit namespace set shadows the legacy defaults in this invocation only.
+_scope = ContextVar("collector_namespaces", default=None)
 NS = {"test": ("test", "dev", "test-dev", "third-test"),
       "pressure": ("pressure", "dev", "test", "test-a", "test-b", "test-dev")}
+
+def namespaces_for(env):
+    return _scope.get() if _scope.get() is not None else NS.get(env, ())
+
+
 ERRORS = (("rabbitmq-access-refused", r"(?is)(?:rabbitmq|amqp).{0,500}403.{0,256}(?:not allowed|access.refused|login was refused)"),
           ("panic", r"(?i)panic:|fatal error:|runtime error:|uncaught exception"),
           ("schema", r"(?i)Data too long for column|SQLSTATE\[22001\]|Error 1406"),
@@ -30,6 +39,8 @@ def token(s):
 
 
 def allowed(env, ns):
+    if _scope.get() is not None:
+        return token(ns) and ns in _scope.get()
     return token(ns) and (env == "bi" or ns in NS.get(env, ()))
 
 
@@ -99,10 +110,10 @@ def fault_site(text, rule):
     return "sig-v1:" + hashlib.sha256(payload.encode()).hexdigest()[:32]
 
 
-def finding(env, ns, service, rule, count, location=""):
+def finding(env, ns, service, rule, count, location="", observed=""):
     if not allowed(env, ns) or not token(service):
         return []
-    return [dict(environment=env, namespace=ns, service=service, rule=rule, count=count, frame=location)]
+    return [dict(environment=env, namespace=ns, service=service, rule=rule, count=count, frame=location, observedAt=observed)]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -114,19 +125,44 @@ def request(c, path, body=None):
     basic = base64.b64encode((c["username"] + ":" + c["password"]).encode()).decode()
     req = urllib.request.Request(c["url"] + path, data=body, headers={
         "Authorization": "Basic " + basic, "Content-Type": "application/json", "kbn-xsrf": "true"})
+    if c.get("collectorLogTable"):
+        req.add_header("Accept-Encoding", "gzip")
     with urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({})).open(req, timeout=15) as resp:
+        if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+            with gzip.GzipFile(fileobj=resp) as stream:
+                # Bound decompressed output as well as the query's sample size.
+                limit = 128 * 1024 * 1024
+                raw = stream.read(limit + 1)
+                if len(raw) > limit:
+                    raise ValueError("oversize-response")
+                return json.loads(raw)
         return json.load(resp)
 
 
+def check_product(c):
+    # A DNS switch must not forward a Kibana binding to another log product.
+    probe = urllib.request.Request(c["url"] + "/")
+    try:
+        with urllib.request.build_opener(NoRedirect(), urllib.request.ProxyHandler({})).open(probe, timeout=8) as r:
+            if b"clickstack" in r.read(4096).lower():
+                return False
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 401, 403):
+            raise
+    return True
+
+
 def elk(env, c):
+    if not namespaces_for(env):
+        return {"status": "missing-namespace-binding"}, []
     filters = [{"range": {"@timestamp": {"gte": "now-5m", "lt": "now"}}},
-               {"terms": {"kubernetes.namespace.keyword": list(NS[env])}}]
+               {"terms": {"kubernetes.namespace.keyword": list(namespaces_for(env))}}]
     errors = {"bool": {"should": [
         {"match": {"message": "error fatal panic exception"}},
         {"terms": {"log.level.keyword": ["error", "ERROR", "fatal", "FATAL"]}}],
         "minimum_should_match": 1}}
     query = {"size": 500, "track_total_hits": True, "query": {"bool": {"filter": filters}},
-             "post_filter": errors, "_source": ["message", "log.level", "kubernetes.namespace"],
+             "post_filter": errors, "_source": ["@timestamp", "message", "log.level", "kubernetes.namespace"],
              "sort": ["_doc"], "aggs": {"namespaces": {"terms": {"field": "kubernetes.namespace.keyword", "size": 20},
                        "aggs": {"services": {"terms": {"field": "_index", "size": 256}}}}}}
     path = "/api/console/proxy?path=*%2F_search%3Fscroll%3D1m&method=POST"
@@ -139,6 +175,7 @@ def elk(env, c):
             stats["indices"] += 1
             stats["logs"] += index["doc_count"]
             totals[bucket["key"], index["key"]] += index["doc_count"]
+    latest = {}
     scroll = ""
     expected = j["hits"]["total"]["value"]
     try:
@@ -157,7 +194,9 @@ def elk(env, c):
                 if rule == "unclassified":
                     stats["filtered"] += 1
                     continue
-                groups[ns, row["_index"], rule, fault_site(text, rule)] += 1
+                key = (ns, row["_index"], rule, fault_site(text, rule))
+                groups[key] += 1
+                latest[key] = max(latest.get(key, ""), src.get("@timestamp") or "")
             if stats["errorMatches"] >= expected or not scroll or not j["hits"]["hits"]:
                 break
             j = request(c, "/api/console/proxy?path=_search%2Fscroll&method=POST",
@@ -173,29 +212,56 @@ def elk(env, c):
     for (ns, index, rule, location), n in groups.items():
         service = re.sub(r"-\d{4}\.\d{2}\.\d{2}$", "", index)
         if rule in ("panic", "schema") or (n >= 5 and n * 100 >= totals[ns, index]):
-            findings += finding(env, ns, service, rule, n, location)
+            findings += finding(env, ns, service, rule, n, location, latest[ns, index, rule, location])
     return stats, findings
 
 
 def grafana(env, c):
     if request(c, "/api/health").get("database") != "ok":
         return {"status": "database-unhealthy"}, []
-    uid = next(x["uid"] for x in request(c, "/api/datasources") if x["type"] == "prometheus")
+    sources = [x for x in request(c, "/api/datasources") if x["type"] == "prometheus"]
+    selected = sources if len(sources) == 1 else [x for x in sources if x.get("isDefault")]
+    if len(selected) != 1:
+        return {"status": "ambiguous-datasource"}, []
+    uid = selected[0]["uid"]
     url = "/api/datasources/proxy/uid/" + urllib.parse.quote(uid, safe="") + "/api/v1/query?query="
     selector = 'alertstate="firing"'
-    if env != "bi":
-        selector += ',namespace=~"' + "|".join(NS[env]) + '"'
-    rows = request(c, url + urllib.parse.quote("ALERTS{" + selector + "}"))["data"]["result"]
+    def query(expr):
+        body = request(c, url + urllib.parse.quote(expr))
+        if body.get("status") != "success" or body.get("warnings"):
+            raise ValueError("incomplete metric result")
+        return body["data"]["result"]
+    partial = False
+    if "collectorCluster" in c:
+        cluster = c["collectorCluster"]
+        if cluster != "" and not token(cluster):
+            return {"status": "invalid-cluster"}, []
+        match = 'cluster="' + cluster + '"'
+        selector += ',' + match
+        # Distinguish an empty alert set from a missing scrape or kube inventory.
+        if not query('up{' + match + '} == 1'):
+            return {"status": "cluster-unavailable"}, []
+        namespaces = [re.escape(x).replace(chr(92), chr(92)*2) for x in namespaces_for(env) if x != "cluster"]
+        if namespaces:
+            partial = not query('kube_pod_info{' + match + ',namespace=~"' + "|".join(namespaces) + '"}')
+    if not allowed(env, "cluster") and namespaces_for(env):
+        ns_match = [re.escape(x).replace(chr(92), chr(92)*2) for x in namespaces_for(env)]
+        selector += ',namespace=~"' + "|".join(ns_match) + '"'
+    rows = query("ALERTS{" + selector + "}")
     findings = []
     for row in rows:
         labels = row["metric"]
-        ns = labels.get("namespace", "cluster" if env == "bi" else "")
+        ns = labels.get("namespace", "cluster" if allowed(env, "cluster") else "")
+        if not allowed(env, ns) or ("collectorCluster" in c and labels.get("cluster", "") != c["collectorCluster"]):
+            continue
         name = labels.get("alertname", "")
         if name in ("Watchdog", "InfoInhibitor") or not name:
             continue
         service = labels.get("service") or labels.get("deployment") or "cluster"
+        # Evaluation timestamps change even for a continuously firing alert.
+        # Only an observed resolution followed by a new firing is a new incident.
         findings += finding(env, ns, service, "grafana-" + hashlib.sha256(name.encode()).hexdigest()[:12], 1)
-    return dict(firing=len(rows), actionable=len(findings)), findings
+    return dict(firing=len(rows), actionable=len(findings), partial=partial), findings
 
 
 def read_sample(env, c):
@@ -361,6 +427,23 @@ def clickhouse(env, c):
     scope = ",".join("'" + s + "'" for s in namespaces)
     where = (f" FROM `{db}`.`{name}` WHERE `{ns}` IN ({scope}) AND "
              f"`{ts}` >= now() - INTERVAL {minutes} MINUTE AND `{ts}` < now()")
+    if "selector" in table:
+        rule = table["selector"]
+        if not isinstance(rule, dict) or set(rule) != {"column", "path", "values"}:
+            return dict(status="unsupported-log-selector"), []
+        column, path, values = rule["column"], rule["path"], rule["values"]
+        def field(key):
+            return isinstance(key, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", key)
+        if (not field(column) or not isinstance(path, list) or not 1 <= len(path) <= 8
+                or not all(field(key) for key in path)
+                or not isinstance(values, list) or not 1 <= len(values) <= 512
+                or not all(isinstance(v, str) and token(v) for v in values)):
+            return dict(status="unsupported-log-selector"), []
+        if column not in fields:
+            return dict(status="unmapped-log-schema", connected=True), []
+        keys_sql = ",".join("'" + key + "'" for key in path)
+        values_sql = ",".join("'" + v + "'" for v in values)
+        where += f" AND JSONExtractString(`{column}`,{keys_sql}) IN ({values_sql})"
     # Hold one upper bound across counts and samples, including slow reads.
     count_row = select("SELECT count() AS n, toUnixTimestamp(now()) AS boundary" + where)[0]
     count = int(count_row["n"])
@@ -440,15 +523,8 @@ def kubernetes(env, c):
                 raise PermissionError() if b"forbidden" in p.stderr.lower() else RuntimeError()
             return p.stdout
 
-        try:
-            coverage = "*" if env == "bi" else ns
-            pod_path = "/api/v1/" + ("" if coverage == "*" else "namespaces/" + ns + "/") + "pods"
-            pods = json.loads(kube("get", "--raw", pod_path))["items"]
-        except PermissionError:
-            if env != "bi":
-                raise
-            pods = json.loads(kube("get", "--raw", "/api/v1/namespaces/" + ns + "/pods"))["items"]
-            coverage = ns
+        coverage = ns
+        pods = json.loads(kube("get", "--raw", "/api/v1/namespaces/" + ns + "/pods"))["items"]
         stats = dict(pods=len(pods), coverage=coverage, logStreams=0, failedStreams=0, lines=0, errors=0)
         try:
             metrics = json.loads(kube("get", "--raw", "/apis/metrics.k8s.io/v1beta1/" +
@@ -470,7 +546,7 @@ def kubernetes(env, c):
                 reason = (state.get("waiting") or state.get("terminated") or {}).get("reason")
                 if reason in FAILURES:
                     findings += finding(env, m["namespace"], service, reason, 1)
-                if env != "test" and "running" in state:
+                if not c.get("skipRunning") and "running" in state:
                     streams.append((m["namespace"], m["name"], v["name"], service))
 
         def stream(t):
@@ -506,10 +582,17 @@ def kubernetes(env, c):
         return stats, findings
 
 
+
 def probe(t):
     name, c = t
     kind, env = name.split("-", 1)
+    scope = c.get("collectorNamespaces")
+    if scope is not None and (not isinstance(scope,list) or not scope or not all(isinstance(n,str) and token(n) for n in scope)):
+        return name, {"status": "unsupported-binding"}, []
+    handle = _scope.set(tuple(scope) if scope else None)
     try:
+        if scope and kind == "elk" and not check_product(c):
+            return name, {"status":"provider-mismatch"}, []
         stats, findings = {"kubernetes": kubernetes, "elk": elk, "grafana": grafana, "clickhouse": clickhouse}[kind](env, c)
         stats.setdefault("status", "ok")
         return name, stats, findings
@@ -517,6 +600,8 @@ def probe(t):
         return name, {"status": "http-" + str(e.code)}, []
     except Exception as e:
         return name, {"status": type(e).__name__}, []
+    finally:
+        _scope.reset(handle)
 
 
 def collect(configs):

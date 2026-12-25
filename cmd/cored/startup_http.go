@@ -472,6 +472,9 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	sch := boot.scheme
 	bus := boot.core.bus
 	tlsLn := boot.http.tlsLn
+	if ne := boot.bridges.neBridge; ne != nil {
+		go ne.runCollectors(ctx, &eventpub.Publisher{Sch: sch, Bus: bus})
+	}
 
 	var gracefulRestartExit func(reason string) error
 	opts := boot.baseOptions(ctx, func(reason string) error {
