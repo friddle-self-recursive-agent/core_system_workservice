@@ -149,3 +149,34 @@ func TestWorkPreviewIsolation(t *testing.T) {
 		t.Fatal("preview persisted")
 	}
 }
+
+func TestPlanStagePreviewBindsWithoutStarting(t *testing.T) {
+	const source = `apiVersion: core/v1
+kind: Workflow
+metadata: {name: pipeline, scope: team}
+spec:
+  enabled: true
+  phases:
+    - {name: start, phase: Idle, unit: gate}
+    - {name: test, phase: Testing, unit: agent}
+    - {name: review, phase: Checking, unit: agent}
+  planStages:
+    focused:
+      stage: verification
+      nodes: [start, test, review]
+      transitions:
+        - {from: Idle, on: advance, to: Testing}
+        - {from: Testing, on: advance, to: Checking}
+`
+	if err := previewWorkflowBindings([]byte(source), nil, workFixture{}); err != nil {
+		t.Fatal(err)
+	}
+	bad := strings.Replace(source, "to: Checking", "to: Unlisted", 1)
+	if err := previewWorkflowBindings([]byte(bad), nil, workFixture{}); err == nil || !strings.Contains(err.Error(), "focused") {
+		t.Fatalf("missing scoped error: %v", err)
+	}
+	docs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return []byte(source), true }}
+	if docs.ResolveSpec("pipeline").BindingError == "" {
+		t.Fatal("unbound manual start allowed")
+	}
+}

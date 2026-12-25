@@ -20,6 +20,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -254,9 +255,8 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 		if err := workflow.ValidateRefCycle(raw, workflowDocLookup(repo)); err != nil {
 			return err
 		}
-		specs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return raw, true }}
-		if v := bindWorkflow(context.Background(), workPreview{repo, works}, specs.ResolveSpec("preview")); v.BindingError != "" {
-			return fmt.Errorf("%s", v.BindingError)
+		if err := previewWorkflowBindings(raw, sch, workPreview{repo, works}); err != nil {
+			return err
 		}
 		return opsIfaceWorkflowAdmit(repo)(raw)
 	}
@@ -434,4 +434,17 @@ func (boot *coredStartup) wirePublisher(ctx context.Context) {
 		})
 		fmt.Fprintln(os.Stderr, "cored: AwaitingApproval 僵尸回收闸=on（issue #33：≥24h rejected/失效终态化；≥72h 无记录 NeedsHuman 保持挂起）")
 	}
+}
+
+func previewWorkflowBindings(raw []byte, sch *scheme.Scheme, src sessionpolicy.Reader) error {
+	return lifecycle.ValidateWorkflowProfiles(raw, func(profile []byte) error {
+		if err := workflow.ValidateDecl(profile, sch); err != nil {
+			return err
+		}
+		specs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return profile, true }}
+		if v := bindWorkflow(context.Background(), src, specs.ResolveSpec("preview")); v.BindingError != "" {
+			return fmt.Errorf("%s", v.BindingError)
+		}
+		return nil
+	})
 }

@@ -3,11 +3,13 @@ package lifecycle
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // The group owns the graph. The active system scheme can only select a
@@ -48,7 +50,47 @@ func expandStageWorkflow(flow, scheme *Object, system, stage string, inherited b
 			}
 		}
 	}
-	profile := mapping(profiles[key])
+	return projectStage(flow, spec, mapping(profiles[key]), input, key, system, stage, false)
+}
+
+// ValidateWorkflowProfiles checks each template independently at write time.
+// Private Agent bindings are only available when the system plan is built.
+// This does not create an executable spec or relax manual-start admission.
+func ValidateWorkflowProfiles(raw []byte, validate func([]byte) error) error {
+	var doc struct {
+		Metadata struct{ Scope, Name string } `yaml:"metadata"`
+		Spec     Map                          `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return err
+	}
+	value := doc.Spec[schemelib.WorkflowFieldPlanStages]
+	if value == nil {
+		return validate(raw)
+	}
+	profiles := mapping(value)
+	if len(profiles) == 0 {
+		return fmt.Errorf("planStages 必须包含阶段配置")
+	}
+	flow := &Object{Kind: schemelib.KindWorkflow, Scope: doc.Metadata.Scope, Name: doc.Metadata.Name}
+	for _, key := range slices.Sorted(maps.Keys(profiles)) {
+		profile := mapping(profiles[key])
+		stage := text(profile["stage"])
+		if strings.TrimSpace(key) == "" || strings.TrimSpace(stage) == "" {
+			return fmt.Errorf("planStages.%s 缺少阶段名称", key)
+		}
+		projected, err := projectStage(flow, maps.Clone(doc.Spec), profile, nil, key, "", stage, true)
+		if err == nil {
+			err = validate(projected.Content)
+		}
+		if err != nil {
+			return fmt.Errorf("planStages.%s: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func projectStage(flow *Object, spec, profile, input Map, key, system, stage string, preview bool) (*Object, error) {
 	names := asList(profile["nodes"])
 	edges := asList(profile["transitions"])
 	if text(profile["stage"]) != stage || len(names) == 0 || len(edges) == 0 {
@@ -61,9 +103,12 @@ func expandStageWorkflow(flow, scheme *Object, system, stage string, inherited b
 		if id == "" || nodes[id] != nil {
 			return nil, fmt.Errorf("组工作流节点必须具名且唯一")
 		}
-		nodes[id] = n
+		nodes[id] = maps.Clone(n)
 	}
 	defaults, agents := mapping(profile["agents"]), mapping(input["agents"])
+	if profile["agents"] != nil && defaults == nil {
+		return nil, fmt.Errorf("阶段 Agent 绑定必须是映射")
+	}
 	usedDefaults, usedInputs := 0, 0
 	var selected []any
 	for _, raw := range names {
@@ -77,6 +122,10 @@ func expandStageWorkflow(flow, scheme *Object, system, stage string, inherited b
 			// Group defaults are shared capabilities. A system can supply its
 			// own complete pair, never inherit another member's private work.
 			args, common := defaults[name]
+			if preview && !common {
+				selected = append(selected, n)
+				continue
+			}
 			if common {
 				usedDefaults++
 			}

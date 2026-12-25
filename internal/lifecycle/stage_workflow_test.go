@@ -60,3 +60,62 @@ func TestSharedStagesKeepSeparateReviewedInputs(t *testing.T) {
 		t.Fatal("cross-system work accepted")
 	}
 }
+
+func TestValidateWorkflowProfiles(t *testing.T) {
+	stages := Map{}
+	flow := func() []byte {
+		return Body("Workflow", "team", "pipeline", Map{
+			"phases":     []Map{{"name": "start", "phase": "Idle", "unit": "gate"}, {"name": "task", "phase": "Checking", "unit": "agent"}},
+			"planStages": stages}, nil, 1).Content
+	}
+	for _, key := range []string{"default", "focused"} {
+		stages[key] = Map{"stage": "verification", "nodes": []string{"start", "task"}, "transitions": []Map{{"from": "Idle", "to": "Checking", "on": "advance"}}}
+	}
+	mapping(stages["default"])["agents"] = Map{"task": Map{"agentRef": "Agent/global/shared", "agentWorkRef": "WorkScheme/global/check"}}
+	calls := 0
+	err := ValidateWorkflowProfiles(flow(), func(b []byte) error {
+		var spec Map
+		if err := repository.DecodeObjectSpec(b, &spec); err != nil {
+			return err
+		}
+		if spec["planStages"] != nil || len(asList(spec["transitions"])) != 1 {
+			t.Fatal("unprojected profile")
+		}
+		task := mapping(asList(spec["phases"])[1])
+		if (task["agentWorkRef"] != nil) != (calls == 0) {
+			t.Fatal("shared binding leaked into system input")
+		}
+		calls++
+		return nil
+	})
+	if err != nil || calls != 2 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+	// An omitted private binding is legal at preview only.
+	cfg := Body("SystemScheme", "app", "default", Map{"workflows": Map{"verification": "Workflow/team/pipeline"}, "workflowInputs": Map{"verification": Map{"profile": "focused"}}}, nil, 1)
+	var spec Map
+	if err := repository.DecodeObjectSpec(flow(), &spec); err != nil {
+		t.Fatal(err)
+	}
+	spec["enabled"] = true
+	if _, err := ExpandStageWorkflow(Body("Workflow", "team", "pipeline", spec, nil, 1), cfg, "app", "verification"); err == nil {
+		t.Fatal("missing binding admitted at runtime")
+	}
+	for _, bad := range []Map{
+		{"nodes": []string{"start", "unknown"}},
+		{"nodes": []string{"task", "task"}},
+		{"agents": Map{"task": Map{"agentRef": "Agent/global/shared", "agentWorkRef": "WorkScheme/private/check"}}},
+		{"agents": Map{"obsolete": Map{}}},
+		{"transitions": []Map{}},
+	} {
+		for k, v := range bad {
+			profile := mapping(stages["focused"])
+			old := profile[k]
+			profile[k] = v
+			if err := ValidateWorkflowProfiles(flow(), func([]byte) error { return nil }); err == nil {
+				t.Fatalf("accepted %v", bad)
+			}
+			profile[k] = old
+		}
+	}
+}
