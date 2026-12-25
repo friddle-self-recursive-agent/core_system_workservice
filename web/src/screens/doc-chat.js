@@ -197,7 +197,7 @@ export function panelHtml(state) {
     '<span aria-hidden="true"><i></i><i></i><i></i></span></div></div>' +
     (s.reviewModal ? '' : '<div data-dc-diff></div>') +
     '<div class="dc-composer">' +
-    '<textarea class="inp" data-dc-text rows="2" placeholder="' + esc(s.placeholder || tr('修改意图（如：把 standard 模型换成 reasoning-tier）——发送后助手回修改后 YAML，对比确认即 Apply')) + '"></textarea>' +
+    '<label class="dc-input-frame"><textarea class="inp" data-dc-text rows="2" aria-label="' + esc(tr('对话输入')) + '" placeholder="' + esc(s.placeholder || tr('修改意图（如：把 standard 模型换成 reasoning-tier）——发送后助手回修改后 YAML，对比确认即 Apply')) + '"></textarea></label>' +
     '<div class="dc-acts">' +
     '<button type="button" class="btn btn-secondary sm" data-dc-preview disabled title="' + esc(tr('还没有可对比的修改')) + '">' + esc(tr('对比并 Apply')) + '</button>' +
     '<button type="button" class="btn btn-primary sm" data-dc-send>' + esc(tr('发送')) + '</button>' +

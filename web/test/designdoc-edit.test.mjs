@@ -118,6 +118,8 @@ test('对话展开与还原复用输入框，随长文本、换行宽度及清�
   assert.ok(grid.querySelector('.ddedit-left [data-dde-expand="left"]'));
   assert.equal(grid.querySelector('.ddedit-right [data-dde-expand]'), null);
   const input = grid.querySelector('[data-dc-text]');
+  assert.equal(input.parentElement, grid.querySelector('.dc-composer > .dc-input-frame'));
+  assert.equal(input.getAttribute('aria-label'), '对话输入');
   // happy-dom 没有实际排版，模拟含内边距的文字高度和上下边框。
   let height = 176;
   Object.defineProperties(input, {
@@ -149,6 +151,8 @@ test('CSS 与接线断言：展开只切 class；中栏挂载 doc-chat；相关�
   const css = readFileSync(new URL('../styles/screens.css', import.meta.url), 'utf8');
   assert.match(css, /\.ddedit-grid:is\(\.focus-left, \.focus-chat\) \.ddedit-right \{ display: none/, '展开原文件或对话时收起元信息');
   assert.match(css, /\.ddedit-rel-row \.tiny\.faint/, '只有原因行换行——score/链接 chip 不再被撑满整行');
+  assert.match(css, /\.dc-input-frame \{[^}]*padding: 12px/, '长文本滚动时外框保留内边距');
+  assert.match(css, /\.dc-input-frame \[data-dc-text\] \{[^}]*overflow-y: auto/, '仅内部文本框滚动');
   assert.match(css, /\.dc-acts \[hidden\] \{ display: none/, '未运行的停止按钮必须真隐藏');
   assert.match(css, /\.ddedit-left table \{ min-width:/, '窄栏表格横向滚动，不把中文挤成单字行');
   const src = readFileSync(new URL('../src/screens/designdoc-edit.js', import.meta.url), 'utf8');

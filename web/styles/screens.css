@@ -359,10 +359,21 @@
 .cc-app .doc-chat .dc-tail-failed { color: var(--danger, var(--palette-negative)); font-size: 12px; }
 .cc-app .doc-chat .dc-error .dc-err-word { color: var(--danger, var(--palette-negative)); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .cc-app .doc-chat .dc-composer { display: flex; flex-direction: column; gap: 8px; }
-.cc-app .doc-chat .dc-composer [data-dc-text] {
-  box-sizing: border-box; flex: none; width: 100%; min-width: 0;
-  padding: var(--sp-2) 12px; line-height: 20px; resize: none;
-  max-height: min(36vh, 258px); overflow-y: auto;
+/* 内边距留在滚动区外，长文滚到中间时首尾也不会贴边。 */
+.cc-app .doc-chat .dc-input-frame {
+  display: block; flex: none; min-width: 0; padding: 12px;
+  background: var(--panel); border: 1px solid var(--border-2); border-radius: var(--rad); cursor: text;
+}
+.cc-app .doc-chat .dc-input-frame:focus-within {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--ds-accent-ring);
+}
+.cc-app .doc-chat .dc-input-frame [data-dc-text] {
+  box-sizing: border-box; width: 100%; min-width: 0;
+  padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none;
+  line-height: 20px; resize: none; max-height: min(36vh, 240px); overflow-y: auto;
+}
+@media (forced-colors: active) {
+  .cc-app .doc-chat .dc-input-frame:focus-within { outline: 2px solid Highlight; }
 }
 .cc-app .doc-chat .dc-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* 空态不是白板：给示例意图 chip（点击填入输入框，不把示例塞进 placeholder 撑两行）。 */
