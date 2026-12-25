@@ -86,7 +86,9 @@ const runQuerySecond = "2006-01-02T15:04:05"
 
 // RunQuery #313 runs 下推查询参数（ListRunsQuery 用）。零值=与 ListRuns(limit,since) 同语义。
 type RunQuery struct {
-	WorkIndex bool // Scope, delivery and result evidence only. Omit snapshots and definitions.
+	Service      string // Require a matching service invocation.
+	EvidenceOnly bool   // Omit prompts, credentials, replay data and workflow definitions.
+	WorkIndex    bool   // Scope, delivery and result evidence only. Omit snapshots and definitions.
 	// Metric windows need history and the snapshot sidecar, but not workflow
 	// definitions. Skip a contiguous interval already supplied by the hot log.
 	MetricsOnly           bool

@@ -306,7 +306,11 @@ func (ms *mentionSearch) resolve(r *http.Request, sel sessionchat.Selection, ref
 			return out, errMention
 		}
 		out.Allowed = []string{}
+		out.AllowedRuns = map[int64]bool{}
 		for _, m := range items {
+			if m.Kind == "Run" && m.in(sel) {
+				out.AllowedRuns[m.recent] = true
+			}
 			if m.in(sel) && m.indexed && (!filter || !m.shared) {
 				out.Allowed = append(out.Allowed, m.indexKey())
 			}

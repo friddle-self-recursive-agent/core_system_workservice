@@ -134,6 +134,9 @@ spec:
 	if err != nil || !strings.Contains(out.Sources[0].Text, "latest") {
 		t.Fatalf("not a live read: %v %v", out, err)
 	}
+	if !out.AllowedRuns[42] || out.AllowedRuns[43] {
+		t.Fatalf("wrong run grants: %v", out.AllowedRuns)
+	}
 	if _, err := ms.resolve(request("admin", ""), sel, []string{"ServiceDesc/billing/billing"}); err == nil {
 		t.Fatal("cross-system reference accepted")
 	}

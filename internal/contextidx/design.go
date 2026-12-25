@@ -30,6 +30,7 @@ const DesignDocKind = "DesignDoc"
 // Keep the declared ownership separate from editable tags and storage scope.
 type DesignOwner struct {
 	StorageSystem string `json:"-"`
+	Summary       string `json:"-"`
 	DocType       string `json:"docType,omitempty"`
 	System        string `json:"system,omitempty"`
 	SystemGroup   string `json:"system_group,omitempty"`
@@ -90,7 +91,7 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	d.Tags = append(d.Tags, Tag{Tag: strings.Split(name, "/")[0], TagType: "area"})
 	// frontmatter docType tag（rule_eng.md docType: Rule → doc:rule）。
 	info := DescribeRepoDesignDoc(repo, path, content)
-	d.DesignOwner = DesignOwner{StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
+	d.DesignOwner = DesignOwner{Summary: info.Summary, StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
 	if dt := info.DocType; dt != "" {
 		d.Tags = append(d.Tags, Tag{Tag: strings.ToLower(dt), TagType: "doc"})
 	}

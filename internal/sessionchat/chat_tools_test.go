@@ -2,6 +2,7 @@ package sessionchat
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -80,5 +81,25 @@ func TestChatToolLoopKeepsAskSuspension(t *testing.T) {
 	}
 	if len(ask.Questions) != 1 {
 		t.Fatalf("ask not parsed: %+v", ask)
+	}
+}
+
+type logOnly struct{ fakeChatTools }
+
+func (*logOnly) Supports(name string) bool { return name == "log.read" }
+
+func TestChatLogSchemaAvailability(t *testing.T) {
+	s := &Service{ChatTools: &logOnly{}}
+	schemas := s.chatToolSchemas([]string{"context.find", "log.read", "shell.exec"})
+	if len(schemas) != 1 || !json.Valid(schemas[0]) || !strings.Contains(string(schemas[0]), `"name":"log_read"`) {
+		t.Fatal(schemas)
+	}
+	for _, field := range []string{"run", "node", "service", "system", "involved", "workflow", "limit"} {
+		if !strings.Contains(string(schemas[0]), `"`+field+`":`) {
+			t.Fatal(field)
+		}
+	}
+	if len(s.chatToolSchemas([]string{"context.find"})) != 0 {
+		t.Fatal("unavailable tool was advertised")
 	}
 }

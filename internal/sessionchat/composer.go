@@ -66,8 +66,9 @@ type Selection struct {
 }
 
 type References struct {
-	Sources []WorkflowSource
-	Allowed []string // nil = unrestricted, empty = no hits
+	Sources     []WorkflowSource
+	Allowed     []string       // nil = unrestricted, empty = no hits
+	AllowedRuns map[int64]bool // Same catalogue and selection, kept out of document recall.
 }
 
 // Use explicit delimiters so paths can include spaces and nested scopes.
@@ -195,16 +196,27 @@ func (v References) prompt(text string, sel *Selection) string {
 }
 
 type allowedRefsKey struct{}
+type allowedRunsKey struct{}
 
-// Search tools use the same authorized keys as memory retrieval.
-func (v References) context(ctx context.Context) context.Context {
-	if v.Allowed == nil {
+func RunGrants(ctx context.Context) map[int64]bool {
+	runs, _ := ctx.Value(allowedRunsKey{}).(map[int64]bool)
+	return runs
+}
+
+// WithSearchGrants binds the selected document and run identities to this turn.
+func (v References) WithSearchGrants(ctx context.Context) context.Context {
+	if v.Allowed == nil && v.AllowedRuns == nil {
 		return ctx
 	}
 	allowed := make(map[string]bool, len(v.Allowed))
 	for _, ref := range v.Allowed {
 		allowed[ref] = true
 	}
+	runs := v.AllowedRuns
+	if runs == nil {
+		runs = map[int64]bool{}
+	}
+	ctx = context.WithValue(ctx, allowedRunsKey{}, runs)
 	return context.WithValue(ctx, allowedRefsKey{}, allowed)
 }
 

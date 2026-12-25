@@ -39,7 +39,7 @@ func (t *coredChatTools) Supports(name string) bool {
 	switch name {
 	case "context.find":
 		return t.index != nil
-	case "run.read":
+	case "run.read", "log.read":
 		return t.runs != nil
 	case "event.read":
 		return t.events != nil
@@ -52,6 +52,9 @@ func (t *coredChatTools) Supports(name string) bool {
 }
 
 func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (string, error) {
+	if !t.Supports(name) {
+		return "", fmt.Errorf("工具 %s 未接线", name)
+	}
 	var args map[string]any
 	if strings.TrimSpace(arguments) != "" {
 		if err := json.Unmarshal([]byte(arguments), &args); err != nil {
@@ -62,9 +65,11 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 	case "context.find":
 		return t.contextFindAllowed(args, sessionchat.SearchGrants(ctx)), nil
 	case "run.read":
-		return t.runRead(args)
+		return t.readRuns(ctx, args, false)
+	case "log.read":
+		return t.readRuns(ctx, args, true)
 	case "event.read":
-		return t.eventRead(args)
+		return t.eventRead(ctx, args)
 	case "provider.read":
 		return t.providerRead(ctx)
 	case "ops.read":
@@ -76,7 +81,7 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 }
 
 func chatArgInt(args map[string]any, key string, def int) int {
-	if v, ok := args[key].(float64); ok && v > 0 {
+	if v, ok := args[key].(float64); ok && v >= 1 && v <= 1<<53-1 {
 		return int(v)
 	}
 	return def
@@ -113,68 +118,20 @@ func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[str
 		row := map[string]any{"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,
 			"score": h.Score, "why": h.Why}
 		if h.Doc.Title != "" {
-			row["title"] = h.Doc.Title
+			row["title"] = chatText(h.Doc.Title)
+		}
+		if repo, ok := strings.CutPrefix(h.Doc.Scope, "design/"); ok && h.Doc.Kind == schemelib.KindDoc {
+			row["ref"] = "DesignDoc/" + repo + "/" + h.Doc.Name
+			if h.Doc.System != "" {
+				row["system"] = h.Doc.System
+			}
+			if h.Doc.Summary != "" {
+				row["summary"] = chatText(h.Doc.Summary)
+			}
 		}
 		rows = append(rows, row)
 	}
-	out, _ := json.Marshal(map[string]any{"count": len(rows), "hits": rows})
-	return string(out)
-}
-
-func (t *coredChatTools) runRead(args map[string]any) (string, error) {
-	run := int64(0)
-	if v, ok := args["run"].(float64); ok && v > 0 {
-		run = int64(v)
-	}
-	workflow, _ := args["workflow"].(string)
-	limit := chatArgInt(args, "limit", 5)
-	if limit > 20 {
-		limit = 20
-	}
-	q := runtimestore.RunQuery{Run: run, Workflow: workflow}
-	if run <= 0 && workflow == "" {
-		q.StartedFrom = time.Now().Add(-48 * time.Hour).UTC() // 无过滤词=近 48h 窗口（防全量拖库）
-		limit = 20
-	}
-	rowsSrc, err := t.runs.ListRunsQuery(q)
-	if err != nil {
-		return "", fmt.Errorf("run 投影读取失败: %v", err)
-	}
-	if run > 0 {
-		limit = 1
-	}
-	if len(rowsSrc) > limit {
-		rowsSrc = rowsSrc[len(rowsSrc)-limit:] // 升序取尾=最近
-	}
-	rows := make([]map[string]any, 0, len(rowsSrc))
-	for _, r := range rowsSrc {
-		rows = append(rows, map[string]any{"run": r.Run, "workflow": r.Workflow, "phase": r.Phase,
-			"status": r.Status, "startedAt": r.StartedAt, "involved": r.Involved, "owner": r.Owner})
-	}
-	out, _ := json.Marshal(map[string]any{"count": len(rows), "runs": rows})
-	return string(out), nil
-}
-
-func (t *coredChatTools) eventRead(args map[string]any) (string, error) {
-	q := opslog.EventQuery{
-		Type:     stringOf(args[schemelib.TriggerFieldType]),
-		Involved: stringOf(args["involved"]),
-		Limit:    chatArgInt(args, "limit", 10),
-	}
-	if q.Limit > 50 {
-		q.Limit = 50
-	}
-	rows, err := t.events.QueryEvents(q)
-	if err != nil {
-		return "", fmt.Errorf("事件归档读取失败: %v", err)
-	}
-	outRows := make([]map[string]any, 0, len(rows))
-	for _, e := range rows {
-		outRows = append(outRows, map[string]any{"eventId": e.EventID, "type": e.Type, "level": e.Severity,
-			"involved": e.Involved, "at": e.Ts.Format(time.RFC3339), "dedupKey": e.DedupKey})
-	}
-	out, _ := json.Marshal(map[string]any{"count": len(outRows), "events": outRows})
-	return string(out), nil
+	return chatRows("hits", rows, nil)
 }
 
 func (t *coredChatTools) providerRead(ctx context.Context) (string, error) {

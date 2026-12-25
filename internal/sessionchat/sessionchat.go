@@ -1151,7 +1151,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			if rawCalls := parseChatToolCallsFull(choice.Message.ToolCalls); len(rawCalls) > 0 && round < maxChatToolRounds {
 				results := make([]string, len(rawCalls))
 				for i, call := range rawCalls {
-					results[i] = fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/provider_read/secret_status）"}`, call.WireName)
+					results[i] = fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/log_read/ops_read/provider_read/secret_status）"}`, call.WireName)
 				}
 				assistantMsgs, toolMsgs := toolMessages(rawCalls, results, choice)
 				messages = append(messages, assistantMsgs...)

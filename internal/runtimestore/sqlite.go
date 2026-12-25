@@ -542,12 +542,19 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 		definition, brakes, verify = "'', ''", "''", "''"
 	}
 	specCol := "spec_json"
-	if q.WorkIndex {
+	if q.WorkIndex || q.EvidenceOnly {
 		definition, brakes = "'', ''", "''"
 		// spec_json is a map of strings. Avoid transferring model prompts and
 		// replay payloads for every historical row. MariaDB uses JSON_UNQUOTE.
 		keys := []string{"workflowScope", "nodeArtifacts", "titleSource", "description"}
-		if q.Slim {
+		if q.EvidenceOnly {
+			keys = []string{"workflowScope", "runRequest", "suspendWhy"}
+			if !q.Slim {
+				keys = append(keys, "traceNodes", "worker", "nodeArtifacts", "nodeVerdicts")
+			} else {
+				verify = "''"
+			}
+		} else if q.Slim {
 			keys = append(keys, "delivery", "relations")
 		} else {
 			verify = "''"
@@ -571,6 +578,10 @@ func (s *SQLiteStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 		from = ` FROM rt_run_records WHERE run < ?`
 		args = []any{q.Before}
 		order = ` ORDER BY run DESC LIMIT ?`
+	}
+	if q.Service != "" {
+		from += " AND run IN (SELECT run FROM rt_service_spawns WHERE service=?)"
+		args = append(args, q.Service)
 	}
 	if q.Workflow != "" {
 		from += ` AND workflow = ?`

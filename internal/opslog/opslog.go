@@ -528,6 +528,12 @@ const (
 // 视窗剔除（event.md 规则 18——tier=infra 缺省 default-hidden 不混入默认事件流）。不属于
 // 冻结 Store 接口，扩展走新方法（ops-log.md §2：具体实现方法不占冻结签名）。
 func (s *SQLiteStore) QueryEvents(q EventQuery) ([]EventLog, error) {
+	return s.QueryEventsMatching(q, nil)
+}
+
+// QueryEventsMatching applies visibility and cross-record attribution before
+// limiting the result. The predicate must not call back into the store.
+func (s *SQLiteStore) QueryEventsMatching(q EventQuery, match func(EventLog) bool) ([]EventLog, error) {
 	query := `SELECT ts, event_id, type, source, involved, dedup_key, severity, routed_to, scope, run, note FROM event_log WHERE 1=1`
 	var args []any
 	if q.EventID != "" {
@@ -585,6 +591,9 @@ func (s *SQLiteStore) QueryEvents(q EventQuery) ([]EventLog, error) {
 		}
 		if !q.ShowInfra && q.HiddenTypes[l.Type] {
 			continue // 默认视窗剔除（规则 18）：default-hidden 类型不混入，showInfra 显式展开
+		}
+		if match != nil && !match(l) {
+			continue
 		}
 		all = append(all, l)
 	}

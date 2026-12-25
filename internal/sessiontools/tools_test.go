@@ -30,7 +30,7 @@ func TestChatProfileZeroExecOps(t *testing.T) {
 func TestGlobalReadOnlyCatalog(t *testing.T) {
 	for _, name := range []string{
 		"servicedesc.list", "interface.list", "context.find", "context.pack",
-		"context.expand", "status.read", "event.read", "run.read",
+		"context.expand", "status.read", "event.read", "run.read", "log.read",
 	} {
 		if !Allowed(ProfileChat, name) {
 			t.Errorf("chat 档缺只读工具: %s", name)

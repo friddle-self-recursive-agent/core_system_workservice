@@ -43,6 +43,7 @@ var globalReadOnly = []Tool{
 	{Name: "context.expand", Kind: KindRead, Desc: "引用展开追上下文（只读）"},
 	{Name: "status.read", Kind: KindRead, Desc: "读 Status 状态声明"},
 	{Name: "event.read", Kind: KindRead, Desc: "读事件归档"},
+	{Name: "log.read", Kind: KindRead, Desc: "读运行节点和服务回执"},
 	{Name: "run.read", Kind: KindRead, Desc: "读 workflow run 运行状态"},
 }
 

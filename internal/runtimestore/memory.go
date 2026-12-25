@@ -297,6 +297,14 @@ func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 	defer m.mu.Unlock()
 	rows := append([]RunRow{}, m.runs...)
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Run < rows[j].Run })
+	services := map[int64]bool{}
+	if q.Service != "" {
+		for _, spawn := range m.spawns {
+			if spawn.Service == q.Service {
+				services[spawn.Run] = true
+			}
+		}
+	}
 	out := []RunRow{}
 	for _, r := range rows {
 		if q.Before > 0 {
@@ -307,6 +315,9 @@ func (m *MemoryStore) ListRunsQuery(q RunQuery) ([]RunRow, error) {
 			continue
 		}
 		if q.SkipFrom > 0 && r.Run >= q.SkipFrom && r.Run <= q.SkipThrough {
+			continue
+		}
+		if q.Service != "" && !services[r.Run] {
 			continue
 		}
 		if q.Involved != "" && r.Involved != q.Involved {

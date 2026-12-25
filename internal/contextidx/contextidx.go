@@ -487,7 +487,7 @@ type FindQuery struct {
 	Tags                []string
 	K                   int
 	RequireContentMatch bool
-	PreferSystemMatch   bool `json:"-"` // break lexical ties before truncating the result
+	PreferSystemMatch   bool `json:"-"` // prioritize explicit system identifiers before top-k
 	ExcludeKind         string
 }
 
@@ -538,6 +538,15 @@ func (ix *Index) Find(q FindQuery) []Hit {
 	}
 	ix.mu.RUnlock()
 
+	// Tokenize splits punctuation, so names sharing a prefix (e.g. shop-ui
+	// and shop-api) become indistinguishable when a suffix is short.
+	var names []string
+	if q.PreferSystemMatch {
+		names = strings.FieldsFunc(strings.ToLower(q.Q), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
+		})
+	}
+	priority := map[string]int{}
 	hits := make([]Hit, 0, len(all))
 	for _, d := range all {
 		if q.ExcludeKind != "" && d.Kind == q.ExcludeKind {
@@ -548,10 +557,15 @@ func (ix *Index) Find(q FindQuery) []Hit {
 			d.Embedding = vec.Get(d.Key())
 		}
 		score, bd := Relevance(qd, d)
-		if score <= 0 || q.RequireContentMatch && !hasTopicMatch(topic, d, bd, identifiers) {
+		rank := explicitOwner(*d, names)
+		if rank == 0 && (score <= 0 || q.RequireContentMatch && !hasTopicMatch(topic, d, bd, identifiers)) {
 			continue // 零相关不入榜（context.md ② RankScore θ_min 同旨——毫不相关不混入）
 		}
 		why := whyOf(qd, d, bd)
+		if rank > 0 {
+			priority[d.Key()] = rank
+			why = "系统标识精确匹配 " + why
+		}
 		if q.Favored[d.Key()] {
 			score += 5
 			if score > 100 {
@@ -562,6 +576,11 @@ func (ix *Index) Find(q FindQuery) []Hit {
 		hits = append(hits, Hit{Doc: *d, Score: Round1(score), Relevance: bd, Why: why})
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
+		if len(priority) != 0 {
+			if a, b := priority[hits[i].Doc.Key()], priority[hits[j].Doc.Key()]; a != b {
+				return a > b
+			}
+		}
 		if hits[i].Score != hits[j].Score {
 			return hits[i].Score > hits[j].Score
 		}
@@ -577,6 +596,25 @@ func (ix *Index) Find(q FindQuery) []Hit {
 		hits = hits[:q.K]
 	}
 	return hits
+}
+
+func explicitOwner(d Doc, names []string) int {
+	if len(names) == 0 {
+		return 0
+	}
+	if d.Kind == schemelib.KindServiceDesc && slices.Contains(names, strings.ToLower(d.Name)) {
+		return 3
+	}
+	if d.System == "" || !slices.Contains(names, strings.ToLower(d.System)) {
+		return 0
+	}
+	switch {
+	case strings.HasSuffix(d.Name, "/docs/design.md"):
+		return 4
+	case strings.HasSuffix(d.Name, "/docs/acceptance.md"), strings.HasSuffix(d.Name, "/docs/architecture.md"):
+		return 2
+	}
+	return 1
 }
 
 // Prefer an owning system over another document that only mentions it.
