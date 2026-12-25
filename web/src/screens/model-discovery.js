@@ -5,6 +5,7 @@ export const modelReasons = {
   disabled: '模型服务或连接器已停用',
   'quota-exhausted': '账户额度已耗尽',
   'rate-limited': '请求被限流，稍后重试',
+  'context-limit': '上下文超限',
   'output-limit': '单次输出超限',
   'missing-credential': '缺少有效的模型凭据',
   'authorization-required': '服务拒绝授权，请检查账号',

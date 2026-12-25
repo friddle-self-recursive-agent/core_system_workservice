@@ -543,6 +543,12 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		return "", "", fmt.Errorf("Codex 开发未交付已核验的分支提交")
 	}
 	if result.Status != "completed" {
+		switch modelFailureReason(result.ErrorCode, result.Summary) {
+		case "output-limit":
+			return "", "", fmt.Errorf("单次输出超限，请分段交付或调整模型输出上限")
+		case "context-limit":
+			return "", "", fmt.Errorf("上下文超限，请缩短输入或提前压缩上下文")
+		}
 		return "", "", fmt.Errorf("Codex 会话执行失败，详见节点会话回执")
 	}
 	if provider.ref != "" {
@@ -639,13 +645,14 @@ func connectorAgentOutputs(outputs []string, receipt json.RawMessage, summary, d
 }
 
 type agentCLIProvider struct {
-	observed *time.Time
-	revision int64
-	imports  []string
-	ref      string
-	proxy    string
-	machine  string
-	Spec     schemelib.AgentProviderSpec `yaml:"spec"`
+	compactTokens int
+	observed      *time.Time
+	revision      int64
+	imports       []string
+	ref           string
+	proxy         string
+	machine       string
+	Spec          schemelib.AgentProviderSpec `yaml:"spec"`
 }
 
 func (p agentCLIProvider) recordReceiptFailure(health *providerhealth.Registry, receipt connectorAgentReceipt) {
@@ -653,7 +660,7 @@ func (p agentCLIProvider) recordReceiptFailure(health *providerhealth.Registry, 
 		return
 	}
 	reason := modelFailureReason(receipt.ErrorCode, receipt.Summary)
-	if reason != "" && reason != "output-limit" {
+	if reason != "" && reason != "output-limit" && reason != "context-limit" {
 		_ = health.RecordIfCurrent(p.ref, p.revision, reason, "", "", "", p.observed)
 	}
 }
@@ -718,7 +725,8 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 	privateConfig, err := json.Marshal(schemelib.AgentSessionRuntime{
 		Image: config.settings.ChrootImage, Auth: auth, CredentialFiles: files,
 		Proxy: provider.proxy, EnableResume: config.settings.TerminalOp != "",
-		SessionTimeout: r.sessionTimeoutOf().String(),
+		SessionTimeout:       r.sessionTimeoutOf().String(),
+		ContextCompactTokens: provider.compactTokens,
 	})
 	if err != nil {
 		return provider, config, nil, nil, fmt.Errorf("Agent Provider 运行配置无法编码")
@@ -824,6 +832,10 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 			return provider, err
 		}
 		provider.proxy = proxy
+	}
+	provider.compactTokens, err = agent.Spec.compactTokens()
+	if err != nil {
+		return provider, err
 	}
 	provider.imports = agent.Spec.Startup.Imports
 	provider.machine = agent.Spec.Remote.Provider

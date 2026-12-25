@@ -73,6 +73,26 @@ test('Agent drafts keep their scope, initial revision and other fields across sw
   assert.equal(host.hasAttribute('data-settings-dirty'), false);
 });
 
+test('Agent compaction accepts a positive token count and clearing restores the default', async t => {
+  const { host, find, input } = screen(t);
+  const { api, writes } = fixture();
+  await mountQuickSettings(host, { api }, 'agents', true);
+  const field = '[data-quick-compact]';
+  assert.equal(find(field).placeholder, '800000');
+  for (const bad of ['0', '-2', '3.5']) {
+    input(field, bad);
+    assert.equal(find('[data-quick-save]').disabled, true);
+  }
+  input(field, '320000');
+  find('[data-quick-save]').click();
+  await tick();
+  assert.deepEqual(loadYaml(writes[0].content).spec, { ...agent, contextCompactTokens: 320000 });
+  input(field, '');
+  find('[data-quick-save]').click();
+  await tick();
+  assert.deepEqual(loadYaml(writes[1].content).spec, agent);
+});
+
 test('a rejected write retains the draft and permits undo, while a read-only object offers no edits', async t => {
   const { host, find, input } = screen(t);
   const { api } = fixture();
@@ -87,6 +107,7 @@ test('a rejected write retains the draft and permits undo, while a read-only obj
   assert.equal(find('[data-quick-chat]').value, 'legacy');
   await mountQuickSettings(host, { api }, 'agents', false);
   assert.equal(find('[data-quick-chat]').disabled, true);
+  assert.equal(find('[data-quick-compact]').disabled, true);
   assert.equal(find('[data-quick-save]'), null);
   assert.equal(find('a[href*="/edit"]'), null);
   assert.doesNotMatch(schemeViewHtml({ref:'Agent/global/viewer',fields:[],editable:false}), /data-scheme-edit/);

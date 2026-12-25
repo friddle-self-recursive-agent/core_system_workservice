@@ -58,7 +58,9 @@ func Failure(status int, code string) string {
 	switch strings.ToLower(code) {
 	case "insufficient_quota", "quota_exhausted", "insufficient_balance", "billing_hard_limit_reached", "usage_limit_reached":
 		return "quota-exhausted"
-	case "context_length_exceeded", "max_output_tokens", "output_limit_exceeded":
+	case "context_length_exceeded", "context_window_exceeded":
+		return "context-limit"
+	case "max-tokens", "max_output_tokens", "output_limit_exceeded":
 		return "output-limit"
 	}
 	switch {

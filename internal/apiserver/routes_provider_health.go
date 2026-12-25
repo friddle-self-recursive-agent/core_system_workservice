@@ -350,6 +350,9 @@ func (d *deps) finishProviderProbe(base context.Context, ref, name, actor string
 	defer cancel()
 	job := out.Probe
 	reason := d.o.providerProbe(ctx, ref, out.Revision, job.Agent, out.Connector, out.Op)
+	if reason == "context-limit" {
+		return "上下文超限，未改变账户状态"
+	}
 	if reason == "output-limit" {
 		return "单次输出超限，未改变账户状态"
 	}

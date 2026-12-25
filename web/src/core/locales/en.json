@@ -1,4 +1,9 @@
 {
+  "上下文超限": "Context window exceeded",
+  "单次输出超限": "Output token limit reached",
+  "请输入正整数或留空使用默认值": "Enter a positive integer or leave blank for the default",
+  "上下文压缩阈值（token）": "Context compaction threshold (tokens)",
+  "支持压缩的工作流执行器默认在 800,000 token 时压缩上下文。单次输出上限独立设置。": "Compatible workflow runners compact context at 800,000 tokens by default. The output limit is configured separately.",
   "编辑与 Apply": "Edit and apply",
   "编辑会话草稿": "Edit conversation draft",
   "预览草稿": "Preview draft",

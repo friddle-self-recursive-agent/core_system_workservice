@@ -100,6 +100,10 @@ func TestChatEvidence(t *testing.T) {
 				}
 			}
 			call(t.Context(), "run.read", `{"workflow":"build","limit":1}`, `"run":70`, `"count":1`)
+			spec := `{"nodeArtifacts":"[{\"node\":\"build\",\"phase\":\"Developing\",\"role\":\"report\",\"kind\":\"AgentReport\",\"summary\":\"DSH max-tokens\"}]"}`
+			check(runs.AppendRun(runtimestore.RunRow{Run: 71, Status: "failed", Phase: "Developing", SpecJSON: spec}))
+			call(t.Context(), "run.read", `{"run":71}`, `"limitKind":"output-limit"`, `"failureReason":"DSH max-tokens"`)
+			call(t.Context(), "log.read", `{"run":71}`, `"limitKind":"output-limit"`)
 			large := strings.Repeat("诊断", 200)
 			hist := "[" + strings.Repeat(`{"on":"started","note":"`+large+`"},`, 60) + `{"on":"failed","note":"most recent failure","at":"` + stamp + `"}]`
 			check(runs.AppendRun(runtimestore.RunRow{Run: 72, Status: "failed", HistoryJSON: hist}))

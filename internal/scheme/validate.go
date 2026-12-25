@@ -56,6 +56,15 @@ func ValidateDoc(k Kind, raw []byte) error {
 
 // ValidateSpec 依据 kind 注册声明校验 spec 区（nil=文档无 spec 区：声明含必填字段→拒绝）。
 func ValidateSpec(k Kind, spec *yaml.Node) error {
+	// Installed schemes can predate the optional Agent field.
+	if k.Name == schemelib.KindAgent && spec != nil {
+		if n := mapGet(spec, schemelib.AgentFieldContextCompactTokens); n != nil && !isNull(n) {
+			var tokens int
+			if n.ShortTag() != "!!int" || n.Decode(&tokens) != nil || tokens < 1 {
+				return &SpecError{Kind: k.Name, Violations: []string{schemelib.AgentFieldContextCompactTokens + ": 必须是正整数"}}
+			}
+		}
+	}
 	if len(k.Spec) == 0 {
 		return nil
 	}

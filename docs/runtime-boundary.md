@@ -12,6 +12,12 @@
 
 共用的 SessionScheme 引用 MemoryMode、RuleScheme 与文档。ChatModeScheme 和 AgentWorkScheme 引用会话方案并叠加各自的规则与文档。旧 WorkScheme 仍可读取。上下文按任务、依据、此前结果和待查入口拼装。结束时允许更新隔离的派生缓存。源文档存在问题时提交 Proposal，保留原件与引用版本。
 
+## 工作流 Agent 的上下文压缩
+
+Agent 的 `spec.contextCompactTokens` 为可选正整数，留空默认 800,000。cored 在创建会话时将其作为 `runtime.contextCompactTokens` 传给 ConnectorOps。支持自动压缩的执行器按模型窗口换算阈值，并为输出和必要开销留出空间。实际触发点可能提前。未实现该能力的执行器仍沿用自身行为。修改只影响新会话。
+
+`output-limit` 表示单次生成达到上限，可分段交付或调整模型允许的输出长度。`context-limit` 表示上下文超限，可减少输入或调低压缩阈值。这两种回执均不改变账号可用状态。
+
 ## 复用节点
 
 在普通 Workflow 的 spec.phases 引用另一个已保存 Workflow 的具名节点。以下片段假定来源的检查节点声明了 advance 与 blocked 两个出口。

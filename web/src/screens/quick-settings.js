@@ -188,6 +188,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
         const baseline = {
           main: String((models ? spec.config?.defaultModel : spec.defaultProvider) ?? ''),
           chat: String(spec.chatProvider ?? ''),
+          compact: String(spec.contextCompactTokens ?? ''),
         };
         const initial = draft?.values || baseline;
         const help = models ? '未在任务或会话中指定模型时，使用这个模型名。' : '对话服务仅用于会话，工作流仍按执行配置选择模型。';
@@ -205,7 +206,10 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           ]) + '</div>' +
           '<form data-quick-form><section class="settings-model-section"><h3>' + t(models ? '模型选择' : '模型服务') + '</h3>' +
           (models ? modelField() : agentFields(providers, baseline) +
-            '<p class="settings-help">' + t(pool ? '已配置模型池，使用模型池的工作节点按选择器分配服务。' : help) + '</p>') +
+            '<p class="settings-help">' + t(pool ? '已配置模型池，使用模型池的工作节点按选择器分配服务。' : help) + '</p>' +
+            '<label class="settings-field">' + t('上下文压缩阈值（token）') +
+            '<input class="inp" type="number" min="1" step="1" placeholder="800000" data-quick-compact value="' + esc(initial.compact) + '"></label>' +
+            '<p class="settings-help">' + t('支持压缩的工作流执行器默认在 800,000 token 时压缩上下文。单次输出上限独立设置。') + '</p>') +
           '</section>' + (models ? '' : serviceList(providers)) + factsHtml(spec, models) +
           '<div class="settings-actions"><span class="small faint" data-quick-note role="status"></span>' +
           (canSave ? actionBar('model-save', [
@@ -216,19 +220,21 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           '</div></form>';
         const find = selector => config.querySelector(selector);
         const main = find('[data-quick-value]'), chat = find('[data-quick-chat]');
+        const compact = find('[data-quick-compact]');
         if (chat) { main.value = initial.main; chat.value = initial.chat; }
         const save = find('[data-quick-save]'), reset = find('[data-quick-reset]'), preview = find('[data-settings-preview]');
         const note = find('[data-quick-note]');
         let editing = false;
-        const values = () => ({ main: main.value.trim(), chat: chat?.value || '' });
+        const values = () => ({ main: main.value.trim(), chat: chat?.value || '', compact: compact?.value || '' });
         const fields = next => models ? [
           { path: 'spec.config.defaultModel', label: '默认模型', value: baseline.main, next: next?.main },
         ] : [
           { path: 'spec.defaultProvider', label: '默认模型服务', value: baseline.main || undefined, next: next?.main || undefined },
           { path: 'spec.chatProvider', label: '对话模型服务', value: baseline.chat || undefined, next: next?.chat || undefined },
+          { path: 'spec.contextCompactTokens', label: '上下文压缩阈值（token）', value: baseline.compact || undefined, next: next?.compact || undefined },
         ];
         const projection = v => ({ spec: models ? { config: { defaultModel: v.main } } :
-          { defaultProvider: v.main || undefined, chatProvider: v.chat || undefined } });
+          { defaultProvider: v.main || undefined, chatProvider: v.chat || undefined, contextCompactTokens: v.compact ? Number(v.compact) : undefined } });
         find('[data-settings-scheme]').onclick = () => void showSettingsScheme({
           title: models ? '模型服务 Scheme' : 'Agent Scheme', ref, description: tr(help),
           fields: [...fields(), ...(models ? [
@@ -245,7 +251,7 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           const changed = fields(next).filter(f => f.value !== f.next).length;
           main.disabled = !canSave || editing;
           if (chat) {
-            chat.disabled = !canSave || editing;
+            chat.disabled = compact.disabled = !canSave || editing;
             syncServices();
             find('[data-default-hint]').innerHTML = providerHint(services, next.main, false);
             find('[data-chat-hint]').innerHTML = providerHint(services, next.chat, true);
@@ -257,7 +263,9 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           directory.dirty(!!changed);
           reset.hidden = !changed;
           reset.disabled = editing;
-          save.disabled = preview.disabled = editing || !changed || (models && !next.main);
+          const invalid = compact && (!compact.validity.valid || (next.compact && !Number.isSafeInteger(Number(next.compact))));
+          save.disabled = preview.disabled = editing || !changed || !!invalid || (models && !next.main);
+          if (invalid) { note.textContent = tr('请输入正整数或留空使用默认值'); return; }
           note.textContent = editing ? tr('保存中…') : changed ? changed + ' ' + tr('项修改未保存') :
             tr('版本号') + ' ' + (read.data.resourceVersion ?? '—');
         };
@@ -266,9 +274,11 @@ export async function mountQuickSettings(host, ctx, section, writable) {
         if (!save) return;
         main.addEventListener('input', update);
         chat?.addEventListener('input', update);
+        compact?.addEventListener('input', update);
         reset.onclick = () => {
           main.value = baseline.main;
           if (chat) chat.value = baseline.chat;
+          if (compact) compact.value = baseline.compact;
           update();
         };
         preview.onclick = () => {
@@ -282,6 +292,10 @@ export async function mountQuickSettings(host, ctx, section, writable) {
           const updated = { ...doc.spec };
           if (models) updated.config = { ...doc.spec?.config, defaultModel: next.main };
           else {
+            if (next.compact !== baseline.compact) {
+              if (next.compact) updated.contextCompactTokens = Number(next.compact);
+              else delete updated.contextCompactTokens;
+            }
             for (const [key, prop] of [['main', 'defaultProvider'], ['chat', 'chatProvider']]) {
               if (next[key] === baseline[key]) continue;
               if (next[key]) updated[prop] = next[key];

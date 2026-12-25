@@ -1,7 +1,7 @@
 # Only the first two groups extend the active registry. Code generation also
 # knows about optional fields of older documents and installation templates.
 documents:
-  Agent: {startup: "?object", chatProvider: "?ref"}
+  Agent: {startup: "?object", chatProvider: "?ref", contextCompactTokens: "?int (=800000)"}
   Workflow:
     planStages: "?object"
     imports: "?[]ref"

@@ -56,14 +56,16 @@ const AgentSessionRuntimeFieldCredentialFiles = "credentialFiles"
 const AgentSessionRuntimeFieldProxy = "proxy"
 const AgentSessionRuntimeFieldEnableResume = "enableResume"
 const AgentSessionRuntimeFieldSessionTimeout = "sessionTimeout"
+const AgentSessionRuntimeFieldContextCompactTokens = "contextCompactTokens"
 
 type AgentSessionRuntime struct {
-	Image           string            `json:"image" yaml:"image"`
-	Auth            json.RawMessage   `json:"auth" yaml:"auth"`
-	CredentialFiles map[string]string `json:"credentialFiles" yaml:"credentialFiles"`
-	Proxy           string            `json:"proxy" yaml:"proxy"`
-	EnableResume    bool              `json:"enableResume" yaml:"enableResume"`
-	SessionTimeout  string            `json:"sessionTimeout" yaml:"sessionTimeout"`
+	Image                string            `json:"image" yaml:"image"`
+	Auth                 json.RawMessage   `json:"auth" yaml:"auth"`
+	CredentialFiles      map[string]string `json:"credentialFiles" yaml:"credentialFiles"`
+	Proxy                string            `json:"proxy" yaml:"proxy"`
+	EnableResume         bool              `json:"enableResume" yaml:"enableResume"`
+	SessionTimeout       string            `json:"sessionTimeout" yaml:"sessionTimeout"`
+	ContextCompactTokens int               `json:"contextCompactTokens" yaml:"contextCompactTokens"`
 }
 
 const AliyunSystemOneConfigFieldWorkspaceID = "workspaceId"

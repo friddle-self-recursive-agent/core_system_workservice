@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -215,18 +216,19 @@ func (t *coredChatTools) eventRead(ctx context.Context, args map[string]any) (st
 
 // These are control-plane receipts, not a copy of any worker's session.
 type chatLog struct {
-	Run     int64  `json:"run"`
-	Source  string `json:"source"`
-	At      string `json:"at,omitempty"`
-	Phase   string `json:"phase,omitempty"`
-	To      string `json:"to,omitempty"`
-	Node    string `json:"node,omitempty"`
-	Service string `json:"service,omitempty"`
-	Op      string `json:"op,omitempty"`
-	Status  string `json:"status,omitempty"`
-	Edge    string `json:"edge,omitempty"`
-	Note    string `json:"note,omitempty"`
-	Error   string `json:"error,omitempty"`
+	LimitKind string `json:"limitKind,omitempty"`
+	Run       int64  `json:"run"`
+	Source    string `json:"source"`
+	At        string `json:"at,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	To        string `json:"to,omitempty"`
+	Node      string `json:"node,omitempty"`
+	Service   string `json:"service,omitempty"`
+	Op        string `json:"op,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Edge      string `json:"edge,omitempty"`
+	Note      string `json:"note,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // A phase may have more than one node. Never attribute a transition to
@@ -281,6 +283,11 @@ func chatTrace(r workflow.RunRecord) []chatLog {
 	}
 	for _, a := range slices.Backward(r.NodeArtifacts) {
 		l := chatLog{Run: r.Run, Source: a.Kind, At: a.At, Phase: a.Phase, Node: a.Node, Status: a.Role, Note: chatArtifact(a)}
+		if r.Status == workflow.RunFailed && a.Kind == schemelib.ArtifactKindAgentReport && (a.Role == "report" || a.Role == "error") {
+			if reason := modelFailureReason("", a.Summary); reason == "output-limit" || reason == "context-limit" {
+				l.LimitKind = reason
+			}
+		}
 		if a.Role == "error" {
 			l.Error, l.Note = l.Note, ""
 		}
@@ -381,8 +388,15 @@ func (t *coredChatTools) readRuns(ctx context.Context, args map[string]any, logs
 			attempt, _ := time.Parse(time.RFC3339Nano, workflow.AttemptID(r))
 			for _, l := range logs {
 				at, _ := time.Parse(time.RFC3339Nano, l.At)
-				if l.Error != "" && l.Phase == r.Phase && !at.Before(attempt) {
+				if l.Phase != r.Phase || at.Before(attempt) {
+					continue
+				}
+				if l.Error != "" && row["failureReason"] == nil {
 					row["failureReason"] = l.Error
+				}
+				if l.LimitKind != "" {
+					row["limitKind"] = l.LimitKind
+					row["failureReason"] = cmp.Or(l.Error, l.Note)
 					break
 				}
 			}

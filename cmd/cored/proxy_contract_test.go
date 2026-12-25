@@ -17,13 +17,20 @@ func TestCodexProxySharedProvider(t *testing.T) {
 		proxy:                                  "{type: proxy, endpoint: 'http://127.0.0.1:17890', upstreamRef: Provider/global/shared}",
 	}
 	r := connectorAgentRuntime{repo: accountRepo{fixture: f}, ops: &opsRunBridge{secrets: fakeResolver{vals: map[string]string{"secret:model": "{}"}}}}
-	for _, agent := range []string{"Agent/global/a", "Agent/global/b"} {
-		f[agent] = "{defaultProvider: Provider/global/model, proxyProvider: " + proxy + "}"
+	for _, tc := range []struct {
+		agent, extra string
+		want         int
+	}{{"Agent/global/a", "", 800000}, {"Agent/global/b", ", contextCompactTokens: 420000", 420000}} {
+		agent := tc.agent
+		f[agent] = "{defaultProvider: Provider/global/model, proxyProvider: " + proxy + tc.extra + "}"
 		node := workflow.NodeView{AgentRef: agent, Connector: "connectops-codex", Unit: schemelib.NodeUnitAgent}
 		_, _, raw, _, err := r.prepareRuntime(t.Context(), node, modelRoute{})
 		var session schemelib.AgentSessionRuntime
 		if err != nil || json.Unmarshal(raw, &session) != nil || session.Proxy != endpoint {
 			t.Fatalf("%s proxy missing: %v", agent, err)
+		}
+		if session.ContextCompactTokens != tc.want {
+			t.Fatalf("%s threshold = %d, want %d", agent, session.ContextCompactTokens, tc.want)
 		}
 	}
 	for _, bad := range []string{"{type: proxy, enabled: false, endpoint: 'http://localhost:17890'}", "{type: machine}", "{type: proxy, kind: machine, endpoint: 'http://localhost:17890'}", "{type: proxy, endpoint: 'http://user:password@localhost:17890'}"} {

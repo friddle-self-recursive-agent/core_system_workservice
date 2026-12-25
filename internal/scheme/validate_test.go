@@ -160,6 +160,16 @@ func TestValidateSpecRolePermissionEntries(t *testing.T) {
 }
 
 // TestValidateSpecEnumRange 出现即判枚举（含可选字段）：autoLevel/mode 枚举外值拦截、命中放行。
+func TestAgentCompactTokens(t *testing.T) {
+	s := mustRealScheme(t)
+	for value, valid := range map[string]bool{"null": true, "800000": true, "0": false, "-1": false, "1.2": false, "'1'": false} {
+		doc := "kind: Agent\nspec: {contextCompactTokens: " + value + "}\n"
+		if err := validateKindDoc(t, s, "Agent", doc); (err == nil) != valid {
+			t.Errorf("value %s, want valid=%t, got %v", value, valid, err)
+		}
+	}
+}
+
 func TestValidateSpecEnumRange(t *testing.T) {
 	s := mustRealScheme(t)
 	if err := validateKindDoc(t, s, "Agent", "apiVersion: core/v1\nkind: Agent\nmetadata: {name: a, scope: global}\nspec: {autoLevel: sometimes}\n"); err == nil || !strings.Contains(err.Error(), "不在枚举") {

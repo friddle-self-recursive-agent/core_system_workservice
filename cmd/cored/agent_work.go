@@ -19,12 +19,23 @@ import (
 )
 
 type agentStartup struct {
-	ModelSelections modelSelections            `yaml:",inline"`
-	Runtime         string                     `yaml:"runtime"`
-	Provider        string                     `yaml:"defaultProvider"`
-	Startup         schemelib.AgentStartupSpec `yaml:"startup"`
-	ProxyProvider   string                     `yaml:"proxyProvider"`
-	Remote          schemelib.AgentSpecRemote  `yaml:"remote"`
+	ContextCompactTokens *int                       `yaml:"contextCompactTokens"`
+	ModelSelections      modelSelections            `yaml:",inline"`
+	Runtime              string                     `yaml:"runtime"`
+	Provider             string                     `yaml:"defaultProvider"`
+	Startup              schemelib.AgentStartupSpec `yaml:"startup"`
+	ProxyProvider        string                     `yaml:"proxyProvider"`
+	Remote               schemelib.AgentSpecRemote  `yaml:"remote"`
+}
+
+func (a agentStartup) compactTokens() (int, error) {
+	if a.ContextCompactTokens == nil {
+		return 800_000, nil
+	}
+	if *a.ContextCompactTokens < 1 {
+		return 0, fmt.Errorf("Agent contextCompactTokens 必须是正整数")
+	}
+	return *a.ContextCompactTokens, nil
 }
 
 // Bind before creating the run. Persist concrete execution details and the
@@ -123,6 +134,9 @@ func resolveWorker(ctx context.Context, src sessionpolicy.Reader, scope string, 
 	var agent agentStartup
 	rv, err := sessionpolicy.Read(ctx, src, n.AgentRef, &agent)
 	if err != nil {
+		return e, err
+	}
+	if _, err := agent.compactTokens(); err != nil {
 		return e, err
 	}
 	e.Versions[n.AgentRef] = rv

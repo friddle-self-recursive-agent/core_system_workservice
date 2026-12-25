@@ -113,8 +113,9 @@ func modelProbeReason(raw []byte, nonce string) string {
 // concrete error codes or explicit account failures, not arbitrary numbers
 // in a generated work summary. This runs on failed receipts only.
 var (
-	modelQuotaMessage  = regexp.MustCompile(`(?i)\b(insufficient[_ ](?:quota|balance|credits)|quota[_ ]exhausted|usage[_ ]limit[_ ]reached|billing_hard_limit_reached|credit balance is too low|you(?:'ve| have) (?:hit|reached|exceeded) your (?:5.hour|weekly|monthly|usage) limit)\b|(?:账户|模型|用量)?(?:额度|余额|配额)(?:已)?(?:不足|耗尽|用尽)`)
-	modelOutputMessage = regexp.MustCompile(`(?i)\b(max_output_tokens|context_length_exceeded|output_limit_exceeded|maximum output tokens|output token limit)\b|单次输出超限`)
+	modelQuotaMessage   = regexp.MustCompile(`(?i)\b(insufficient[_ ](?:quota|balance|credits)|quota[_ ]exhausted|usage[_ ]limit[_ ]reached|billing_hard_limit_reached|credit balance is too low|you(?:'ve| have) (?:hit|reached|exceeded) your (?:5.hour|weekly|monthly|usage) limit)\b|(?:账户|模型|用量)?(?:额度|余额|配额)(?:已)?(?:不足|耗尽|用尽)`)
+	modelContextMessage = regexp.MustCompile(`(?i)\b(context_length_exceeded|context_window_exceeded|context window exceeded|maximum context length exceeded)\b|上下文超限`)
+	modelOutputMessage  = regexp.MustCompile(`(?i)\b(max_output_tokens|max-tokens|output_limit_exceeded|maximum output tokens|output token limit)\b|单次输出超限`)
 )
 
 // Never treat a generic 429, a login failure or an output limit as a balance signal.
@@ -131,6 +132,8 @@ func modelFailureReason(code, summary string) string {
 	switch {
 	case modelQuotaMessage.MatchString(summary):
 		return "quota-exhausted"
+	case modelContextMessage.MatchString(summary):
+		return "context-limit"
 	case modelOutputMessage.MatchString(summary):
 		return "output-limit"
 	case strings.Contains(summary, "model proxy HTTP 5"), strings.Contains(summary, "no model proxy upstream response"):

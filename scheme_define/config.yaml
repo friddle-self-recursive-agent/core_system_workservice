@@ -135,6 +135,7 @@ types:
     - {name: Proxy, key: proxy, type: string}
     - {name: EnableResume, key: enableResume, type: bool}
     - {name: SessionTimeout, key: sessionTimeout, type: string}
+    - {name: ContextCompactTokens, key: contextCompactTokens, type: int}
   AgentProviderSpec:
     - {name: System, key: system, type: string}
     - {name: Enabled, key: enabled, type: "*bool"}
