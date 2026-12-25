@@ -724,6 +724,8 @@
   text-align: start;
 }
 .cc-app .sesslog-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(235px, 260px); gap: 24px; align-items: start; }
+.cc-app .sesslog-grid:has(.sesslog-aside[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.cc-app .sesslog-meta-badges [data-sesslog-toggle-refs] { margin-inline-start: auto; }
 .cc-app .sesslog-main, .cc-app .sesslog-aside { min-width: 0; }
 .cc-app .sesslog-turns {
   display: flex;

@@ -110,6 +110,7 @@ func designDocError(err error) (int, map[string]any) {
 
 // designApplyRequest POST /v1/design-docs/apply 请求体（cored-bridge.md §2.4）。
 type designApplyRequest struct {
+	PreviewSeq      *int            `json:"previewSeq,omitempty"` // 会话中 present_document 的助手消息，区别于独立文档缓存。
 	DesignConfirmed bool            `json:"designConfirmed"`
 	ExpectedDraft   string          `json:"expectedDraft"`
 	ExpectedDraftAt string          `json:"expectedDraftAt"`
@@ -645,8 +646,23 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		if req.Repo == "" || req.Path == "" {
 			return http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"}
 		}
-		// #301 哨兵：apply 缺 content（非 fromDraft）=静默落空文件的坑——显式 400 拒绝，
-		// 错误词含「缺 content」给出去路（新建走 draft 或带全文）。
+		// 会话消息可以修订后提交，不消费其他编辑器保存在同一路径的草稿。
+		if req.PreviewSeq != nil {
+			if req.SessionID == "" || req.FieldManager != "console:chat" || req.FromDraft || req.ExpectedDraftAt != "" ||
+				strings.TrimSpace(req.Content) == "" || req.Repo == builtinDesignRepo {
+				return 400, map[string]any{"error": "会话草稿需要会话、文档仓库和完整正文"}
+			}
+			if len(chats) == 0 || chats[0] == nil {
+				return 503, map[string]any{"error": "会话服务不可用"}
+			}
+			if err := chats[0].CheckDocumentPreview(r, req.SessionID, *req.PreviewSeq); err != nil {
+				return 403, map[string]any{"error": err.Error()}
+			}
+			if !req.DryRun && !req.DesignConfirmed {
+				return 409, map[string]any{"error": "请确认设计文档修改"}
+			}
+			req.ReasonRef = fmt.Sprintf("chat:%s:%d", req.SessionID, *req.PreviewSeq)
+		}
 		var policy *sessionpolicy.Effective
 		if req.FieldManager == "console:doc-chat" || req.FieldManager == "console:chat" {
 			var plan sessionpolicy.Effective
@@ -665,6 +681,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			}
 		}
 		var acceptedDraft time.Time
+		// #301 缺少全文且未指定缓存草稿时拒绝创建空文件。
 		if !req.FromDraft && req.Content == "" {
 			return http.StatusBadRequest, map[string]any{"error": "缺 content——新建走 draft 或带全文（apply 不落空稿）"}
 		}
@@ -755,6 +772,9 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			}
 		}
 		out := designApplyResult(res)
+		if req.PreviewSeq != nil {
+			out["previewSeq"] = *req.PreviewSeq
+		}
 		out["resource"] = docrepo.ObjectKey(req.Repo, req.Path)
 		out["dryRun"] = req.DryRun
 		if res.ChangePlan != "" {

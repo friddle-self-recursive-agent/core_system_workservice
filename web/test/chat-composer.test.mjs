@@ -5,6 +5,7 @@ import { signedIn } from '../src/core/auth-navigation.js';
 import { bindHeroComposer, heroComposerHtml, submitHome } from '../src/screens/home.js';
 import { composerOptions, composerSent, mentionAt } from '../src/screens/chat-composer.js';
 import { registerMentionAdapter, mentionModel, referenceLinks } from '../src/screens/mention-adapters.js';
+import { chatDraft } from '../src/screens/chat-drafts.js';
 import { takeOpeningDraft } from '../src/screens/home-opening.js';
 import { attachmentSubmission } from '../src/screens/chat-files.js';
 
@@ -44,7 +45,7 @@ test('reference adapter can be inserted independently, emails remain text', () =
   assert.equal(mentionAt('@{Doc/abc/def}',14),null);
 });
 
-test('keyboard selection is scoped, recipient and scheme only apply to this message', async t => {
+test('agent picker omits temporary schemes, preserves scope and targets a single message', async t => {
   const calls = [];
   const agent = { ref:'Agent/global/june', name:'june', scope:'global' };
   const scheme = { ref:'ChatScheme/global/brief', name:'brief', scope:'global' };
@@ -52,11 +53,19 @@ test('keyboard selection is scoped, recipient and scheme only apply to this mess
     async request() { return { ok:true, data:{agents:[agent], schemes:[scheme], systems:{orders:'retail',billing:'finance'}} }; },
     async contextFind(q,k,opts) { calls.push([q,k,opts]); return { ok:true, data:{hits:[{ref:'Run/build/1'},agent]} }; },
   });
+  chatDraft().options = { override: scheme.ref };
   const { ta, input } = mount();
+  assert.equal(root.querySelector('[data-picker="agent"] span').textContent, 'Agent');
+  assert.equal('override' in chatDraft().options, false);
+  assert.deepEqual(composerOptions(root), {});
   async function pick(key, values) {
     await root.querySelector('[data-picker="'+key+'"]').onclick();
     const form = root.querySelector('form');
     assert.ok(form, root.querySelector('[data-compose-panel]').textContent);
+    if (key === 'agent') {
+      assert.deepEqual([...form.querySelectorAll('select')].map(s => s.name), ['agent']);
+      assert.doesNotMatch(form.textContent, /临时方案/);
+    }
     for (const [name,value] of Object.entries(values)) {
       const select = form.querySelector('[name="'+name+'"]');
       select.value = value;
@@ -65,7 +74,7 @@ test('keyboard selection is scoped, recipient and scheme only apply to this mess
     form.dispatchEvent(new win.Event('submit',{cancelable:true}));
   }
   await pick('scope', {group:'retail',system:'orders'});
-  await pick('agent', {agent:agent.ref,scheme:scheme.ref});
+  await pick('agent', {agent:agent.ref});
   input('帮我问@agent');
   await wait(170);
   assert.deepEqual(calls,[['agent',20,{view:'mentions',system:'orders',system_group:'retail'}]]);
@@ -74,7 +83,7 @@ test('keyboard selection is scoped, recipient and scheme only apply to this mess
   assert.equal(composerOptions(root).toAgent,undefined);
   await root.querySelector('.mention-link').onclick();
   const options = composerOptions(root);
-  assert.deepEqual(options,{selection:{agentRef:agent.ref,system:'orders',system_group:'retail'},schemeOverride:scheme.ref,toAgent:agent.ref});
+  assert.deepEqual(options,{selection:{agentRef:agent.ref,system:'orders',system_group:'retail'},toAgent:agent.ref});
   composerSent(root,options);
   assert.deepEqual(composerOptions(root),{});
 });

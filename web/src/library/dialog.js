@@ -95,6 +95,7 @@ export async function htmlModal(options = {}) {
   const dialog = createDialog({
     title: tr(options.title || '详情'),
     body: options.html,
+    footer: options.footer,
     wide: options.wide,
     headerActions: '<button type="button" class="btn btn-ghost sm" data-cc-modal-x>' +
       esc(tr('关闭')) + '</button>',

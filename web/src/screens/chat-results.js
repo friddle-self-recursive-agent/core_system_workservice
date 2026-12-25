@@ -3,6 +3,8 @@ import { t as tr } from '../core/i18n.js';
 import { btn } from '../ui/kit.js';
 import { renderMarkdown, splitFrontmatter } from '../render/md.js';
 import { htmlModal } from './modal.js';
+import { CHAT } from './chat-state.js';
+import { completedPreview, editablePreview, previewRoute, previewTarget } from './chat-document-change.js';
 import { wfRunRouteOf } from './workflow-actions.js';
 
 const modeNames = { talk: '对话', direct: '直接交互', task: '任务与工作流', 'doc-edit': '文档编辑', install: '安装', debug: '调试' };
@@ -20,7 +22,8 @@ function card(label, name, action) {
 
 export function receiptHtml(n) {
   if (n.documentPreview) {
-    return card(n.documentPreview.path ? '设计文档' : '文档草稿', n.documentPreview.title, btn('查看文档', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' }));
+    const label = n.documentPreview.path ? tr('设计文档') : previewTarget(n.documentPreview, CHAT.state).label + ' · ' + tr('草稿');
+    return card(label, n.documentPreview.title, btn(n.documentPreview.path ? '查看文档' : '预览草稿', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' }));
   }
   if (n.proposedWorkflow) {
     return card('待确认的工作流', n.proposedWorkflow, btn('填入运行命令', { attrs: 'data-cc-prepare-run="' + Number(n.seq) + '"' }));
@@ -57,6 +60,14 @@ export function previewDocument(doc, api) {
     return modal.finally(() => controller.abort());
   }
   render(doc.content);
+  const previewSeq = CHAT.lastNodes.find(n => n.documentPreview === doc)?.seq;
+  if (previewSeq > 0 && editablePreview(CHAT)) {
+    const target = previewTarget(doc, CHAT.state);
+    return htmlModal({ title: doc.title, wide: true, node,
+      footer: '<div class="chat-preview-actions"><span>' + esc(target.label) + '</span>' +
+        btn('编辑与 Apply', { variant: 'primary', attrs: 'data-preview-prepare', route: previewRoute(CHAT.sessionId, previewSeq) }) + '</div>',
+    });
+  }
   return htmlModal({ title: doc.title, wide: true, node });
 }
 
@@ -64,10 +75,8 @@ export function previewDocument(doc, api) {
 // home page handoff) or a new turn after the cursor may open a preview.
 export function freshDocument(nodes, afterSeq) {
   if (afterSeq == null) return;
-  const last = nodes.at(-1);
-  if (last?.kind !== 'turntail' || !['completed', 'complete', 'end_turn'].includes(last.reason)) return;
-  const reply = nodes.at(-2);
-  if (reply?.kind === 'assistant' && reply.seq > afterSeq) return reply.documentPreview;
+  const reply = completedPreview(nodes);
+  if (reply?.seq > afterSeq) return reply.documentPreview;
 }
 
 export function prepareRun(root, workflow) {

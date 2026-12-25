@@ -31,7 +31,7 @@ export function composerOptions(el) {
   const c = composers.get(el);
   if (!c || c.generation !== authGeneration()) return {};
   c.close();
-  return { ...(c.toAgent ? { toAgent: c.toAgent } : {}), ...(c.dirty ? { selection: { ...c.selection } } : {}), ...(c.override ? { schemeOverride: c.override } : {}) };
+  return { ...(c.toAgent ? { toAgent: c.toAgent } : {}), ...(c.dirty ? { selection: { ...c.selection } } : {}) };
 }
 
 export function refreshDraft(el) {
@@ -42,7 +42,6 @@ export function composerSent(el, sent) {
   const c = composers.get(el);
   if (!c) return;
   if (sent?.toAgent === c.toAgent) c.toAgent = '';
-  if (sent?.schemeOverride === c.override) c.override = '';
   if (JSON.stringify(sent?.selection) === JSON.stringify(c.selection)) c.dirty = false;
   c.paint();
 }
@@ -62,14 +61,12 @@ const choices = (rows, current, system) => (rows || []).filter(x => x.scope === 
 
 function agentPicker(form, data, c) {
   const { agentRef, system } = c.selection;
-  form.innerHTML = select('agent', '执行 Agent', option('', t('默认 Agent'), agentRef) + choices(data.agents, agentRef, system)) +
-    select('scheme', '临时方案（仅本条）', option('', t('自动'), c.override) + choices(data.schemes, c.override, system));
+  form.innerHTML = select('agent', '执行 Agent', option('', t('默认 Agent'), agentRef) + choices(data.agents, agentRef, system));
   return () => {
     if (form.elements.agent.value !== (agentRef || '')) {
       c.selection.agentRef = form.elements.agent.value;
       c.dirty = true;
     }
-    c.override = form.elements.scheme.value;
   };
 }
 
@@ -92,7 +89,6 @@ function scopePicker(form, data, c) {
     Object.assign(c.selection, { system_group, system });
     const applies = ref => !ref || ['global', system].includes(mentionModel(ref)?.scope);
     if (!applies(c.selection.agentRef)) c.selection.agentRef = '';
-    if (!applies(c.override)) c.override = '';
     c.dirty = true;
   };
 }
@@ -109,7 +105,8 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
   const box = ta.parentElement;
   let seq = 0, timer, items = [], active = -1, at;
   if (!ta.value && draft.text) ta.value = draft.text;
-  const c = { selection: {}, generation: authGeneration(), dirty: false, override: '', ...draft.options, close, paint };
+  const { selection = {}, dirty = false, toAgent = '' } = draft.options || {};
+  const c = { selection, dirty, toAgent, generation: authGeneration(), close, paint };
   c.refresh = () => { draft.text = ta.value; paint(); };
   c.draft = draft;
   composers.set(el, c);
@@ -143,7 +140,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
   }
   function paint() {
     const { agentRef, system, system_group } = c.selection;
-    buttonLabel('agent', (last(agentRef) || 'Agent') + (c.override ? ' · ' + last(c.override) : ''));
+    buttonLabel('agent', last(agentRef) || 'Agent');
     buttonLabel('scope', [system_group, system].filter(Boolean).join(' / ') || t('范围'));
     refs.replaceChildren();
     const seen = new Set();
@@ -177,7 +174,7 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
       refs.appendChild(b);
     }
     if (!seen.has(c.toAgent)) c.toAgent = '';
-    draft.options = { selection: c.selection, override: c.override, dirty: c.dirty, toAgent: c.toAgent };
+    draft.options = { selection: c.selection, dirty: c.dirty, toAgent: c.toAgent };
   }
   for (const button of tools.querySelectorAll('[data-picker]')) button.onclick = async () => {
     if (ta.readOnly || ta.disabled) return;
