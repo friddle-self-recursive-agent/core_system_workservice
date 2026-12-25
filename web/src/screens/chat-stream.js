@@ -1,5 +1,5 @@
 import { composerOptions, composerSent, refreshDraft, syncComposer } from './chat-composer.js';
-import { freshDocument, previewDocument, modeName } from './chat-results.js';
+import { freshDocument, previewDocument, modeName, showTaskNotices } from './chat-results.js';
 import { loginActions, pollLogin } from './chat-login.js';
 /* chat-stream.js —— 转录增量渲染 / 会话清单 / 状态面 / 发送与停止（C 批 + #67 + #68 消费面；
  * R-ENG-7 #84 零语义拆分）。依赖单向：state → stage/apply → dock → 本文件；不 import chat.js。
@@ -609,6 +609,7 @@ export async function refreshTranscript(el, f) {
   const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
   const afterSeq = CHAT.lastNodes?.length ? (previous?.seq ?? CHAT.lastSeq) : CHAT.pending.length ? 0 : null;
   CHAT.transcriptCache = cache;
+  if (el.isConnected && !CHAT.readOnly) showTaskNotices(incoming, previous?.seq);
   if (r.data?.state?.workflowAuthoring !== undefined) {
     CHAT.state = { ...CHAT.state, workflowAuthoring: r.data.state.workflowAuthoring };
   }

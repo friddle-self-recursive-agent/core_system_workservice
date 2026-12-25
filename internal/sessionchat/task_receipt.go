@@ -12,7 +12,7 @@ import (
 // A leading task command takes priority when the selected mode allows tasks.
 func explicitTaskSubmission(text string) bool {
 	text = strings.TrimSpace(text)
-	return researchTask(text) || (strings.HasPrefix(text, "提交任务") || strings.HasPrefix(text, "执行任务")) && IsTaskSubmission(text)
+	return !readOnlyRequest(strings.ToLower(text)) && IsTaskSubmission(text)
 }
 
 // Recognize an explicit repository research assignment even with the URL

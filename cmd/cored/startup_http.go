@@ -456,6 +456,9 @@ func (boot *coredStartup) serviceOptions(opts []apiserver.Option) []apiserver.Op
 }
 
 func (boot *coredStartup) serve(ctx context.Context) error {
+	if chat, runs := boot.http.chatSvc, boot.workflow.runs; chat != nil && runs != nil {
+		go chat.WatchTasks(ctx, chatTaskNotifications(runs))
+	}
 	if s, g := boot.http.questionsStore, boot.workflow.diffGen; s != nil && g != nil && g.Repo != nil {
 		go s.SummarizePending(ctx, g.QuestionSummary)
 	}

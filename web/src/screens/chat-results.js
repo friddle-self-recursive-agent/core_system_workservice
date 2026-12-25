@@ -2,7 +2,7 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { btn } from '../ui/kit.js';
 import { renderMarkdown, splitFrontmatter } from '../render/md.js';
-import { htmlModal } from './modal.js';
+import { htmlModal, toast } from './modal.js';
 import { CHAT } from './chat-state.js';
 import { completedPreview, editablePreview, previewRoute, previewTarget } from './chat-document-change.js';
 import { wfRunRouteOf } from './workflow-actions.js';
@@ -90,4 +90,28 @@ export function prepareRun(root, workflow) {
     field.dispatchEvent(new field.ownerDocument.defaultView.Event('input', { bubbles: true }));
   }
   field.focus();
+}
+
+// Only structured receipts received while this chat is open may raise a toast.
+export function taskNotice(event, previousSeq) {
+  const data = event?.data;
+  if (event?.type !== 'assistant/task' || !data?.completedEvent || !Number.isSafeInteger(data.run) ||
+      data.run < 1 || !Number.isSafeInteger(event.seq) || !Number.isSafeInteger(previousSeq) ||
+      event.seq <= previousSeq || !data.workflow) return null;
+  const failed = ['failed', 'error'].includes(data.runStatus);
+  const canceled = ['cancelled', 'canceled'].includes(data.runStatus);
+  if (!failed && !canceled && !['converged', 'done', 'ok', 'success'].includes(data.runStatus)) return null;
+  const title = failed ? tr('运行失败') : canceled ? tr('运行已取消') : tr('运行已完成');
+  const href = '#' + wfRunRouteOf(data.workflow, data.run);
+  return { kind: failed || canceled ? 'error' : 'accent',
+    html: esc(title) + ' <a href="' + esc(href) + '" target="_blank" rel="noopener">' +
+      esc(tr('查看运行')) + ' #' + data.run + '</a>' };
+}
+
+export function showTaskNotices(incoming, previousSeq) {
+  if (!Number.isSafeInteger(previousSeq)) return;
+  for (const event of incoming) {
+    const notice = taskNotice(event, previousSeq);
+    if (notice) void toast(notice.html, notice.kind);
+  }
 }

@@ -220,3 +220,17 @@ func (b *chatTaskBridge) ChatTaskStatus(session, event string) string {
 	}
 	return ""
 }
+
+func chatTaskNotifications(runs *workflow.RunLog) sessionchat.TaskLookup {
+	return func(pending map[string]string) []sessionchat.TaskNotice {
+		var out []sessionchat.TaskNotice
+		for _, r := range runs.ChatTaskUpdates(pending) {
+			sid := pending[r.EventID]
+			if sid == "" || sessionchat.ChatTaskInvolved(sid) != r.Involved {
+				continue
+			}
+			out = append(out, sessionchat.TaskNotice{Session: sid, EventID: r.EventID, Run: r.Run, Workflow: r.Workflow, Status: r.Status})
+		}
+		return out
+	}
+}

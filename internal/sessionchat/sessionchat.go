@@ -189,6 +189,8 @@ func questionListOf(args map[string]any) []map[string]any {
 
 // Session 一个会话（id/title/时间/事件序列/目标对象/知识内核）。
 type Session struct {
+	PendingTaskEvents map[string]bool `json:"pendingTaskEvents,omitempty"`
+
 	Selection     *Selection     `json:"selection,omitempty"`
 	Decisions     []Decision     `json:"decisions,omitempty"`
 	EditorRef     string         `json:"editorRef,omitempty"`
