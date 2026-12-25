@@ -1,7 +1,7 @@
 /* headless_chat.js —— run→session 透明下钻的执行会话视图（issue #51 缺口 5；session.md §7）。
  *
  * 与 chat.js（人挂 chat 会话）分立：本屏展示 workflow agent 节点的 **headless 执行会话**——
- * 渲染管线复用 chat.js 那一套（chat-nodes.mapTranscript → chat-views.nodeHtml + nodeKey
+ * 渲染管线复用 chat.js 那一套（chat-nodes.mapTranscript → chat-views.renderTranscriptBody + nodeKey
  * 增量），不另造一套转录渲染；差别只在：工具档=headless（只读+执行），且 headless 反复
  * ask 问人时是「通知送达 + 审批待处理」双默认工具——如实呈现。
  *
@@ -11,7 +11,7 @@ import { esc, trunc } from '../core/format.js';
 import { chip } from '../render/chips.js';
 import { t as tr } from '../core/i18n.js';
 import { mapTranscript, nodeKey } from './chat-nodes.js';
-import { nodeHtml } from './chat-views.js';
+import { renderTranscriptBody } from './chat-views.js';
 import { chatFaces } from '../core/core-faces.js';
 
 export const HEADLESS_PROFILE = 'headless'; // 权限档（tool 白名单闸 headless 档=只读+执行）
@@ -48,23 +48,25 @@ export function askHumanHtml(e) {
 /** headless 转录渲染（复用 chat.js 管线，逐事件保序 + painted 增量去重）。
  * 返回 {html, painted}；painted 传入即续绘（与 chat.js applyIncremental 同语义）。 */
 export function renderHeadlessTranscript(events, painted = new Set()) {
-  const rows = [];
-  for (const e of (Array.isArray(events) ? events : [])) {
-    if (askHumanOf(e)) {
-      const key = 'ask:' + String((e && (e.seq || e.id || e.at)) || '');
-      if (!painted.has(key)) {
-        painted.add(key);
-        rows.push(askHumanHtml(e));
-      }
-    }
-    for (const n of mapTranscript([e])) {
-      const key = nodeKey(n);
-      if (painted.has(key)) continue;
-      painted.add(key);
-      const html = nodeHtml(n, null);
-      if (html) rows.push(html);
-    }
+  // Pair calls with their results before grouping. Questions split adjacent runs.
+  const source = Array.isArray(events) ? events : [];
+  const nodes = mapTranscript(source);
+  for (const event of source) {
+    if (askHumanOf(event)) nodes.push({ kind: 'ask', seq: Number(event.seq) || 0, event });
   }
+  nodes.sort((a, b) => a.seq - b.seq || Number(b.kind === 'ask') - Number(a.kind === 'ask'));
+  const rows = [];
+  let batch = [];
+  for (const n of nodes) {
+    const key = n.kind === 'ask' ? 'ask:' + (n.event.seq || n.event.id || n.event.at || '') : nodeKey(n);
+    if (painted.has(key)) continue;
+    painted.add(key);
+    if (n.kind === 'ask') {
+      rows.push(renderTranscriptBody(batch, { flat: true }), askHumanHtml(n.event));
+      batch = [];
+    } else batch.push(n);
+  }
+  rows.push(renderTranscriptBody(batch, { flat: true }));
   return { html: rows.join(''), painted };
 }
 

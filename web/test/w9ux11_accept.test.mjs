@@ -123,7 +123,7 @@ test('R-UX-11 ②：会话运行命令连续成功工具折叠为一条（D8 刷
   assert.equal(groups[0].items.length, 3);
   assert.equal(groups[1].aggregate, false, '失败工具不折叠');
   const html = toolRunGroupHtml(groups[0]);
-  assert.match(html, /3 步工具执行/, '聚合标题人话');
+  assert.match(html, /3 次工具调用/, '聚合标题人话');
   assert.match(html, /×3/, '计数在场');
   assert.equal((html.match(/chat-tool-agg/g) || []).length >= 1, true);
   assert.equal(toolRunGroupHtml({ items: [tool(1)] }), '', '单工具不包壳照旧');

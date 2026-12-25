@@ -14,6 +14,8 @@ import { nodeKey, turnTailOf, todoModel, usageTotal, usageDetail, formatClock, s
 import { extractRefs } from './chat-refs.js';
 import { humanWord } from '../core/human-words.js';
 import { messageFilesHtml } from './chat-files.js';
+import { groupToolRuns, toolHtml, toolRunGroupHtml } from './chat-tools.js';
+export { toolHtml };
 
 /* ---------- #292：消息正文裸键值枚举行 → 人话要素行 ---------- */
 
@@ -97,44 +99,6 @@ export function usagePill(usage) {
   const detail = usageDetail(usage);
   return '<span class="chat-usage" title="' + esc(detail || tr('本轮用量')) + '">' +
     esc(tr('用量 {total}').replace('{total}', fmtNum(total))) + '</span>';
-}
-
-/** 工具行（D5/D6/D7）：details 五态 data-state + 专名标题|已调用 X + 关键参数摘要 + meta 计数
- * + 状态词（运行中 shimmer/失败+退出码徽标/已结束）+ 展开体（meta.lines 行号预览+args+结果）。 */
-export function toolHtml(n) {
-  const st = n.state || 'ok';
-  let stateHtml = '';
-  if (st === 'running') stateHtml = '<span class="chat-tool-run">' + esc(tr('运行中')) + '</span>';
-  else if (st === 'error') {
-    stateHtml = '<span class="chat-tool-err">' + esc(tr('失败')) + '</span>';
-    const code = Number(n.meta && n.meta.exitCode);
-    if (n.meta && Number.isFinite(code) && code !== 0) {
-      stateHtml += '<span class="chat-tool-exit">' + esc(tr('退出码 {code}').replace('{code}', String(n.meta.exitCode))) + '</span>';
-    } else if (n.meta && typeof n.meta.signal === 'string' && n.meta.signal) {
-      stateHtml += '<span class="chat-tool-exit">' + esc(tr('信号 {signal}').replace('{signal}', n.meta.signal)) + '</span>';
-    }
-  } else if (st === 'stopped') stateHtml = '<span class="chat-tool-stop">' + esc(tr('已结束')) + '</span>';
-  const head = '<summary><span class="ex-chev">▸</span>' +
-    (n.title
-      ? '<span class="chat-tool-title">' + esc(n.title) + '</span>'
-      : '<span>' + esc(tr('已调用')) + '</span> <span class="chat-tool-name">' + esc(n.name) + '</span>') +
-    (n.summary ? '<span class="chat-tool-arg">' + esc(n.summary) + '</span>' : '') +
-    (n.metaLine ? '<span class="chat-tool-metaline">' + esc(n.metaLine) + '</span>' : '') +
-    ' ' + stateHtml + '</summary>';
-  const linesPrev = (n.meta && Array.isArray(n.meta.lines) && n.meta.lines.length)
-    ? '<div class="chat-tool-lines">' + n.meta.lines.slice(0, 24).map((l) =>
-      '<span class="chat-tool-ln">' + esc(String((l && l.number) != null ? l.number : '')) + '</span>' +
-      '<span class="chat-tool-lt">' + esc(String((l && l.text) != null ? l.text : '')) + '</span>').join('') + '</div>'
-    : '';
-  const errLine = (n.error && (n.error.name || n.error.code))
-    ? '\n' + tr('失败原因：') + [n.error.name, n.error.code].filter(Boolean).join('/')
-    : '';
-  const detail = linesPrev +
-    '<div class="chat-tool-io">' + esc(trunc(String(n.args || ''), 800)) +
-    (n.result ? '\n' + tr('──── 结果 ────') + '\n' + esc(trunc(String(n.result), 1200)) : '') +
-    errLine + '</div>';
-  return '<details class="chat-fold chat-tool" data-node="' + esc(nodeKey(n)) + '" data-state="' + esc(st) + '"' + clockAttr(n) + '>' +
-    head + '<div class="ex-body">' + detail + '</div></details>';
 }
 
 /** 轮汇总行（D3）：状态词+右时间；max-tokens 附 hint。 */
@@ -282,12 +246,15 @@ export function stepCardHtml(step, names) {
 }
 
 /** 转录节点 → HTML（applyIncremental 整列重绘单点）。
- * #239：内置会话没有三段执行结构——flat=true 时按节点原样平铺（只有对话本身），
+ * #239：内置会话按时间顺序展示，连续成功调用折叠成一组，
  * 宿主会话仍走 #233 三段式 step 卡。 */
 export function renderTranscriptBody(nodes, opts) {
   const rows = Array.isArray(nodes) ? nodes : [];
   if (!rows.length) return '';
-  if (opts && opts.flat === true) return rows.map((n) => nodeHtml(n, null)).join('');
+  if (opts?.flat) {
+    return groupToolRuns(rows).map(group => group.items.length > 1
+      ? toolRunGroupHtml(group) : nodeHtml(group.items[0], null)).join('');
+  }
   return stepGroupsOf(rows).map((s) => stepCardHtml(s, null)).join('');
 }
 function userMessageHtml(n) {

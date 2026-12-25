@@ -187,44 +187,7 @@ export function nearBottom(box) {
 }
 
 
-/* ---------- R-UX-11 §3 工具行同因聚合（D8） ---------- */
-
-/** 可折叠工具行判据（纯函数）：kind=tool 且 state=ok（成功工具才收——失败/运行中恒单列）。 */
-export function isFoldableTool(n) {
-  return !!(n && n.kind === 'tool' && (n.state || 'ok') === 'ok');
-}
-
-/** 连续成功工具行分组（纯函数）：相邻连续段聚合；返回 [{aggregate, items}]。 */
-export function groupToolRuns(nodes) {
-  const list = Array.isArray(nodes) ? nodes : [];
-  const out = [];
-  let cur = null;
-  for (const n of list) {
-    if (isFoldableTool(n)) {
-      if (!cur) { cur = { aggregate: true, items: [] }; out.push(cur); }
-      cur.items.push(n);
-    } else {
-      cur = null;
-      out.push({ aggregate: false, items: [n] });
-    }
-  }
-  return out;
-}
-
-/** 聚合壳 HTML：N 步工具执行 + 计数徽标；点开=逐条原样工具行。 */
-export function toolRunGroupHtml(group) {
-  const items = (group && group.items) || [];
-  const n = items.length;
-  if (n <= 1) return ''; // 单条不包壳照旧（调用方对 n<=1 自行走逐条平铺）
-  const titles = Array.from(new Set(items.map((x) => String(x.title || x.name || '').trim()).filter(Boolean)));
-  const head = titles.slice(0, 3).join(' · ');
-  return '<details class="ux11-agg chat-tool-agg" data-agg="toolrun">' +
-    '<summary class="ux11-agg-sum"><span class="ux11-agg-head">' + esc(tr('{n} 步工具执行').replace('{n}', String(n))) +
-    (head ? '<span class="small faint"> · ' + esc(trunc(head, 60)) + (titles.length > 3 ? ' …' : '') + '</span>' : '') + '</span>' +
-    '<span class="ux11-agg-count mono">×' + n + '</span>' +
-    '<span class="small faint">点开看逐条</span></summary>' +
-    '<div class="ux11-agg-items">' + items.map((x) => nodeHtml(x, null)).join('') + '</div></details>';
-}
+export { isFoldableTool, groupToolRuns, toolRunGroupHtml } from './chat-tools.js';
 
 export function followBottom(box) { box.scrollTop = box.scrollHeight; }
 /** 增量渲染（C-04）：只 append seq>lastSeq 新节点 + 滚动锚（贴底才跟随）。
@@ -251,23 +214,28 @@ export function applyIncremental(el, nodes) {
   const isEmpty = !rows.length && !CHAT.pending.length && !(Array.isArray(CHAT.failed) && CHAT.failed.length);
   if (CHAT.renderSig !== sig || (CHAT.lastSeq === 0 && !CHAT.painted.size)) {
     // 重绘前记住每个折叠面的开合态与滚动位（轮询重绘不把用户展开/收起的命令又改回去）。
-    const openState = [];
+    const openState = new Map();
+    const folds = 'details[data-step], details[data-tools], details[data-node]';
+    const foldKey = d => d.dataset.step ? 'step:' + d.dataset.step :
+      d.dataset.tools ? 'tools:' + d.dataset.tools : 'node:' + d.dataset.node;
     if (typeof col.querySelectorAll === 'function') {
-      col.querySelectorAll('details[data-step], details[data-tools], details[data-node]').forEach((d) => {
-        const k = d.getAttribute('data-step') || d.getAttribute('data-tools') || d.getAttribute('data-node');
-        if (k) openState.push({ k, open: d.open === true });
+      col.querySelectorAll(folds).forEach((d) => {
+        const k = foldKey(d);
+        openState.set(k, d.open);
       });
     }
     const keepTop = box.scrollTop;
     col.innerHTML = isEmpty ? emptyStateHtml() : renderTranscriptBody(rows, { flat: CHAT.builtin === true });
     if (pendHtml) col.insertAdjacentHTML('beforeend', '<div data-cc-pend>' + pendHtml + '</div>');
-    if (typeof col.querySelector === 'function') {
-      for (const x of openState) {
-        const d = col.querySelector('details[data-step="' + x.k + '"]') ||
-          col.querySelector('details[data-tools="' + x.k + '"]') ||
-          col.querySelector('details[data-node="' + x.k + '"]');
-        if (d) d.open = x.open;
-      }
+    if (openState.size) {
+      col.querySelectorAll(folds).forEach((d) => {
+        const k = foldKey(d);
+        if (openState.has(k)) d.open = openState.get(k);
+        // A single open call can become a group when the next result arrives.
+        else if (d.matches('.chat-tool-agg')) {
+          d.open = [...d.querySelectorAll('.chat-tool')].some(row => openState.get(foldKey(row)));
+        }
+      });
     }
     for (const n of rows) {
       CHAT.painted.add(nodeKey(n));

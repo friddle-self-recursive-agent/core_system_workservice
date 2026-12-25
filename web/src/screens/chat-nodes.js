@@ -201,13 +201,14 @@ export function toolTitle(name) {
   return fn ? fn() : '';
 }
 
-const SUMMARY_KEYS = ['file_path', 'path', 'command', 'url', 'query', 'pattern', 'note'];
+const SUMMARY_KEYS = ['file_path', 'path', 'command', 'url', 'query', 'pattern', 'note', 'q', 'involved', 'system', 'workflow', 'service'];
 
 /** 关键参数摘要（D6：折叠行显示第一关键参数而非裸 JSON；完整 JSON 保留在展开体）。 */
 export function toolSummary(name, argsRaw) {
   let obj = null;
   try { obj = JSON.parse(String(argsRaw || '')); } catch { /* 非 JSON=原样首行 */ }
   if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+    if (Number.isSafeInteger(obj.run) && obj.run > 0) return '#' + obj.run;
     for (const k of SUMMARY_KEYS) {
       const v = obj[k];
       if (typeof v === 'string' && v.trim()) return trunc(v.trim(), 90);
@@ -524,7 +525,7 @@ export function mapTranscript(events) {
           continue;
         }
         const id = String(data.callId || data.id || '');
-        if (!tools.has(id)) tools.set(id, { seq, time, name: String(data.name || ''), args: typeof data.arguments === 'string' ? data.arguments : JSON.stringify(data.arguments ?? data.args ?? ''), result: '', error: null, meta: null });
+        if (!tools.has(id)) tools.set(id, { seq, time, turn: data.turn, channel: data.channel, name: String(data.name || ''), args: typeof data.arguments === 'string' ? data.arguments : JSON.stringify(data.arguments ?? data.args ?? ''), result: '', error: null, meta: null });
         order.push(id);
         break;
       }
@@ -536,7 +537,14 @@ export function mapTranscript(events) {
         const id = String(data.callId || data.id || '');
         const t = tools.get(id);
         if (t) {
+          t.received = true;
           t.result = resultTextOf(data);
+          // Built-in read tools can also report a top-level error in a JSON text block.
+          if (t.channel === 'tool' && t.result.startsWith('{')) {
+            try {
+              if (JSON.parse(t.result)?.error) t.error = { name: '', code: '' };
+            } catch { /* plain text or a clipped result */ }
+          }
           if (data.error && typeof data.error === 'object') t.error = { name: String(data.error.name || ''), code: String(data.error.code || '') };
           if (data.meta && typeof data.meta === 'object') t.meta = data.meta;
           if (!t.error && data.message && typeof data.message === 'object') {
@@ -587,10 +595,10 @@ export function mapTranscript(events) {
     const t = tools.get(id);
     if (!t) continue;
     // 中断合成（上游 tool.ts 同族）：turn/end 已过而调用未闭合=本轮中断遗留——已停止
-    const interrupted = !t.result && lastTurnEndSeq > 0 && t.seq < lastTurnEndSeq;
-    const state = interrupted ? 'stopped' : toolStateOf(!!t.result, t.error, t.meta, t.name);
+    const interrupted = !t.received && lastTurnEndSeq > 0 && t.seq < lastTurnEndSeq;
+    const state = interrupted ? 'stopped' : toolStateOf(!!t.received, t.error, t.meta, t.name);
     nodes.push({
-      kind: 'tool', seq: t.seq, time: t.time, name: t.name || tr('工具'), args: t.args,
+      kind: 'tool', seq: t.seq, time: t.time, ...(t.turn != null ? { turn: t.turn } : {}), name: t.name || tr('工具'), args: t.args,
       result: t.result, error: t.error, meta: t.meta,
       state,
       title: toolTitle(t.name), summary: toolSummary(t.name, t.args),

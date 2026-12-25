@@ -284,13 +284,61 @@
   white-space: pre-wrap; word-break: break-word;
 }
 
-/* 工具折叠行（「已调用 read」chip 形态——废 ◆/──── 文本艺术） */
-.cc-app .chat-tool > summary { color: var(--text-2); font-size: var(--fs-micro); }
-.cc-app .chat-tool > summary .chat-tool-name { font-family: var(--mono); color: var(--text); }
+/* 连续调用保留一行摘要。明细使用原生 details，键盘与触屏均可展开。 */
+.cc-app .chat-tool-agg, .cc-app .chat-tool { min-width: 0; }
+.cc-app .chat-tool-agg > summary, .cc-app .chat-tool > summary {
+  display: flex; min-height: 26px; max-width: 100%; font-size: var(--fs-micro);
+  color: var(--text-3); line-height: 1.5; font-weight: 400;
+}
+.cc-app .chat-tool-agg > summary {
+  min-height: 32px; gap: 8px; padding-bottom: 5px; border-bottom: 1px solid var(--border);
+}
+.cc-app :is(.chat-tool-agg, .chat-tool) > summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--rad-sm);
+}
+.cc-app .chat-tool-count { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.cc-app .chat-tool-chevron { flex: none; margin-left: -4px; }
+.cc-app .chat-tool-agg[open] > summary .chat-tool-chevron { transform: rotate(180deg); }
+.cc-app .chat-tool-preview, .cc-app .chat-tool-arg, .cc-app .chat-tool-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono);
+}
+.cc-app .chat-tool-preview, .cc-app .chat-tool-arg { font-size: var(--fs-micro); }
+.cc-app .chat-tool-items {
+  margin: 6px 0 2px 5px; padding-left: 12px; border-left: 1px solid var(--border-2);
+}
+.cc-app .chat-tool-items .chat-tool-verb, .cc-app .chat-tool[data-state="running"] .chat-tool-verb { display: none; }
+.cc-app .chat-tool[data-state="running"] .chat-tool-run::before {
+  display: inline-block; content: ""; width: 5px; height: 5px; margin: 0 5px 2px 0;
+  border-radius: var(--rad-round); background: currentColor;
+}
+.cc-app .chat-tool-name { flex: none; max-width: 45%; color: var(--text-2); }
+.cc-app .chat-tool > summary:hover .chat-tool-name { color: var(--text); }
+.cc-app .chat-tool > summary > :not(.chat-tool-name, .chat-tool-arg) { flex: none; }
+@media (pointer: coarse) {
+  .cc-app :is(.chat-tool-agg, .chat-tool) > summary { min-height: 36px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cc-app .chat-tool-chevron { transition: transform 150ms ease; }
+  .cc-app :is(.chat-tool-agg, .chat-tool) > summary { transition: color 100ms ease; }
+  @supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+    .cc-app :is(.chat-tool-agg, .chat-tool)::details-content {
+      interpolate-size: allow-keywords; block-size: 0; opacity: 0; overflow: clip;
+      transition: block-size 180ms ease, opacity 150ms ease, content-visibility 180ms allow-discrete;
+    }
+    .cc-app :is(.chat-tool-agg, .chat-tool)[open]::details-content { block-size: auto; opacity: 1; }
+  }
+  @supports not (interpolate-size: allow-keywords) {
+    .cc-app .chat-tool-agg[open] > .chat-tool-items, .cc-app .chat-tool[open] > .ex-body {
+      animation: chat-tool-reveal 150ms ease-out;
+    }
+  }
+}
+@keyframes chat-tool-reveal { from { opacity: 0; transform: translateY(-3px); } }
 .cc-app .chat-tool > .ex-body {
+  margin: 2px 0 6px; max-height: 20rem; overflow: auto;
   background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--rad-sm);
   padding: 10px 12px; font-family: var(--mono); font-size: var(--fs-micro); line-height: 1.6;
-  white-space: pre-wrap; word-break: break-word; overflow-x: auto; color: var(--text-2);
+  white-space: pre-wrap; word-break: break-word; color: var(--text-2);
 }
 .cc-app .chat-tool-ok { color: var(--ok); font-size: var(--fs-micro); }
 .cc-app .chat-tool-none { color: var(--text-3); font-size: var(--fs-micro); }
@@ -432,12 +480,7 @@
 .cc-app .chat-todo-dot.idle { background: transparent; }
 
 /* D5/D6/D7 工具行五态+专名+摘要+meta 计数 */
-.cc-app .chat-tool > summary { flex-wrap: wrap; column-gap: 8px; row-gap: 2px; }
 .cc-app .chat-tool-title { font-weight: 600; color: var(--text); }
-.cc-app .chat-tool-arg {
-  font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-3);
-  max-width: 380px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 .cc-app .chat-tool-metaline { color: var(--text-3); font-size: var(--fs-micro); }
 .cc-app .chat-tool-run { color: var(--text-2); font-size: var(--fs-micro); animation: cc-shimmer 1.6s linear infinite; }
 .cc-app .chat-tool-err { color: var(--danger); font-size: var(--fs-micro); font-weight: 600; }

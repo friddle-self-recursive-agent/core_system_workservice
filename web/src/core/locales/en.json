@@ -604,7 +604,7 @@
   "{n} 文档": "{n} doc(s)",
   "{n} 条命令": "{n} command(s)",
   "{n} 步完成": "{n} steps done",
-  "{n} 步工具执行": "{n} tool steps",
+  "{n} 次工具调用": "{n} tool calls",
   "{n} 行": "{n} lines",
   "{shown} 个路径": "{shown} paths",
   "{shown} 处匹配 · {files} 个文件": "{shown} matches · {files} files",

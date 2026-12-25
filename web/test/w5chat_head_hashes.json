@@ -2,6 +2,7 @@
   "head": "b856d1b",
   "source": "web/src/screens/chat*.js @ 当前批（随批再生）",
   "intentionalDrifts": {
+    "chat-tools": "内置会话折叠连续成功工具，流式重绘保留分组和明细的展开状态。",
     "composer-mode-design": "会话输入区移除模式设计按钮及点击监听，保留选择落点和草稿操作。",
     "chat-composer": "首页与会话共享附件、对象引用、Agent、范围和草稿。重试携带原消息选项。",
     "chat-intent": "对话仅响应新回合的文档预览和工作流回执，移除关键字预绑与轮询自动打开确认页。",
@@ -55,7 +56,7 @@
     "console-feedback-2524": "会话跳转保留待发送消息，Apply 等待全量就绪、校验审批、分文件重试、冲突复核，统一动效与读屏反馈。",
     "mountDocEdits": "文档变更由 SystemChannel 统一生成计划，移除独立的文档触发链和 mountChainAnchor。"
   },
-  "count": 101,
+  "count": 102,
   "exports": [
     "RESOURCE_TAB_KEY",
     "applyIncremental",
@@ -101,7 +102,7 @@
   "hashes": {
     "agentTerminalQueryOf": "2498a5693dfbc1d6b269d174c857006b1448c40eae322703d2eabe716c5fd816",
     "applyCommand": "1da20eaefa56ed3a2ca56eff16a9417aae2afca19790e5e2fb11ca57db1d118c",
-    "applyIncremental": "ecde1e36fc1fa2baf25e12caccbe579ac43bc2dae913ed9b9d95a5adabadd493",
+    "applyIncremental": "d8720450d2b36736b1a518ce72f4dedcf5d6d778647bee6da5c840846d098dbd",
     "applyModelOf": "941e92c40381b5bd4dac284da48a8271b85128efc0f9f1e3cd12e50d22ffaa67",
     "applySchemeValues": "15432b096f2bfdb3e07bca0c62a2d9da381fb594ba1738cf68bc90876130ef01",
     "applySessionLife": "6e61e5cf3abba70200bba8f9a00732be1ad30baa96a8cfc04b2e73be03c0c0b9",
@@ -135,7 +136,7 @@
     "fileDiffOf": "ff2eaf488b16d70dfd1529fdaef601ae3fe05c54d6614fb5ac64dceae810431d",
     "filterByAgent": "32fe4af6e521a4649fefe000228b3cf750c16bdc2c406cfb31840764bcf50e25",
     "followBottom": "74b69cebc24a73097a692ab432f26e42d1171b2b1813f0a4dba43418c60764c8",
-    "groupToolRuns": "1a94d3c53d4faf4a2c04a922460037d21c50a40a0198ff1168d8627171591174",
+    "groupToolRuns": "93593c7d9a8937fb2a544f4e01a812afeac5f6ba40eb3f4899a37916a94040c0",
     "installPromptFromSession": "40af9dc5780dfafeaddfaf3d1c4b64b4434fcc86390be8065f36447be9b30fd6",
     "isFoldableTool": "b035a1024cbdd1191111491ee474f6a0c54a658be8bdf1669be3db89f1db9801",
     "lastUserQuery": "366a9571bcd347d3dec9fd587b04f1ee88c7541e47431a0261350f39d6ed4348",
@@ -192,13 +193,14 @@
     "stateChipsHtml": "176b16ba7db3996d5d8f659cecada4a153c6e8eb27263240cfdef95cd0cb8b1d",
     "streamEl": "119ef5e9629563777aefb2ac23e7ed11e4a5505f115389f46be3089150d6ba1b",
     "terminalButtonHtml": "2626c14097403522bca65b83121e3bc2cf23d8c17049ec428d0458e4f1700d8b",
-    "toolRunGroupHtml": "61d649abe8eed5545af49d039aa70caa4e292fb22b42a2e42dc95c1c8b6dab88",
+    "toolRunGroupHtml": "48370340b2f61059477ca785644f6fda9f38c37981844bde140545be3fc7b6f3",
     "wireEditPanes": "698715e1d5c6477669b25983ef7f6f888084b06ce07cf4c0b7e414e1a6231888",
     "wireListWorkspace": "e305852ae6a691e81d888f63ec0055956a62f86a3bc92d7d4ba72084cb903907",
     "wireTerminalJump": "58070d2f90f47afd9c72acfd32bc6ab11bbd758a4e11e559ae68f0d7d61079f1",
     "wireWorkspace": "4eea1bbff0f3582f8a30aeb6b250aab2675d4523be6013dc483c9e15496c9b2a",
     "createConversation": "1d8250efb620b5803d407f11cdf28ef6e0e9ffe166e74c819f60a3d5a286bf89",
     "applyProgress": "b9e0841b9b60f9e88ad610bae7d72b863d7a122197aae5b88b999291c8981290",
-    "readApplyFiles": "31777a4353de827d7a394d4b69531333583baef6e207a9e0164accf6af7e30cf"
+    "readApplyFiles": "31777a4353de827d7a394d4b69531333583baef6e207a9e0164accf6af7e30cf",
+    "toolHtml": "d0c255fed8ce6302e470abd40d599e09e17e2bf3152f23171e7e91077d9e4f45"
   }
 }

@@ -357,10 +357,6 @@ body:has(> [data-core-console]) { margin: 0; }
 }
 .cc-app .ux11-agg-items { border-top: 1px solid var(--border); padding: 6px 12px; }
 
-/* 会话工具行聚合壳（对话流内同因折叠——视觉更轻） */
-.cc-app details.chat-tool-agg { margin: 4px 0; border: 1px dashed var(--border-2); border-radius: var(--rad); background: var(--panel-2); }
-.cc-app details.chat-tool-agg > .ux11-agg-items { padding: 4px 8px; }
-
 /* chip+玻璃抽屉（style.md §3.3 玻璃面允许位=悬浮抽屉） */
 .cc-app .ux11-drawer {
   position: fixed; right: 18px; bottom: 18px; z-index: 60;

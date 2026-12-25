@@ -13,7 +13,7 @@ import path from 'node:path'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const screens = path.resolve(here, '../src/screens')
 const FILES = [
-  'chat.js', 'chat-state.js', 'chat-stage.js', 'chat-dock.js', 'chat-apply.js', 'chat-stream.js',
+  'chat.js', 'chat-state.js', 'chat-stage.js', 'chat-dock.js', 'chat-apply.js', 'chat-stream.js', 'chat-tools.js',
 ]
 const read = (f) => readFileSync(path.join(screens, f), 'utf8')
 const text = Object.fromEntries(FILES.map((f) => [f, read(f)]))
@@ -112,7 +112,7 @@ test('w5chat ③ 依赖单向无环：模块不 import 门面，chat-*.js 子图
   assert.equal(seen.size, FILES.length)
 })
 
-test('w5chat ④ 函数体逐字相同：101 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
+test('w5chat ④ 函数体逐字相同：102 函数 SHA-256 逐名命中（#84 基线 + 历次批次再生；fixture 随批再生）', () => {
   const all = new Map()
   for (const f of FILES) {
     for (const [name, body] of functionBodies(text[f])) {
@@ -120,7 +120,7 @@ test('w5chat ④ 函数体逐字相同：101 函数 SHA-256 逐名命中（#84 �
       all.set(name, { file: f, hash: createHash('sha256').update(body).digest('hex') })
     }
   }
-  assert.equal(fixture.count, 101, '移除旧文档触发链后保留 101 个函数')
+  assert.equal(fixture.count, 102, '包含工具调用分组和单条工具渲染的 102 个函数')
   assert.equal(all.size, fixture.count, `函数数不符：当前 ${all.size} / HEAD ${fixture.count}`)
   for (const [name, want] of Object.entries(fixture.hashes)) {
     const got = all.get(name)
