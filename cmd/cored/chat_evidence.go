@@ -46,7 +46,9 @@ func chatRows[T any](key string, rows []T, out map[string]any) string {
 
 // A connector error may contain a response, signed URL or login challenge.
 // Drop credential-bearing lines before clipping and never copy opaque blobs.
-var chatSensitive = regexp.MustCompile(`(?i)(authorization|cookie|bearer\s|(?:api[_-]?key|token|password|passwd|secret|private[_ -]?key)["']?\s*[:=]|-----BEGIN .*KEY|https?://)`)
+const chatCredentialPattern = `(?i)(authorization|cookie|bearer\s|(?:api[_-]?key|token|password|passwd|secret|private[_ -]?key)["']?\s*[:=]|-----BEGIN .*KEY)`
+
+var chatSensitive = regexp.MustCompile(chatCredentialPattern + `|https?://`)
 
 func chatText(s string) string {
 	if s == "" {
@@ -93,14 +95,14 @@ func chatSystem(r workflow.RunRecord) string {
 
 // Filter before taking the page. A bare object name is only a search hint
 // for SQL, never a substring match or a grant to see a different run.
-func (t *coredChatTools) matchingRuns(ctx context.Context, args map[string]any, detail bool, limit int) ([]workflow.RunRecord, bool, error) {
+func (t *coredChatTools) matchingRuns(ctx context.Context, args map[string]any, projection runtimestore.RunQuery, limit int) ([]workflow.RunRecord, bool, error) {
 	id, err := chatRunID(args)
 	if err != nil {
 		return nil, false, err
 	}
 	allowed := sessionchat.RunGrants(ctx)
 	subject, system := stringOf(args["involved"]), stringOf(args["system"])
-	q := runtimestore.RunQuery{Run: id, Workflow: stringOf(args["workflow"]), Service: stringOf(args["service"]), Before: math.MaxInt64, Slim: !detail, EvidenceOnly: true, Limit: 32}
+	q := runtimestore.RunQuery{Run: id, Workflow: stringOf(args["workflow"]), Service: stringOf(args["service"]), Before: math.MaxInt64, Slim: projection.Slim, EvidenceOnly: !projection.ResultOnly, ResultOnly: projection.ResultOnly, Limit: 32}
 	if id > 0 {
 		q.Workflow = ""
 		q.Limit = 1
@@ -156,7 +158,7 @@ func (t *coredChatTools) eventRead(ctx context.Context, args map[string]any) (st
 	out := map[string]any{"source": "event_log"}
 	linked := map[int64]bool{}
 	if (subject != "" || id != 0) && t.runs != nil {
-		runs, more, err := t.matchingRuns(ctx, args, false, 50)
+		runs, more, err := t.matchingRuns(ctx, args, runtimestore.RunQuery{Slim: true}, 50)
 		if err != nil {
 			return "", err
 		}
@@ -312,13 +314,36 @@ func (t *coredChatTools) readRuns(ctx context.Context, args map[string]any, logs
 		limit = 20
 	}
 	detail := logsOnly || id > 0
-	runs, more, err := t.matchingRuns(ctx, args, detail, limit)
+	view := stringOf(args["view"])
+	if view != "" && (!logsOnly || view != "logs" && view != "result") {
+		return "", fmt.Errorf("不支持的视图，请用 log_read 的 logs 或 result")
+	}
+	if _, ok := args["offset"]; ok && view != "result" {
+		return "", fmt.Errorf("offset 仅用于 result 视图")
+	}
+	if view == "result" {
+		if id == 0 || stringOf(args["service"]) != "" {
+			return "", fmt.Errorf("读取正文请指定单个 run，可选 node，不支持 service 过滤")
+		}
+		found, _, err := t.matchingRuns(ctx, args, runtimestore.RunQuery{ResultOnly: true}, 1)
+		if err != nil {
+			return "", err
+		}
+		if len(found) == 0 || !chatResultVisible(ctx, found[0]) {
+			return "", fmt.Errorf("当前会话没有可读的运行结果")
+		}
+		return chatRunResult(found[0], args)
+	}
+	runs, more, err := t.matchingRuns(ctx, args, runtimestore.RunQuery{Slim: !detail}, limit)
 	if err != nil {
 		return "", err
 	}
 	out := map[string]any{}
 	if more {
 		out["truncated"] = true
+	}
+	if id > 0 && len(runs) == 1 && chatResultVisible(ctx, runs[0]) {
+		out["readResult"] = map[string]any{"tool": "log_read", "run": id, "view": "result"}
 	}
 	rows := make([]map[string]any, 0, len(runs))
 	var ids []int64

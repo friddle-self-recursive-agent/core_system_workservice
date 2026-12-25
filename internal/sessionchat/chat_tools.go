@@ -52,6 +52,22 @@ func (s *Service) chatToolSchemas(tools []string) []json.RawMessage {
 
 const ChatToolResultClip = 8000
 
+// Only an explicitly requested report may use a larger page. Routine log
+// queries and tool replies retain their original context budget.
+const ChatReportPageClip = 2 * ChatToolResultClip
+
+type chatOriginKey struct{}
+
+func WithChatOrigin(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, chatOriginKey{}, id)
+}
+
+// ChatOrigin comes from the server-side session, never from model arguments.
+func ChatOrigin(ctx context.Context) string {
+	id, _ := ctx.Value(chatOriginKey{}).(string)
+	return id
+}
+
 var chatReadOnlySchemas = map[string]string{
 	"context.find":  `{"type":"function","function":{"name":"context_find","description":"按关键词检索系统在册资料（ServiceDesc/SystemScheme/Agent/Provider/设计文档等），返回命中对象与相关度。回答系统/对象相关问题前先用本工具核对，不要向用户反问系统里已有的信息。","parameters":{"type":"object","required":["q"],"properties":{"q":{"type":"string","description":"检索关键词（如对象名、系统名）"},"tags":{"type":"array","items":{"type":"string"},"description":"可选标签过滤（tagType:tag 形态）"},"k":{"type":"integer","description":"返回条数，缺省 8"}}}}}`,
 	"run.read":      `{"type":"function","function":{"name":"run_read","description":"查最近运行。按运行编号查当前节点、挂起原因、失败和复验回执。详细日志用 log_read。","parameters":{"type":"object","required":[],"properties":{"run":{"type":"integer","description":"运行编号"},"involved":{"type":"string","description":"完整主体 kind/scope/name 或精确末段（如变更编号）"},"workflow":{"type":"string","description":"工作流名称"},"system":{"type":"string","description":"系统名称"},"limit":{"type":"integer","description":"列表默认 5，最多 20"}},"additionalProperties":false}}}`,
@@ -59,7 +75,7 @@ var chatReadOnlySchemas = map[string]string{
 	"provider.read": `{"type":"function","function":{"name":"provider_read","description":"查询全局 Provider 目录，包括代码仓库等服务。仓库访问或匿名认证失败时先用 q 按域名、仓库 URL、名称或连接器查询绑定，向用户说明匹配关系。仅目录，不代表可调用或凭据有效。不要索取凭据。","parameters":{"type":"object","required":[],"properties":{"q":{"type":"string","description":"域名、仓库 URL 或 Provider、ConnectorOps 名称关键词"}}}}}`,
 	"secret.status": `{"type":"function","function":{"name":"secret_status","description":"读秘密库状态（名称与更新时刻清单；绝不返回秘密值）。核对某凭据是否在册时使用。","parameters":{"type":"object","required":[],"properties":{}}}}`,
 	"ops.read":      `{"type":"function","function":{"name":"ops_read","description":"查询全局 ConnectorOps 已登记的操作名。仅查目录，不能执行或证明在线。","parameters":{"type":"object","required":[],"properties":{"connector":{"type":"string","description":"连接器名称关键词"},"limit":{"type":"integer","description":"条数上限"}}}}}`,
-	"log.read":      `{"type":"function","function":{"name":"log_read","description":"查运行轨迹、节点产物摘要、服务和 Agent 启动记录、错误及复验回执，最新在前。按系统查用 system。无原始终端输出。","parameters":{"type":"object","required":[],"properties":{"run":{"type":"integer","description":"运行编号"},"involved":{"type":"string","description":"完整主体 kind/scope/name 或精确末段（如变更编号）"},"workflow":{"type":"string","description":"工作流名称"},"system":{"type":"string","description":"系统名称"},"node":{"type":"string","description":"节点名"},"service":{"type":"string","description":"服务启动记录的服务名"},"limit":{"type":"integer","description":"默认 15，最多 50"}},"additionalProperties":false}}}`,
+	"log.read":      `{"type":"function","function":{"name":"log_read","description":"查运行轨迹和回执摘要。追问报告、结论、逐条清单时直接用 run 和 view=result 读取 Agent 正文，不需先查日志。按 nextOffset 续读。查节点证据另加 node。","parameters":{"type":"object","required":[],"properties":{"run":{"type":"integer","description":"运行编号"},"involved":{"type":"string","description":"完整主体 kind/scope/name 或精确末段（如变更编号）"},"workflow":{"type":"string","description":"工作流名称"},"system":{"type":"string","description":"系统名称"},"node":{"type":"string","description":"节点名"},"service":{"type":"string","description":"服务启动记录的服务名"},"limit":{"type":"integer","description":"仅日志条数，默认 15，最多 50"},"view":{"type":"string","enum":["logs","result"],"description":"默认 logs 只给摘要。result 必须指定 run，默认取最近的 Agent 输出。"},"offset":{"type":"integer","minimum":0,"description":"仅 result。第一页从 0 开始，续读使用上页的 nextOffset。"}},"additionalProperties":false}}}`,
 }
 
 // chatToolCall 一条模型工具调用请求（解析后的扁平形态；Name 空=目录外幻觉调用）。
@@ -115,6 +131,7 @@ var chatToolWireNames = func() map[string]string {
 // runChatTool 执行单个只读 op 并落 tool/call + tool/result 事件（调用方不持锁）。
 func (s *Service) runChatTool(ctx context.Context, sess *Session, turn int, call chatToolCallRequest, model string) string {
 	s.mu.Lock()
+	ctx = WithChatOrigin(ctx, sess.ID)
 	callID := fmt.Sprintf("tool-%s-%d-%s", sess.ID, turn, call.ID)
 	s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{
 		"name": call.Name, "channel": "tool", "turn": turn, "callId": callID,
@@ -126,8 +143,15 @@ func (s *Service) runChatTool(ctx context.Context, sess *Session, turn int, call
 	if err != nil {
 		out = fmt.Sprintf(`{"error":%q}`, err.Error())
 	}
-	if runes := []rune(out); len(runes) > ChatToolResultClip {
-		out = string(runes[:ChatToolResultClip]) + "\n…（截断）"
+	budget := ChatToolResultClip
+	if call.Name == "log.read" {
+		var args struct{ View string }
+		if json.Unmarshal([]byte(call.Arguments), &args) == nil && args.View == "result" {
+			budget = ChatReportPageClip
+		}
+	}
+	if runes := []rune(out); len(runes) > budget {
+		out = string(runes[:budget]) + "\n…（截断）"
 	}
 
 	s.mu.Lock()

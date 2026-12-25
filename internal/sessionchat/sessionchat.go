@@ -1087,6 +1087,9 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		schemas := s.chatToolSchemas(tools)
 		if len(schemas) > 0 {
 			instructions += chatToolInstruction()
+			if slices.Contains(tools, "log.read") && s.ChatTools.Supports("log.read") {
+				instructions += "\n追问已有运行的结果、报告或清单时，直接用 log_read(run=编号, view=\"result\") 读取正文，按 nextOffset 续读到末页。需要原始节点证据再指定 node。日志摘要和事件不代表正文，不能因摘要截断重跑任务。若 sourceTruncated 为真，明确说明归档本身不完整。"
+			}
 			offer = append(offer, schemas...)
 		}
 		if len(offer) == 0 {
