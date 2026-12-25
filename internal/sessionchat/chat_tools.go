@@ -35,7 +35,7 @@ func (s *Service) chatToolSchemas(tools []string) []json.RawMessage {
 	var out []json.RawMessage
 	for _, name := range tools {
 		raw, ok := chatReadOnlySchemas[name]
-		if !ok || !s.ChatTools.Supports(name) {
+		if !ok {
 			continue
 		}
 		out = append(out, json.RawMessage(raw))
@@ -51,6 +51,11 @@ var chatReadOnlySchemas = map[string]string{
 	"event.read":   `{"type":"function","function":{"name":"event_read","description":"读事件归档（按类型/主体过滤），核对某件事是否发生过。","parameters":{"type":"object","required":[],"properties":{"type":{"type":"string","description":"事件类型过滤（如 ChatTaskSubmitted）"},"involved":{"type":"string","description":"主体锚过滤（kind/scope/name 形态）"},"limit":{"type":"integer","description":"条数上限，缺省 10"}}}}}`,
 	"provider.read": `{"type":"function","function":{"name":"provider_read","description":"读模型 Provider 树（池/账号/健康状态）。","parameters":{"type":"object","required":[],"properties":{}}}}`,
 	"secret.status": `{"type":"function","function":{"name":"secret_status","description":"读秘密库状态（名称与更新时刻清单；绝不返回秘密值）。核对某凭据是否在册时使用。","parameters":{"type":"object","required":[],"properties":{}}}}`,
+	// ops.read / log.read：ChatMode 有声明但本部署执行面未接线的 op——schema 照发（模型
+	// 幻觉调用有处可落），执行时返回 {"error":"未接线"} 回执，不再走「不可执行调用」重试
+	//（2026-12-25 sc-20261225-040515-7591 实证：重试口径让模型否认自己刚拿到的查询结果）。
+	"ops.read": `{"type":"function","function":{"name":"ops_read","description":"读运维操作记录。","parameters":{"type":"object","required":[],"properties":{"limit":{"type":"integer","description":"条数上限"}}}}}`,
+	"log.read": `{"type":"function","function":{"name":"log_read","description":"读运行日志。","parameters":{"type":"object","required":[],"properties":{"limit":{"type":"integer","description":"条数上限"}}}}}`,
 }
 
 // chatToolCall 一条模型工具调用请求（解析后的扁平形态）。
