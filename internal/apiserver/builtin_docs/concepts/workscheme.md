@@ -63,4 +63,4 @@ spec:
 
 工作声明可用 `providerRefs` 列出本作用域或全局 Provider。运行开始和分发前会核对是否登记、启用和版本一致。执行器收到的 `work.providers` 只含引用与版本号，调用授权和凭据仍由连接器单独处理。需要探测可用性的节点可另设 `requiredProviders`。
 
-`work.refDocs` 与 `work.refRules` 保留引用顺序，正文在 `work.references`。默认文档总量为 96 KiB。建议首轮只注入任务摘要和验收要求，完整资料按需读取。引用缺失或超额时会阻止派发。工作流与工作方案若都指定记忆策略，应引用同一份 MemoryScheme。
+`work.refDocs` 与 `work.refRules` 保留引用顺序，正文在 `work.references`。默认文档总量为 500,000 个 Unicode 码点，另受模板字节预算和执行器传输限制。建议首轮只注入任务摘要和验收要求，完整资料按需读取。引用缺失或超额时会阻止派发。工作流与工作方案若都指定记忆策略，应引用同一份 MemoryScheme。

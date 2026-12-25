@@ -146,3 +146,25 @@ func TestTemplateRepairAndLateReceipt(t *testing.T) {
 		t.Fatal("late repair displaced newer ref")
 	}
 }
+
+func TestReferenceCharacterBudget(t *testing.T) {
+	var library *Library
+	for _, char := range []string{"a", "文", "🎯"} {
+		body := strings.Repeat(char, MaxCharacters-1)
+		docs := map[string]Source{"rule": source("规"), "doc": source(body)}
+		compile := func(b int) (*Pack, error) {
+			return library.Assemble(Template{Budget: b}, "", "", []string{"doc"}, []string{"rule"}, docs)
+		}
+		got, err := compile(0)
+		if err != nil || got.References["doc"] != body || got.References["rule"] != "规" || got.Bytes != len(body)+len("规") {
+			t.Fatalf("boundary %q: %v", char, err)
+		}
+		if _, err := compile(got.Bytes - 1); err == nil || !strings.Contains(err.Error(), "bytes") {
+			t.Fatal("explicit byte budget not enforced")
+		}
+		docs["doc"] = source(body + char)
+		if _, err := compile(0); err == nil || !strings.Contains(err.Error(), "500001 > 500000 characters") {
+			t.Fatalf("unexpected overflow: %v", err)
+		}
+	}
+}

@@ -11,7 +11,10 @@ import (
 	"unicode/utf8"
 )
 
-const MaxBytes = 96 << 10
+// Count Unicode code points across all delivered reference bodies. A template
+// can also set a smaller byte budget without making CJK text count as ASCII.
+const MaxCharacters = 500_000
+const MaxBytes = MaxCharacters * utf8.UTFMax
 
 type Template struct {
 	Budget int    `json:"budgetBytes,omitempty" yaml:"budgetBytes"`
@@ -222,6 +225,7 @@ func (l *Library) Assemble(t Template, stage, key string, refs, rules []string, 
 		rank       int
 	}
 	var upgrades []upgrade
+	characters := 0
 	for i, s := range slots {
 		src := docs[s.Ref]
 		if src.Body == "" || !utf8.ValidString(src.Body) {
@@ -263,9 +267,13 @@ func (l *Library) Assemble(t Template, stage, key string, refs, rules []string, 
 				}
 			}
 		}
+		characters += utf8.RuneCountInString(text)
 		p.Bytes += len(text)
 		p.References[s.Ref] = text
 		p.Manifest = append(p.Manifest, Entry{s.Ref, src.Revision, src.RawHash, s.Selector, view, Hash(text), len(text), parts[i]})
+	}
+	if characters > MaxCharacters {
+		return nil, fmt.Errorf("required work references exceed context budget: %d > %d characters", characters, MaxCharacters)
 	}
 	if p.Bytes > p.Budget {
 		return nil, fmt.Errorf("required work references exceed context budget: %d > %d bytes", p.Bytes, p.Budget)
@@ -274,7 +282,9 @@ func (l *Library) Assemble(t Template, stage, key string, refs, rules []string, 
 	for _, up := range upgrades {
 		e := &p.Manifest[up.i]
 		cost := len(up.text) - e.Bytes
-		if e.View != "full" && p.Bytes+cost <= p.Budget {
+		next := characters + utf8.RuneCountInString(up.text) - utf8.RuneCountInString(p.References[e.Ref])
+		if e.View != "full" && p.Bytes+cost <= p.Budget && next <= MaxCharacters {
+			characters = next
 			p.Bytes += cost
 			p.References[e.Ref] = up.text
 			e.View, e.Digest, e.Bytes = up.view, Hash(up.text), len(up.text)

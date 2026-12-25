@@ -330,8 +330,11 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		pack["prompt"] = text
 		prompt += "\n\n" + text
 	}
-	if filepath.Base(config.settings.Binary) == "connectops-agent" && len(prompt) > workcontext.MaxBytes {
-		return "", "", fmt.Errorf("Agent 总输入 %d bytes 超过 96 KiB，请压缩模板或上游产物", len(prompt))
+	// This connector passes one OS argument to its CLI. Keep its wire limit
+	// separate from the reference budget used by stdin-based executors.
+	const maxArgPromptBytes = 96 << 10
+	if filepath.Base(config.settings.Binary) == "connectops-agent" && len(prompt) > maxArgPromptBytes {
+		return "", "", fmt.Errorf("connectops-agent 单参数输入 %d bytes 超过 96 KiB，请压缩模板或上游产物", len(prompt))
 	}
 	request := provider.sessionRequest(prompt, node.Model)
 	request.ContextToken = token

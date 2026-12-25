@@ -31,7 +31,7 @@ func TestWorkerContextReconciliation(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Plan.Template = workcontext.Template{Parts: []workcontext.Part{{Name: "ui", Slots: []workcontext.Slot{{Ref: ref, View: "index"}}}}}
-	src := &contextDocFixture{doc: docrepo.Doc{ContentStr: "## Page\nold text\n" + strings.Repeat("large", 22000), Sha: "blob1"}}
+	src := &contextDocFixture{doc: docrepo.Doc{ContentStr: "## Page\nold text\n" + strings.Repeat("large", workcontext.MaxCharacters/len("large")+1), Sha: "blob1"}}
 	var ds apiserver.DesignDocs = src
 	ptr := &atomic.Pointer[apiserver.DesignDocs]{}
 	ptr.Store(&ds)
