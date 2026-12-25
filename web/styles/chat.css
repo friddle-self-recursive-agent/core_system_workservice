@@ -983,6 +983,8 @@
   .cc-app .chat-interaction { flex-wrap: wrap; }
   .cc-app .chat-interaction-item { flex: 1 1 50%; }
   .cc-app .chat-interaction-status { margin-inline-end: auto; padding-inline-start: 6px; }
+  .cc-app .chat-interaction:has(> .btn:last-child):not(:has(.chat-interaction-status, .btn + .btn)) { flex-wrap: nowrap; }
+  .cc-app .chat-interaction:has(.chat-interaction-status) .chat-interaction-item { flex-basis: 55%; }
   .cc-app .chat-interaction > .btn { margin-inline-start: auto; }
   .cc-app .chat-interaction > .btn + .btn { margin-inline-start: 0; }
 }

@@ -155,6 +155,33 @@ func projectRunSpecSidecarInto(item map[string]any, specJSON string, slim bool) 
 	}
 }
 
+// Expose the same presentation used by the object reader, including custom
+// Scheme docTypes. This carries no object content or additional read grants.
+func outputPresentations(sch *scheme.Scheme, nodes []workflow.NodeView, artifacts []workflow.NodeArtifact) map[string]string {
+	out := make(map[string]string)
+	add := func(kind string) {
+		if kind == "" || out[kind] != "" {
+			return
+		}
+		if style := sch.ObjectPresentation(kind); style == "markdown" || style == "report" {
+			out[kind] = style
+		}
+	}
+	for _, node := range nodes {
+		for _, kind := range node.Outputs {
+			add(kind)
+		}
+	}
+	for _, artifact := range artifacts {
+		if artifact.Kind == schemelib.ArtifactKindNodeResult {
+			add(artifact.Role)
+		} else {
+			add(artifact.Kind)
+		}
+	}
+	return out
+}
+
 func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/workflows/runs/{run}/trace", func(w http.ResponseWriter, r *http.Request) {
 		runID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
@@ -251,15 +278,16 @@ func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
 			"startedAt": formatRunStartedAt(started), "startedAtSource": startedSource,
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"run":            runItem,
-			"trigger":        trigger,
-			"interventions":  interventions,
-			"artifacts":      artifacts,
-			"rawSessions":    rawSessions,
-			"relations":      relations,
-			"cleanupPolicy":  d.sch.ArtifactCleanup(),
-			"events":         events,
-			"eventNextUntil": nextEventPage,
+			"run":                 runItem,
+			"trigger":             trigger,
+			"interventions":       interventions,
+			"artifacts":           artifacts,
+			"outputPresentations": outputPresentations(d.sch, rec.Nodes, artifacts),
+			"rawSessions":         rawSessions,
+			"relations":           relations,
+			"cleanupPolicy":       d.sch.ArtifactCleanup(),
+			"events":              events,
+			"eventNextUntil":      nextEventPage,
 		})
 	})
 

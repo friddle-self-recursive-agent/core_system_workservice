@@ -21,6 +21,7 @@ test('only completed, newly received structured drafts auto-preview', () => {
   assert.deepEqual(nodes.map(n => n.kind), ['user', 'intent', 'assistant', 'turntail']);
   assert.deepEqual(freshDocument(nodes, 1), doc);
   assert.equal(freshDocument(nodes, null), undefined);
+  assert.deepEqual(freshDocument(nodes, 4), doc, 'the reply and its completion can arrive in separate polls');
   assert.equal(freshDocument(nodes, 5), undefined);
   assert.equal(freshDocument(nodes.slice(0, -1), 1), undefined);
   assert.equal(freshDocument([...nodes.slice(0, -1), { kind: 'turntail', reason: 'error' }], 1), undefined);

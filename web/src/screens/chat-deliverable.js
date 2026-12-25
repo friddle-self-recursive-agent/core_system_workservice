@@ -8,16 +8,16 @@ import { runConclusion } from './run-conclusion.js';
 
 const succeeded = status => ['converged', 'done', 'ok', 'success'].includes(status);
 const text = value => typeof value === 'string' ? value.trim() : '';
-const hidden = new Set(['SessionLog', 'AgentSessionReceipt', 'AgentReport', 'NodeResult', 'WorkflowPlan']);
+const hidden = new Set(['SessionLog', 'AgentSessionReceipt', 'AgentReport', 'NodeResult', 'WorkflowPlan', 'NodeExecutionSource']);
 
 export function completedTask(row) {
   return !!(row?.completedEvent && row.run && row.workflow && succeeded(row.runStatus));
 }
 
 function presentation(kind, kinds) {
-  if (!kind || hidden.has(kind)) return '';
-  const declared = kinds.find(k => (k?.name || k?.kind) === kind)?.presentation;
-  if (declared === 'report' || declared === 'markdown') return declared;
+  if (!text(kind) || hidden.has(kind)) return '';
+  const declared = kinds.get(kind);
+  if (declared) return ['report', 'markdown'].includes(declared) ? declared : '';
   if (/Report$/.test(kind) || kind === 'report') return 'report';
   return /Doc$/.test(kind) || ['document', 'Document', 'doc', 'markdown'].includes(kind) ? 'markdown' : '';
 }
@@ -48,20 +48,28 @@ export async function taskDeliverable(ctx, sid, row) {
   const trace = read?.data, run = trace?.run;
   if (!read?.ok || run?.run !== row.run || run.workflow !== row.workflow || !succeeded(run.status) ||
       run.verify?.ok === false || run.parentRun || (run.eventId && run.eventId !== row.completedEvent) ||
-      run.involved !== 'Session/cored/' + sid) return;
-  const kinds = ctx.store?.kinds?.() || [];
+      run.involved !== 'Session/cored/' + sid || (trace.trigger?.involved && trace.trigger.involved !== run.involved)) return;
+  const kinds = new Map((ctx.store?.kinds?.() || []).map(k => [k?.name || k?.kind, k?.presentation]));
+  for (const [kind, style] of Object.entries(trace.outputPresentations || {})) kinds.set(kind, style);
+  const formats = node => (run.nodes?.find(n => n.name === node)?.outputs || []).filter(k => presentation(k, kinds));
   const artifacts = [...(trace.artifacts ?? run.nodeArtifacts ?? [])].reverse();
   const outputs = [];
-  const add = item => { if (item) outputs.push(item); };
-  const structured = (raw, role) => {
+  const add = (item, fixed = false) => { if (item) outputs.push({ item, fixed }); };
+  const structured = (raw, role, node) => {
     const value = receiptData(raw) || raw;
     if (value?.evidenceTruncated || value?.truncated || value?.verified === false ||
         ['failed', 'blocked', 'error', 'unsupported'].includes(value?.status)) return;
     const data = value?.result ?? value;
+    if (!data || data.evidenceTruncated || data.truncated || data.verified === false ||
+        ['failed', 'blocked', 'error', 'unsupported'].includes(data.status)) return;
+    const fixed = formats(node);
+    for (const kind of fixed) {
+      if (Object.hasOwn(data, kind)) add(inline(data[kind], presentation(kind, kinds), data.title), true);
+    }
     if (data?.document) add(inline(data.document, 'markdown', data.title));
     if (data?.report) add(inline(data.report, 'report', data.title));
     const format = presentation(data?.kind, kinds) || presentation(role, kinds);
-    if (format) add(inline(data?.evidence ?? data, format, value?.title));
+    if (format) add(inline(data?.evidence ?? data, format, value?.title), fixed.includes(role) || fixed.includes(data?.kind));
   };
   const seen = new Set();
   for (const a of artifacts) {
@@ -69,11 +77,11 @@ export async function taskDeliverable(ctx, sid, row) {
     if (seen.has(key)) continue;
     seen.add(key);
     if (a.kind === 'NodeResult') {
-      structured(a.summary, a.role);
+      structured(a.summary, a.role, a.node);
       continue;
     }
     const format = presentation(a.kind, kinds);
-    if (format && a.name) add({ format, ref: a });
+    if (format && a.name) add({ format, ref: a }, formats(a.node).includes(a.kind));
   }
   const last = artifacts.find(a => a.kind === 'AgentReport' || a.kind === 'AgentSessionReceipt');
   const snap = run.llmSnapshots?.findLast(s => s.node === last?.node && (s.agentReply || ['connector-agent', 'service-session'].includes(s.kind)));
@@ -83,16 +91,20 @@ export async function taskDeliverable(ctx, sid, row) {
     const answer = runConclusion(run, trace);
     if (answer && !answer.failed && !answer.blocked && !answer.partial) {
       const body = answer.answer.replace(/\s*\[decision:advance\]\s*$/i, '').trim();
-      if (!/\[decision:[\w.-]+\]\s*$/i.test(body)) structured(body, 'report');
+      const fixed = formats(last.node);
+      if (!/\[decision:[\w.-]+\]\s*$/i.test(body)) structured(body, fixed.length === 1 ? fixed[0] : 'report', last.node);
     }
   }
-  const output = outputs.find(o => o.format === 'markdown') || outputs[0];
+  const pool = outputs.some(o => o.fixed) ? outputs.filter(o => o.fixed) : outputs;
+  const output = (pool.find(o => o.item.format === 'markdown') || pool[0])?.item;
   if (!output?.ref) return output;
   const { kind, scope, name } = output.ref;
   const object = await ctx.api.object(kind, scope || 'global', name);
   if (!object?.ok || !text(object.data?.content)) return;
-  const document = objectDocumentOf(object.data.content, output.format);
-  return { format: output.format, title: objectTitleOf(document, name), document };
+  const format = object.data.presentation || output.format;
+  if (!['markdown', 'report'].includes(format)) return;
+  const document = objectDocumentOf(object.data.content, format);
+  return { format, title: objectTitleOf(document, name), document };
 }
 
 export function showDeliverable(output) {

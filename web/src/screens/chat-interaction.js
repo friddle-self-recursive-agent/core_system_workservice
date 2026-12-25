@@ -70,7 +70,8 @@ export function receiptBar(row, bar) {
 
 // Only cache the selected document, never a run trace. Rerendering or reopening
 // an existing chat is passive. Only a new receipt or an explicit click may pop up.
-export async function readTaskOutput(el, row, repaint, manual) {
+export async function readTaskOutput(el, row, repaint, mode) {
+  const manual = mode === 'manual';
   const bar = panel(el);
   if (!bar || !completedTask(row)) return;
   const key = taskKey(row);
@@ -89,12 +90,19 @@ export async function readTaskOutput(el, row, repaint, manual) {
       CHAT.view !== 'chat' || (!manual && (CHAT.readOnly || latestInteraction(bar)?.seq !== row.seq))) return;
   state.output = output;
   repaint(el);
-  if (output) void showDeliverable(output);
+  if (output && mode !== 'restore') void showDeliverable(output);
   else if (manual) CHAT.ctx?.go?.(wfRunRouteOf(row.workflow, row.run));
 }
 
 export function interactionHistory(form, el, openTask) {
-  const rows = (CHAT.lastNodes || []).filter(n => n.kind === 'assistant' && (n.documentPreview || n.proposedWorkflow || n.run)).reverse();
+  const seen = new Set();
+  const rows = [...(CHAT.lastNodes || [])].reverse().filter(n => {
+    if (n.kind !== 'assistant') return false;
+    if (n.documentPreview || n.proposedWorkflow) return true;
+    if (!n.run || seen.has(n.run)) return false;
+    seen.add(n.run);
+    return true;
+  });
   if (!rows.length) return;
   const sid = CHAT.sessionId;
   const history = document.createElement('details');

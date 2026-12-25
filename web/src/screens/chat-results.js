@@ -75,7 +75,7 @@ export function previewDocument(doc, api, popup = false) {
 export function freshDocument(nodes, afterSeq) {
   if (afterSeq == null) return;
   const reply = completedPreview(nodes);
-  if (reply?.seq > afterSeq) return reply.documentPreview;
+  if (reply && (reply.seq > afterSeq || nodes.at(-1).seq > afterSeq)) return reply.documentPreview;
 }
 
 export function prepareRun(root, workflow) {

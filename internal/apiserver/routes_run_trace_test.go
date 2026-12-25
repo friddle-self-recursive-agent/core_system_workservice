@@ -66,6 +66,9 @@ func TestRunTraceEndpointFullLinkageAndHistoryNote(t *testing.T) {
 		Node: "batch-judge", Phase: "Analyzing", Kind: "WorkflowPlan",
 		Name: "plan-run1", Role: "defer", Summary: "defer 判定写入",
 	})
+	runs.RecordArtifact(runID, workflow.NodeArtifact{
+		Node: "batch-judge", Phase: "Analyzing", Kind: "NodeResult", Role: "VerifyReport", Name: "batch-judge:VerifyReport",
+	})
 	runs.RecordCommits(runID, []workflow.RunCommitRef{{
 		SHA: "1234567890abcdef", Repo: "core_system_workservice",
 		Branch: "agent/issue-276", Message: "fix: run 全留痕 #276",
@@ -115,6 +118,10 @@ func TestRunTraceEndpointFullLinkageAndHistoryNote(t *testing.T) {
 	var body map[string]any
 	if err := json.NewDecoder(traceResp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
+	}
+	styles, _ := body["outputPresentations"].(map[string]any)
+	if styles["VerifyReport"] != "report" {
+		t.Fatalf("missing Scheme presentation for a named output: %v", styles)
 	}
 	ivs, _ := body["interventions"].([]any)
 	if len(ivs) < 2 {

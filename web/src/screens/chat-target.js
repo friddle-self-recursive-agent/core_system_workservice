@@ -173,13 +173,14 @@ export function targetSelectorHtml(target, turn, saving) {
 export function syncTaskOutput(el, previousSeq) {
   const bar = el.querySelector('[data-cc-target-bar]');
   const row = latestInteraction(bar);
-  if (!bar || !completedTask(row) || !Number.isSafeInteger(previousSeq) || row.seq <= previousSeq) return;
-  void readTaskOutput(el, row, paintTarget, false);
-  return row.seq;
+  if (!bar || !completedTask(row)) return;
+  const fresh = Number.isSafeInteger(previousSeq) && row.seq > previousSeq;
+  void readTaskOutput(el, row, paintTarget, fresh ? 'new' : 'restore');
+  if (fresh) return row.seq;
 }
 
 export function viewTaskOutput(el, seq) {
-  return readTaskOutput(el, CHAT.lastNodes.find(n => n.seq === seq), paintTarget, true);
+  return readTaskOutput(el, CHAT.lastNodes.find(n => n.seq === seq), paintTarget, 'manual');
 }
 
 export function canEditChatDocs(route) {

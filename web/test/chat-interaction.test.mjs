@@ -50,6 +50,9 @@ test('only typed results from the matching chat and successful attempt can deliv
     assert.equal(await get(apiFor([raw, report], patch)), undefined);
   }
   assert.equal(await get(apiFor([{ ...task, summary: '{"evidence":"partial","evidenceTruncated":true}' }])), undefined);
+  const draft = await get(apiFor([report], reply('{"document":{"title":"周报","content":"本周 9 项"}}\n[decision:advance]')));
+  assert.deepEqual(draft, { title: '周报', content: '本周 9 项', format: 'markdown' });
+  assert.equal(await get(apiFor([report], reply('{"result":{"status":"blocked","document":"不完整"}}'))), undefined);
   const result = await get(apiFor([report], reply('{"result":{"document":{"title":"统计","content":"共 9 项"},"report":"摘要"}}')));
   assert.equal(result.content, '共 9 项');
   assert.equal(result.format, 'markdown');
@@ -80,9 +83,6 @@ test('fresh task shows only the full final answer once, user can reopen and hist
   assert.match(renderTranscriptBody([row], { flat: true }), /查看运行/);
   paintTarget(app);
   assert.match(app.textContent, /查看运行/);
-  syncTaskOutput(app, null);
-  await flush();
-  assert.equal(app.querySelector('[data-cc-modal]'), null);
   assert.equal(syncTaskOutput(app, 6), 7);
   await flush();
   const modal = app.querySelector('[data-cc-modal]');
@@ -98,6 +98,26 @@ test('fresh task shows only the full final answer once, user can reopen and hist
   assert.ok(app.querySelector('[data-cc-modal]'));
   await flush();
   app.querySelector('[data-cc-modal-x]').click();
+});
+
+test('restoring a chat resolves the declared Agent output without popping up or polling again', async t => {
+  let reads = 0;
+  const api = { async workflowRunTrace() {
+    reads++;
+    return { ok: true, data: {
+      run: { ...run, nodes: [{ name: 'stats', outputs: ['Daily'] }] },
+      outputPresentations: { Daily: 'report' },
+      artifacts: [{ node: 'stats', kind: 'NodeResult', role: 'Daily', summary: '{"title":"指定产物","findings":["9"]}' },
+        { node:'helper', kind: 'NodeResult', role: 'document', summary: '辅助文档' }],
+    } };
+  } };
+  const app = fixture(t, api);
+  syncTaskOutput(app, null);
+  await flush();
+  syncTaskOutput(app, 7);
+  assert.match(app.textContent, /指定产物查看报告/);
+  assert.equal(reads, 1);
+  assert.equal(app.querySelector('[data-cc-modal]'), null);
 });
 
 test('late task results never open over a different chat or replace its selection', async t => {
