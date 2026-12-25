@@ -554,7 +554,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "会话不存在"})
 			return
 		}
-		projectReplies(out.Events)
+		projectReplies(out.Events, out.Scope)
 		out.Events = out.Events[overlap:]
 		res := map[string]any{"sessionId": out.ID, "title": out.Title,
 			"target": out.Target, "prefill": out.Prefill, // #419 预装配形态随会话读面

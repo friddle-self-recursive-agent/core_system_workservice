@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 )
 
 const designDocsScheme = `apiVersion: core/v1
@@ -85,7 +86,7 @@ func designDocsServerNoEngine(t *testing.T) *httptest.Server {
 	return ts
 }
 
-func designDocsServerVariant(t *testing.T, withEngine bool) (*httptest.Server, *docrepo.Set, *draft.Store) {
+func designDocsServerVariant(t *testing.T, withEngine bool, extra ...Option) (*httptest.Server, *docrepo.Set, *draft.Store) {
 	t.Helper()
 	sch, err := scheme.Load([]byte(designDocsScheme))
 	if err != nil {
@@ -117,8 +118,8 @@ func designDocsServerVariant(t *testing.T, withEngine bool) (*httptest.Server, *
 	if withEngine {
 		set.BindEngine(&docrepo.Engine{Bus: bus, Ops: ops, Perm: perm, Domain: "core/design-docs"})
 	}
-	ts := httptest.NewServer(New(sch, repo, nil, drafts, nil, nil, nil, nil, nil,
-		WithEventLog(ops), WithApplyLog(ops), WithApprovalLog(ops), WithDesignDocs(set)))
+	opts := []Option{WithEventLog(ops), WithApplyLog(ops), WithApprovalLog(ops), WithDesignDocs(set)}
+	ts := httptest.NewServer(New(sch, repo, nil, drafts, nil, nil, nil, nil, nil, append(opts, extra...)...))
 	t.Cleanup(ts.Close)
 	return ts, set, drafts
 }
@@ -434,4 +435,72 @@ func TestDesignDocsChatFinalConfirmation(t *testing.T) {
 	if code, _ := get(t, ts, "/v1/design-docs/draft/core_design/concepts/check.md"); code != 404 {
 		t.Fatal("consumed draft still present")
 	}
+}
+
+func TestApplyChatPreview(t *testing.T) {
+	dir := t.TempDir()
+	const transcript = `{"id":"sample","seq":4,"events":[
+		{"seq":1,"type":"user/message","data":{"documentPreview":{"content":"text"}}},
+		{"seq":2,"type":"assistant/message","data":{"documentPreview":{"repo":"example","path":"source.md","title":"只读"}}},
+		{"seq":3,"type":"assistant/message","data":{"documentPreview":{"title":"示例","content":"# 草稿"}}},
+		{"seq":4,"type":"turn/end","data":{"reason":"completed"}}]}`
+	if err := os.WriteFile(filepath.Join(dir, "sample.json"), []byte(transcript), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ts, _, _ := designDocsServerVariant(t, true, WithSessionChat(sessionchat.New(dir, nil, nil)))
+	// 旧会话回读也能直接进入文档编辑，检索出的原文仍然只读。
+	code, view := get(t, ts, "/v1/chat/sessions/sample")
+	if code != 200 || view["target"] != nil {
+		t.Fatal(code, view)
+	}
+	preview := func(index int) map[string]any {
+		event := view["events"].([]any)[index].(map[string]any)
+		return event["data"].(map[string]any)["documentPreview"].(map[string]any)
+	}
+	if preview(2)["kind"] != "Doc" || preview(2)["scope"] != "global" || preview(1)["scope"] != nil {
+		t.Fatal(view)
+	}
+	const path = "/v1/design-docs/core_design/rule/check.md"
+	req := map[string]any{
+		"sessionId": "sample", "previewSeq": 3, "fieldManager": "console:chat",
+		"repo": "core_design", "path": "rule/check.md", "baseSha": "", "dryRun": true,
+		"content": "---\ndocType: Rule\n---\n\n# 审阅后的正文\n",
+	}
+	post := func(want int) map[string]any {
+		t.Helper()
+		code, body := postDesignDoc(t, ts, "/v1/design-docs/apply", req)
+		if code != want {
+			t.Fatalf("want %d, got %d %v", want, code, body)
+		}
+		return body
+	}
+	for _, seq := range []int{0, 1, 2, 4, 99} {
+		req["previewSeq"] = seq
+		post(403)
+	}
+	req["previewSeq"] = 3
+	req["sessionId"] = "absent"
+	post(403)
+	req["sessionId"] = "sample"
+	if check := post(200); check["action"] != "dry-run" || check["previewSeq"] != float64(3) || check["sha"] != "" {
+		t.Fatal(check)
+	}
+	req["dryRun"] = false
+	post(409)
+	if code, _ := get(t, ts, path); code != 404 {
+		t.Fatalf("unexpected write before confirmation: %d", code)
+	}
+	req["designConfirmed"] = true
+	created := post(200)
+	if code, doc := get(t, ts, path); code != 200 || created["action"] != "create" || doc["content"] != req["content"] || doc["sha"] != created["sha"] {
+		t.Fatal(code, doc, created)
+	}
+	post(409)
+	req["baseSha"], req["content"], req["dryRun"] = created["sha"], "# 修订\n", true
+	post(200)
+	req["dryRun"] = false
+	if updated := post(200); updated["action"] != "update" {
+		t.Fatal(updated)
+	}
+	post(409)
 }

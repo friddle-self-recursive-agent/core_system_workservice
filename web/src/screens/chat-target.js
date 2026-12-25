@@ -13,6 +13,8 @@ import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord, humanScope } from '../core/human-words.js';
 import { htmlModal, toast } from './modal.js';
+import { btn } from '../ui/kit.js';
+import { completedPreview, previewRoute, previewTarget, editablePreview } from './chat-document-change.js';
 import { CHAT, faces } from './chat-state.js';
 
 /** 可选目标 Kind（与 scheme 对象族同形态；用户也可手填名称）。 */
@@ -186,7 +188,14 @@ export function paintTarget(el) {
   const draft = el.querySelector('[data-cc-saved-draft]');
   if (draft) draft.innerHTML = targetArtifactHtml(CHAT.artifact);
   if (!bar) return;
-  const control = !CHAT.readOnly && canEditChatDocs(CHAT.state?.chatMode) ? targetSelectorHtml(CHAT.target) : '';
+  let control = !CHAT.readOnly && canEditChatDocs(CHAT.state?.chatMode) ? targetSelectorHtml(CHAT.target) : '';
+  // 当前回合的草稿意图可直接续编，不把后续普通对话持久绑定到同一个对象。
+  const reply = completedPreview(CHAT.lastNodes);
+  if (!CHAT.target && editablePreview(CHAT) && reply?.documentPreview.content && !reply.documentPreview.path) {
+    control = btn(previewTarget(reply.documentPreview, CHAT.state).label, {
+      route: previewRoute(CHAT.sessionId, reply.seq), title: '编辑会话草稿', attrs: 'data-cc-document-intent',
+    }) + control;
+  }
   if (bar.__targetControl !== control) {
     bar.__targetControl = control;
     bar.innerHTML = control;
