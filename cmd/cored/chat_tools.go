@@ -95,7 +95,11 @@ func (t *coredChatTools) contextFind(args map[string]any) string {
 	if k > 50 {
 		k = 50
 	}
-	hits := t.index.Find(contextidx.FindQuery{Q: q, Tags: tags, K: k})
+	// A scope prior alone is not a search result. Explicit tags may still
+	// select material that uses different wording.
+	hits := t.index.Find(contextidx.FindQuery{
+		Q: q, Tags: tags, K: k, RequireContentMatch: len(tags) == 0, PreferSystemMatch: true,
+	})
 	rows := make([]map[string]any, 0, len(hits))
 	for _, h := range hits {
 		row := map[string]any{"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,

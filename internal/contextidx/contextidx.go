@@ -487,6 +487,7 @@ type FindQuery struct {
 	Tags                []string
 	K                   int
 	RequireContentMatch bool
+	PreferSystemMatch   bool `json:"-"` // break lexical ties before truncating the result
 	ExcludeKind         string
 }
 
@@ -564,12 +565,35 @@ func (ix *Index) Find(q FindQuery) []Hit {
 		if hits[i].Score != hits[j].Score {
 			return hits[i].Score > hits[j].Score
 		}
+		if q.PreferSystemMatch {
+			left, right := systemMatch(hits[i].Doc, topic.Keywords), systemMatch(hits[j].Doc, topic.Keywords)
+			if left != right {
+				return left > right
+			}
+		}
 		return hits[i].Doc.Key() < hits[j].Doc.Key() // 同分按键字典序（确定性投影）
 	})
 	if len(hits) > q.K {
 		hits = hits[:q.K]
 	}
 	return hits
+}
+
+// Prefer an owning system over another document that only mentions it.
+// Scope and access filtering, scores and the candidate set are unchanged.
+func systemMatch(d Doc, words []string) int {
+	if d.System == "" {
+		return 0
+	}
+	owner := strings.ToLower(d.System)
+	short := owner[strings.LastIndexByte(owner, '-')+1:]
+	if !slices.Contains(words, owner) && (len(short) < 3 || !slices.Contains(words, short)) {
+		return 0
+	}
+	if strings.HasSuffix(d.Name, "/docs/design.md") {
+		return 2
+	}
+	return 1
 }
 
 // Match the user's terms independently of derived category tags and scope.
