@@ -6,14 +6,14 @@ import { btn } from '../ui/kit.js';
 import { CHAT } from './chat-state.js';
 import { completedPreview, editablePreview, previewRoute } from './chat-document-change.js';
 import { previewDocument } from './chat-results.js';
-import { completedTask, showDeliverable, taskDeliverable } from './chat-deliverable.js';
+import { completedTask, hasTaskReceipt, showDeliverable, taskDeliverable } from './chat-deliverable.js';
 import { wfRunRouteOf } from './workflow-actions.js';
 
 const icons = { Task: 'tasks', Report: 'report', Proposal: 'proposals', Workflow: 'workflows', WorkflowDesign: 'workflow-design' };
 const labels = { Report: '报告', Workflow: '工作流', WorkflowDesign: '工作流设计' };
 export const modeLabel = kind => tr(labels[kind] || humanWord(kind));
 const panel = el => el?.querySelector?.('[data-cc-target-bar]');
-const taskKey = row => JSON.stringify([CHAT.sessionId, row.seq, row.run, row.completedEvent]);
+const taskKey = row => JSON.stringify([CHAT.sessionId, row.seq, row.run, row.completedEvent || row.taskIntake]);
 const currentTask = (bar, row) => bar?.task?.key === taskKey(row) ? bar.task.output : null;
 
 export function interactionHtml(kind, name, action = '', status = '') {
@@ -73,7 +73,7 @@ export function receiptBar(row, bar) {
 export async function readTaskOutput(el, row, repaint, mode) {
   const manual = mode === 'manual';
   const bar = panel(el);
-  if (!bar || !completedTask(row)) return;
+  if (!bar || !hasTaskReceipt(row)) return;
   const key = taskKey(row);
   const cache = bar.task;
   if (cache?.key === key && cache.output) {
@@ -111,7 +111,7 @@ export function interactionHistory(form, el, openTask) {
     const name = row.documentPreview?.title || row.proposedWorkflow || row.workflow + ' #' + row.run;
     const actions = row.documentPreview ? viewButton(row.seq, '查看文档', 'preview-document') :
       row.proposedWorkflow ? btn('查看工作流', { route: 'wf/' + encodeURIComponent(row.proposedWorkflow) }) :
-        (completedTask(row) ? viewButton(row.seq, '查看产物', 'task-output') : '') + runButton(row);
+        (hasTaskReceipt(row) ? viewButton(row.seq, '查看产物', 'task-output') : '') + runButton(row);
     return '<div class="chat-receipt"><strong dir="auto">' + esc(name) + '</strong>' + actions + '</div>';
   }).join('');
   history.addEventListener('click', ev => {

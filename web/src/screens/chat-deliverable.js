@@ -14,6 +14,12 @@ export function completedTask(row) {
   return !!(row?.completedEvent && row.run && row.workflow && succeeded(row.runStatus));
 }
 
+// Older conversations only have the intake event. It may identify a run for
+// a passive read, but neither proves success nor authorizes an automatic popup.
+export function hasTaskReceipt(row) {
+  return completedTask(row) || !!(row?.taskIntake && !row.completedEvent && row.run && row.workflow);
+}
+
 function presentation(kind, kinds) {
   if (!text(kind) || hidden.has(kind)) return '';
   const declared = kinds.get(kind);
@@ -43,11 +49,11 @@ function inline(value, format, title) {
 // A named output of the Agent stage becomes NodeResult.role. Prefer its document
 // to a generic AgentReport. Never render a session receipt, prompt or raw log.
 export async function taskDeliverable(ctx, sid, row) {
-  if (!completedTask(row) || !sid || !ctx.api?.workflowRunTrace) return;
+  if (!hasTaskReceipt(row) || !sid || !ctx.api?.workflowRunTrace) return;
   const read = await ctx.api.workflowRunTrace(row.run);
   const trace = read?.data, run = trace?.run;
   if (!read?.ok || run?.run !== row.run || run.workflow !== row.workflow || !succeeded(run.status) ||
-      run.verify?.ok === false || run.parentRun || (run.eventId && run.eventId !== row.completedEvent) ||
+      run.verify?.ok === false || run.parentRun || run.eventId !== (row.completedEvent || row.taskIntake) ||
       run.involved !== 'Session/cored/' + sid || (trace.trigger?.involved && trace.trigger.involved !== run.involved)) return;
   const kinds = new Map((ctx.store?.kinds?.() || []).map(k => [k?.name || k?.kind, k?.presentation]));
   for (const [kind, style] of Object.entries(trace.outputPresentations || {})) kinds.set(kind, style);

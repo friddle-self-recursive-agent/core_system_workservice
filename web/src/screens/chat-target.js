@@ -15,7 +15,7 @@ import { humanWord, humanScope } from '../core/human-words.js';
 import { htmlModal, toast } from './modal.js';
 import { btn, btnGo } from '../ui/kit.js';
 import { interactionHtml, interactionHistory, latestInteraction, modeLabel, readTaskOutput, receiptBar } from './chat-interaction.js';
-import { completedTask } from './chat-deliverable.js';
+import { completedTask, hasTaskReceipt } from './chat-deliverable.js';
 import { CHAT, faces } from './chat-state.js';
 
 /** 可选目标 Kind（与 scheme 对象族同形态；用户也可手填名称）。 */
@@ -173,8 +173,8 @@ export function targetSelectorHtml(target, turn, saving) {
 export function syncTaskOutput(el, previousSeq) {
   const bar = el.querySelector('[data-cc-target-bar]');
   const row = latestInteraction(bar);
-  if (!bar || !completedTask(row)) return;
-  const fresh = Number.isSafeInteger(previousSeq) && row.seq > previousSeq;
+  if (!bar || !hasTaskReceipt(row)) return;
+  const fresh = completedTask(row) && Number.isSafeInteger(previousSeq) && row.seq > previousSeq;
   void readTaskOutput(el, row, paintTarget, fresh ? 'new' : 'restore');
   if (fresh) return row.seq;
 }

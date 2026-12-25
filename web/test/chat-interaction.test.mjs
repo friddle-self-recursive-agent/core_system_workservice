@@ -120,6 +120,21 @@ test('restoring a chat resolves the declared Agent output without popping up or 
   assert.equal(app.querySelector('[data-cc-modal]'), null);
 });
 
+test('older intakes restore the exact chat task only, never trigger a popup or a duplicate receipt', async t => {
+  const [intake] = mapTranscript([{ ...event, data: { model: 'core-task-channel', workflow: run.workflow, run: 11,
+    eventId: 'evt', content: [{ type: 'text', text: '已受理' }] } }]);
+  const api = apiFor([report], reply('# 旧报告\n已核验'));
+  const app = fixture(t, api);
+  CHAT.lastNodes = [intake];
+  assert.equal(renderTranscriptBody([intake], { flat: true, interactionBar: true }), '');
+  assert.equal(await taskDeliverable({ api }, 's1', { ...intake, taskIntake: 'other' }), undefined);
+  assert.equal(await taskDeliverable({ api }, 's1', { ...intake, taskIntake: '' }), undefined);
+  syncTaskOutput(app, 0);
+  await flush();
+  assert.match(app.textContent, /旧报告查看报告/);
+  assert.equal(app.querySelector('[data-cc-modal]'), null);
+});
+
 test('late task results never open over a different chat or replace its selection', async t => {
   let release;
   const app = fixture(t, { workflowRunTrace: () => new Promise(r => { release = r; }) });
