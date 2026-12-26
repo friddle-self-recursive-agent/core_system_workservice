@@ -1676,7 +1676,7 @@
 }
 .cc-app .design-doc-reader .design-doc-ref { margin-block: 8px 12px; padding: 4px 2px; color: var(--text-2); }
 .cc-app .design-doc-ref .chip { white-space: nowrap; }
-.cc-app .doc-type-id { opacity: .68; }
+.cc-app .doc-type-id { opacity: .68; margin-inline-start: 2px; }
 .cc-app .design-doc-reference { border-inline-start: 3px solid var(--accent); }
 .cc-app .design-doc-disabled, .cc-app .design-doc-draft { border-inline-start: 3px solid var(--warn); }
 .cc-app .design-doc-reference > .btn, .cc-app .design-doc-disabled > .btn, .cc-app .design-doc-draft > .btn { margin-inline-start: auto; }
