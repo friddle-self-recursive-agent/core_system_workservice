@@ -349,6 +349,7 @@ func (s *Service) save(sess *Session) {
 func (s *Service) persist(sess *Session) error {
 	p := s.pathOf(sess.ID)
 	if p == "" {
+		s.IndexChatSession(sess)
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -362,7 +363,11 @@ func (s *Service) persist(sess *Session) error {
 	if err := os.WriteFile(tmp, buf, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	s.IndexChatSession(sess)
+	return nil
 }
 
 /* ---------------------------------------------------------------- HTTP */

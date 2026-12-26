@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
@@ -43,19 +44,51 @@ func contextDocs(d *deps, r *http.Request, docs []contextidx.DocView) []contexti
 	}
 	out := make([]contextidx.DocView, 0, len(docs))
 	for _, doc := range docs {
-		if !strings.HasPrefix(doc.Scope, "design/") {
-			if system == "" && group == "" && typ == "" {
-				out = append(out, doc)
+		if strings.HasPrefix(doc.Scope, "design/") {
+			if !view.designAccess(doc.System, doc.SystemGroup, doc.StorageSystem) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
+				continue
 			}
+			if group != "" && group != doc.SystemGroup && (doc.System == "" || group != facets.Systems[doc.System].Group) {
+				continue
+			}
+			out = append(out, doc)
 			continue
 		}
-		if !view.designAccess(doc.System, doc.SystemGroup, doc.StorageSystem) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
+		// 非设计文档对象：作用域对象按文档权限过滤，其余按主体可见性过滤；会话条目
+		// 只对创建者与具备文档作用域读权限的主体可见。
+		if !contextDocVisible(r, doc) {
 			continue
 		}
-		if group != "" && group != doc.SystemGroup && (doc.System == "" || group != facets.Systems[doc.System].Group) {
-			continue
+		if system == "" && group == "" && typ == "" {
+			out = append(out, doc)
 		}
-		out = append(out, doc)
+	}
+	return out
+}
+
+// contextDocVisible 非设计文档的读面可见性（对象权限 + 主体可见性 + 会话归属）。
+func contextDocVisible(r *http.Request, doc contextidx.DocView) bool {
+	ctx := r.Context()
+	actor := repository.DocumentActor(ctx)
+	if doc.Owner != "" && doc.Owner != actor {
+		return false
+	}
+	if doc.AccessScope != "" && !repository.DocumentAllowed(ctx, doc.AccessScope, "read") {
+		return false
+	}
+	if repository.ScopedRuntimeObject(doc.Kind, doc.Scope) && !repository.DocumentAllowed(ctx, doc.Scope, "read") {
+		return false
+	}
+	if v := visibility(ctx); v != nil && !v.visible(doc.Kind, doc.Scope, doc.Name) {
+		return false
+	}
+	return true
+}
+
+func hitTags(tags []contextidx.Tag) []string {
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		out = append(out, t.Key())
 	}
 	return out
 }
@@ -122,8 +155,20 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 				"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,
 				"score": h.Score, "relevance": h.Relevance, "why": h.Why,
 			}
+			if h.Doc.Title != "" {
+				row["title"] = h.Doc.Title
+			}
+			if h.Doc.Digest != "" {
+				row["digest"] = h.Doc.Digest
+			}
+			if tags := hitTags(h.Doc.Tags); len(tags) > 0 {
+				row["tags"] = tags
+			}
+			if len(h.Doc.Related) > 0 {
+				row["related"] = h.Doc.Related
+			}
 			if strings.HasPrefix(h.Doc.Scope, "design/") {
-				row["title"], row["docType"], row["system"], row["system_group"] = h.Doc.Title, h.Doc.DocType, h.Doc.System, h.Doc.SystemGroup
+				row["docType"], row["system"], row["system_group"] = h.Doc.DocType, h.Doc.System, h.Doc.SystemGroup
 			}
 			rows = append(rows, row)
 		}

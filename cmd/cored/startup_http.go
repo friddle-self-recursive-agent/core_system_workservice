@@ -212,6 +212,7 @@ func (boot *coredStartup) configureChat() error {
 		chatSvc.DefaultAgentRef = boot.http.setupSvc.DefaultAgentRef
 	}
 	chatSvc.Index = boot.stores.ctxIndex
+	chatSvc.RefreshChatSessionIndex() // 会话索引派生：已加载对话会话进入 context.find（保存时增量跟随）
 	// 只读工具执行面（2026-12-25 接线）：ChatMode.tools 声明 ∩ 进程内读面支持才下发 LLM
 	//（context.find/run.read/event.read/log.read/provider.read/secret.status——chat 档零执行不变）。
 	chatTools := assembleChatTools(boot.stores)
