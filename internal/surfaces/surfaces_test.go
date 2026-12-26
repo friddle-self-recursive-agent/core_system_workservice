@@ -296,3 +296,32 @@ func TestHostOfflineMarksUnavailable(t *testing.T) {
 		t.Fatalf("attach offline: %v", err)
 	}
 }
+
+func TestDynamicPolicySourceHotReload(t *testing.T) {
+	m, _ := NewManager(MemoryStore{}, DefaultPolicy())
+	decl := Declaration{Connector: "conn", TrustLevel: "external", Surfaces: []DeclaredSurface{
+		{Kind: KindTerminal, Adapter: "pty", Capabilities: DefaultCapabilities(KindTerminal)},
+	}}
+	m.SetDeclarationLookup(declarationLookup(map[string]Declaration{"conn": decl}))
+	enabled := true
+	m.SetPolicySource(func() Policy {
+		p := DefaultPolicy()
+		p.Enabled = enabled
+		p.OpenModeDefault = "card"
+		if !enabled {
+			p.AutoPopup = "never"
+		}
+		return p
+	})
+	ctx := context.Background()
+	if _, err := m.Request(ctx, Request{Kind: KindTerminal, Connector: "conn", Title: "ok", Run: 1}); err != nil {
+		t.Fatal(err)
+	}
+	enabled = false
+	if _, err := m.Request(ctx, Request{Kind: KindTerminal, Connector: "conn", Title: "denied", Run: 2}); codeOf(err) != "policy_denied" {
+		t.Fatalf("disabled policy err = %v", err)
+	}
+	if m.Policy().Enabled {
+		t.Fatal("Policy() did not read the dynamic source")
+	}
+}

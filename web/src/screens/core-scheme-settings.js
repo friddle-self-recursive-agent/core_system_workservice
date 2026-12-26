@@ -20,6 +20,7 @@ export const groupsOfSettings = {
   outbound: ['出站请求', '限制每次出站请求可以等待多久。'],
   metrics: ['指标', '设置指标采样窗口，以及阈值命中时是否发出事件。'],
   pageAudit: ['页面巡检', '设置巡检证据保存位置。'],
+  surfaces: ['远程界面', '设置远程终端、网页、屏幕与文件界面的到期、票据、控制权与打开方式策略。'],
 };
 
 const fieldCopy = {
@@ -72,6 +73,18 @@ const fieldCopy = {
   'metrics.source': ['将指标阈值命中转为事件', '开启后，超过阈值的指标会发出事件。'],
   'metrics.window': ['指标采样窗口', '用这段时间的采样计算指标。'],
   'pageAudit.evidenceDir': ['巡检证据目录', '保存巡检截图和证据的目录。'],
+  'surfaces.enabled': ['启用远程界面', '关闭后不再受理新的远程界面请求。'],
+  'surfaces.ttl': ['界面有效期', '界面超过这个时间自动过期并释放执行机资源。'],
+  'surfaces.ticketTTL': ['访问票据有效期', '打开界面使用的票据最长有效时间。'],
+  'surfaces.maxActivePerRun': ['单次运行活动界面上限', '同一次运行最多同时打开多少个界面。'],
+  'surfaces.singleController': ['单一控制者', '同一界面同一时刻只允许一个用户操作，其他用户只读观察。'],
+  'surfaces.allowTakeover': ['允许接管控制权', '允许用户在助手与本人之间交接界面控制权。'],
+  'surfaces.open.default': ['默认打开方式', '远程页面默认显示为卡片、弹窗、新标签或拒绝。'],
+  'surfaces.open.autoPopup': ['自动弹窗策略', '决定哪些来源的新界面请求可以自动弹出，外部来源默认不自动弹。'],
+  'surfaces.open.requireUserGesture': ['需要用户点击', '打开外部页面或弹窗前要求用户主动点击。'],
+  'surfaces.open.blockPrivateNetwork': ['禁止私有网段外跳', '拒绝跳转到回环地址或内网地址。'],
+  'surfaces.open.displayDestination': ['显示目标域名', '跳转前向用户显示真实目标域名。'],
+  'surfaces.trust.externalConnector.autoPopup': ['外部来源自动弹窗', '默认关闭；关闭时外部连接器界面请求只出卡片。'],
 };
 
 export function coreFieldsOf(data, group) {

@@ -21,6 +21,9 @@ func testDeclarationLookup(_ context.Context, connector string) (surfaces.Declar
 	return surfaces.Declaration{Connector: "conn", TrustLevel: "trusted", Surfaces: []surfaces.DeclaredSurface{
 		{Kind: surfaces.KindTerminal, Adapter: "pty", Capabilities: surfaces.DefaultCapabilities(surfaces.KindTerminal), Persistent: true},
 		{Kind: surfaces.KindWeb, Adapter: "http-proxy", Capabilities: surfaces.DefaultCapabilities(surfaces.KindWeb)},
+		{Kind: surfaces.KindScreen, Adapter: "frames", Capabilities: surfaces.DefaultCapabilities(surfaces.KindScreen)},
+		{Kind: surfaces.KindDocument, Adapter: "file", Capabilities: surfaces.DefaultCapabilities(surfaces.KindDocument)},
+		{Kind: surfaces.KindModel, Adapter: "file", Capabilities: surfaces.DefaultCapabilities(surfaces.KindModel)},
 	}}, true
 }
 

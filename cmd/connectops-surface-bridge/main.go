@@ -65,8 +65,10 @@ func main() {
 	ptyCommand := fs.String("pty-command", "", "PTY 缺省命令（缺省 /bin/sh；空格分隔）")
 	cwd := fs.String("cwd", "", "PTY 缺省工作目录")
 	var allowCommands stringList
+	var artifactRoots stringList
 	var webTargets = targetList{}
-	fs.Var(&allowCommands, "allow-command", "PTY 允许的命令（可重复；缺省不限）")
+	fs.Var(&allowCommands, "allow-command", "PTY/Screen 允许的命令（可重复；缺省不限）")
+	fs.Var(&artifactRoots, "artifact-root", "文档/模型界面允许的本地目录根（可重复；缺省不限）")
 	fs.Var(webTargets, "web-target", "Web 目标别名 name=url（可重复；未列出的回环 URL 也可用）")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
@@ -82,6 +84,9 @@ func main() {
 			Cwd:             strings.TrimSpace(*cwd),
 		},
 		&surfacebridge.WebAdapter{Targets: map[string]string(webTargets)},
+		&surfacebridge.ScreenAdapter{AllowedCommands: []string(allowCommands)},
+		&surfacebridge.DocumentAdapter{AllowedRoots: []string(artifactRoots)},
+		&surfacebridge.ModelAdapter{AllowedRoots: []string(artifactRoots)},
 	}
 	cfg := surfacebridge.HostConfig{
 		HostID: *hostID, Connector: strings.TrimSpace(*connector), Provider: strings.TrimSpace(*provider),

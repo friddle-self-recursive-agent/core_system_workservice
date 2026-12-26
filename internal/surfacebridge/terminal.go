@@ -97,26 +97,28 @@ func (t *TerminalSession) Read(p []byte) (int, error) {
 		return n, nil
 	}
 	t.st.mu.Unlock()
+	deliver := func(chunk []byte) (int, error) {
+		n := copy(p, chunk)
+		if n < len(chunk) {
+			t.st.mu.Lock()
+			t.st.pending = append(t.st.pending, chunk[n:]...)
+			t.st.mu.Unlock()
+		}
+		return n, nil
+	}
+	select {
+	case chunk := <-t.st.out:
+		return deliver(chunk)
+	default:
+	}
 	for {
 		select {
 		case chunk := <-t.st.out:
-			n := copy(p, chunk)
-			if n < len(chunk) {
-				t.st.mu.Lock()
-				t.st.pending = append(t.st.pending, chunk[n:]...)
-				t.st.mu.Unlock()
-			}
-			return n, nil
+			return deliver(chunk)
 		case <-t.st.done:
 			select {
 			case chunk := <-t.st.out:
-				n := copy(p, chunk)
-				if n < len(chunk) {
-					t.st.mu.Lock()
-					t.st.pending = append(t.st.pending, chunk[n:]...)
-					t.st.mu.Unlock()
-				}
-				return n, nil
+				return deliver(chunk)
 			default:
 			}
 			return 0, io.EOF
@@ -133,8 +135,10 @@ func (t *TerminalSession) Write(p []byte) error {
 		return ErrReadOnly
 	}
 	if t.bridge.mgr != nil {
-		if s, err := t.bridge.mgr.Get(t.surfaceID); err == nil && (s.Control.Paused || s.Control.Mode == surfaces.ControlObserve) {
-			return ErrReadOnly
+		if s, err := t.bridge.mgr.Get(t.surfaceID); err == nil {
+			if s.Control.Paused || (s.Control.Mode != surfaces.ControlUser && s.Control.Mode != surfaces.ControlShared) {
+				return ErrReadOnly
+			}
 		}
 	}
 	payload := append([]byte(nil), p...)

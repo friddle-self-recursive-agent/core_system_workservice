@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +31,9 @@ func surfaceTestManager(t *testing.T) *surfaces.Manager {
 		return surfaces.Declaration{Connector: "conn", TrustLevel: "external", Surfaces: []surfaces.DeclaredSurface{
 			{Kind: surfaces.KindTerminal, Adapter: "pty", Capabilities: surfaces.DefaultCapabilities(surfaces.KindTerminal), Persistent: true},
 			{Kind: surfaces.KindWeb, Adapter: "http-proxy", Capabilities: surfaces.DefaultCapabilities(surfaces.KindWeb)},
+			{Kind: surfaces.KindScreen, Adapter: "frames", Capabilities: surfaces.DefaultCapabilities(surfaces.KindScreen)},
+			{Kind: surfaces.KindDocument, Adapter: "file", Capabilities: surfaces.DefaultCapabilities(surfaces.KindDocument)},
+			{Kind: surfaces.KindModel, Adapter: "file", Capabilities: surfaces.DefaultCapabilities(surfaces.KindModel)},
 		}}, true
 	})
 	return mgr
@@ -241,4 +246,116 @@ func waitFor(t *testing.T, timeout time.Duration, fn func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("condition not met before timeout")
+}
+
+func connectSurfaceHost(t *testing.T, srv *httptest.Server, host *surfacebridge.Host) context.Context {
+	t.Helper()
+	_, regRaw := postSurfaceJSON(t, srv.URL+"/v1/surface-hosts/register", "host-secret", map[string]string{"connector": "conn", "provider": "machine-b"})
+	var reg struct {
+		ConnectPath string `json:"connectPath"`
+	}
+	if err := json.Unmarshal(regRaw, &reg); err != nil || reg.ConnectPath == "" {
+		t.Fatalf("register response: %s err=%v", regRaw, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + reg.ConnectPath
+	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer host-secret"}}})
+	if err != nil {
+		t.Fatalf("dial host ws: %v", err)
+	}
+	go func() { _ = host.Run(ctx, surfacebridge.NewWSFrameConn(ws)) }()
+	time.Sleep(50 * time.Millisecond)
+	return ctx
+}
+
+func TestSurfaceWebSocketProxyAndArtifactRoute(t *testing.T) {
+	// WebSocket echo backend.
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		for {
+			typ, data, err := ws.Read(r.Context())
+			if err != nil {
+				return
+			}
+			_ = ws.Write(r.Context(), typ, append([]byte("echo:"), data...))
+		}
+	}))
+	defer echo.Close()
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "doc.html")
+	_ = os.WriteFile(docPath, []byte("<h2>artifact-route</h2>"), 0o600)
+
+	mgr := surfaceTestManager(t)
+	srv := surfaceTestServer(t, mgr, "host-secret")
+	host := surfacebridge.NewHost(surfacebridge.HostConfig{
+		Connector: "conn", Provider: "machine-b",
+		Adapters: []surfacebridge.Adapter{
+			&surfacebridge.WebAdapter{Targets: map[string]string{"app": echo.URL}},
+			&surfacebridge.DocumentAdapter{AllowedRoots: []string{dir}},
+		},
+	})
+	ctx := connectSurfaceHost(t, srv, host)
+
+	// WebSocket proxy through /v1/surfaces/{id}/proxy/<path>.
+	webReq, _ := json.Marshal(map[string]any{"target": "app"})
+	webS, err := mgr.Request(context.Background(), surfaces.Request{Kind: surfaces.KindWeb, Connector: "conn",
+		Provider: "machine-b", Title: "WS 页", Run: 101, Request: webReq, CreatedBy: "connector"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw := postSurfaceJSON(t, srv.URL+"/v1/surfaces/"+webS.ID+"/attach", "", map[string]string{"mode": "control"})
+	var att struct {
+		Ticket string `json:"ticket"`
+	}
+	_ = json.Unmarshal(raw, &att)
+	if att.Ticket == "" {
+		t.Fatalf("attach: %s", raw)
+	}
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/surfaces/" + webS.ID + "/proxy/ws?ticket=" + att.Ticket
+	clientWS, wsResp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {srv.URL}}})
+	if err != nil {
+		detail := ""
+		if wsResp != nil && wsResp.Body != nil {
+			b, _ := io.ReadAll(wsResp.Body)
+			detail = " body=" + string(b)
+		}
+		t.Fatalf("dial proxy ws: %v%s", err, detail)
+	}
+	defer clientWS.CloseNow()
+	if err := clientWS.Write(ctx, websocket.MessageText, []byte("hello-ws")); err != nil {
+		t.Fatal(err)
+	}
+	rctx, rcancel := context.WithTimeout(ctx, 3*time.Second)
+	_, msg, err := clientWS.Read(rctx)
+	rcancel()
+	if err != nil || string(msg) != "echo:hello-ws" {
+		t.Fatalf("ws echo = %q err=%v", msg, err)
+	}
+
+	// Document artifact route.
+	docReq, _ := json.Marshal(map[string]any{"path": docPath})
+	docS, err := mgr.Request(context.Background(), surfaces.Request{Kind: surfaces.KindDocument, Connector: "conn",
+		Provider: "machine-b", Title: "文档", Run: 102, Request: docReq, CreatedBy: "connector"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw = postSurfaceJSON(t, srv.URL+"/v1/surfaces/"+docS.ID+"/attach", "", map[string]string{})
+	_ = json.Unmarshal(raw, &att)
+	if att.Ticket == "" {
+		t.Fatalf("attach doc: %s", raw)
+	}
+	resp, err := http.Get(srv.URL + "/v1/surfaces/" + docS.ID + "/artifact/?ticket=" + att.Ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "<h2>artifact-route</h2>" || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("artifact status=%d ct=%q body=%q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
 }

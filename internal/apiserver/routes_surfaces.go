@@ -43,8 +43,9 @@ func registerSurfaceRoutes(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/surfaces", surfaceListHandler(d))
 	mux.HandleFunc("GET /v1/surfaces/{id}", surfaceGetHandler(d))
 	mux.HandleFunc("POST /v1/surfaces/{id}/attach", surfaceAttachHandler(d))
-	mux.HandleFunc("GET /v1/surfaces/{id}/stream", surfaceTerminalStreamHandler(d))
+	mux.HandleFunc("GET /v1/surfaces/{id}/stream", surfaceStreamHandler(d))
 	mux.HandleFunc("/v1/surfaces/{id}/proxy/", surfaceProxyHandler(d))
+	mux.HandleFunc("/v1/surfaces/{id}/artifact/", surfaceArtifactHandler(d))
 	mux.HandleFunc("POST /v1/surfaces/{id}/control", surfaceControlHandler(d))
 	mux.HandleFunc("POST /v1/surfaces/{id}/close", surfaceCloseHandler(d))
 	mux.HandleFunc("GET /v1/surfaces/{id}/open", surfaceOpenTargetHandler(d))
@@ -215,13 +216,22 @@ func surfaceAttachHandler(d *deps) http.HandlerFunc {
 	}
 }
 
-func surfaceTerminalStreamHandler(d *deps) http.HandlerFunc {
+func surfaceStreamHandler(d *deps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		id := r.PathValue("id")
 		ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
+		s, err := d.o.surfaceMgr.Get(id)
+		if err != nil {
+			writeSurfaceError(w, err)
+			return
+		}
 		if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-			writeJSON(w, http.StatusOK, map[string]string{"surfaceId": id})
+			writeJSON(w, http.StatusOK, map[string]string{"surfaceId": id, "kind": s.Kind})
+			return
+		}
+		if s.Kind != surfaces.KindTerminal && s.Kind != surfaces.KindScreen {
+			writeSurfaceError(w, surfaces.Errorf("unsupported_kind", "该界面类型不支持流式连接"))
 			return
 		}
 		ws, err := websocket.Accept(w, r, nil)
@@ -232,6 +242,10 @@ func surfaceTerminalStreamHandler(d *deps) http.HandlerFunc {
 		defer ws.CloseNow()
 		ctx, cancel := context.WithTimeout(r.Context(), 31*time.Minute)
 		defer cancel()
+		if s.Kind == surfaces.KindScreen {
+			serveScreenStream(d, ws, ctx, id, ticket)
+			return
+		}
 		cols, _ := strconv.Atoi(r.URL.Query().Get("cols"))
 		rows, _ := strconv.Atoi(r.URL.Query().Get("rows"))
 		sess, err := d.o.surfaceBridge.OpenTerminal(ctx, id, ticket, cols, rows)
@@ -292,6 +306,54 @@ func surfaceTerminalStreamHandler(d *deps) http.HandlerFunc {
 	}
 }
 
+func serveScreenStream(d *deps, ws *websocket.Conn, ctx context.Context, id, ticket string) {
+	sess, err := d.o.surfaceBridge.OpenScreen(ctx, id, ticket)
+	if err != nil {
+		_, se := surfaceErrStatus(err)
+		_ = ws.Close(websocket.StatusPolicyViolation, truncateReason(err.Error(), se))
+		return
+	}
+	defer sess.Close()
+	readErr := make(chan error, 1)
+	go func() {
+		for {
+			typ, data, err := ws.Read(ctx)
+			if err != nil {
+				readErr <- err
+				return
+			}
+			if typ != websocket.MessageText {
+				continue
+			}
+			var ctl struct {
+				Type   string                     `json:"type"`
+				Events []surfacebridge.InputEvent `json:"events"`
+			}
+			if json.Unmarshal(data, &ctl) == nil && ctl.Type == "input" && len(ctl.Events) > 0 {
+				_ = sess.SendInput(ctl.Events)
+			}
+		}
+	}()
+	for {
+		frame, rerr := sess.ReadFrame(ctx)
+		if rerr != nil {
+			_ = ws.Close(websocket.StatusNormalClosure, "screen closed")
+			return
+		}
+		if werr := ws.Write(ctx, websocket.MessageBinary, frame); werr != nil {
+			return
+		}
+		select {
+		case e := <-readErr:
+			if e != nil {
+				_ = ws.Close(websocket.StatusNormalClosure, "client closed")
+			}
+			return
+		default:
+		}
+	}
+}
+
 func truncateReason(msg, code string) string {
 	if code != "" && code != "internal" {
 		if len(msg) > 120 {
@@ -303,115 +365,6 @@ func truncateReason(msg, code string) string {
 		return msg[:123]
 	}
 	return msg
-}
-
-func surfaceTicketCookieName(id string) string { return "cored_surf_ticket_" + id }
-func surfaceForwardCookiePrefix(id string) string {
-	return "cored_surface_" + id + "_"
-}
-
-func surfaceProxyHandler(d *deps) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		id := r.PathValue("id")
-		ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
-		if ticket != "" {
-			http.SetCookie(w, &http.Cookie{
-				Name: surfaceTicketCookieName(id), Value: ticket,
-				Path: "/v1/surfaces/" + id + "/proxy/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-				MaxAge: 3600,
-			})
-		} else if c, err := r.Cookie(surfaceTicketCookieName(id)); err == nil {
-			ticket = strings.TrimSpace(c.Value)
-		}
-		if ticket == "" {
-			writeSurfaceError(w, surfaces.Errorf("permission_denied", "缺少界面票据"))
-			return
-		}
-		prefix := "/v1/surfaces/" + id + "/proxy"
-		rest := strings.TrimPrefix(r.URL.Path, prefix)
-		if rest == "" {
-			rest = "/"
-		}
-		q := r.URL.Query()
-		q.Del("ticket")
-		path := rest
-		if enc := q.Encode(); enc != "" {
-			path += "?" + enc
-		}
-		headers := map[string][]string{}
-		for k, vs := range r.Header {
-			if surfacebridge.IsHopHeader(k) || strings.EqualFold(k, "Host") || strings.EqualFold(k, "Accept-Encoding") || strings.EqualFold(k, "Cookie") {
-				continue
-			}
-			headers[k] = append([]string(nil), vs...)
-		}
-		cookiePrefix := surfaceForwardCookiePrefix(id)
-		var cookies []string
-		for _, c := range r.Cookies() {
-			if strings.HasPrefix(c.Name, cookiePrefix) {
-				cookies = append(cookies, (&http.Cookie{Name: strings.TrimPrefix(c.Name, cookiePrefix), Value: c.Value}).String())
-			}
-		}
-		if len(cookies) > 0 {
-			headers["Cookie"] = []string{strings.Join(cookies, "; ")}
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-		defer cancel()
-		resp, err := d.o.surfaceBridge.Proxy(ctx, id, ticket, surfacebridge.ProxyRequest{
-			Method: r.Method, Path: path, Headers: headers, Body: r.Body,
-		})
-		if err != nil {
-			writeSurfaceError(w, err)
-			return
-		}
-		defer resp.Body.Close()
-		dst := w.Header()
-		for k, vs := range resp.Headers {
-			if surfacebridge.IsHopHeader(k) || strings.EqualFold(k, "Content-Length") || strings.EqualFold(k, "X-Frame-Options") || strings.EqualFold(k, "Set-Cookie") {
-				continue
-			}
-			for _, v := range vs {
-				dst.Add(k, v)
-			}
-		}
-		for _, line := range resp.Headers.Values("Set-Cookie") {
-			c, cerr := http.ParseSetCookie(line)
-			if cerr != nil {
-				continue
-			}
-			c.Name = cookiePrefix + c.Name
-			c.Domain = ""
-			c.Path = "/v1/surfaces/" + id + "/proxy/"
-			c.SameSite = http.SameSiteLaxMode
-			if r.TLS == nil {
-				c.Secure = false
-			}
-			dst.Add("Set-Cookie", c.String())
-		}
-		w.WriteHeader(resp.Status)
-		if flusher, ok := w.(http.Flusher); ok {
-			flusher.Flush()
-		}
-		buf := make([]byte, 32*1024)
-		for {
-			n, rerr := resp.Body.Read(buf)
-			if n > 0 {
-				if _, werr := w.Write(buf[:n]); werr != nil {
-					return
-				}
-				if flusher, ok := w.(http.Flusher); ok {
-					flusher.Flush()
-				}
-			}
-			if rerr != nil {
-				if rerr != io.EOF {
-					log.Printf("surface proxy %s stream ended: %v", id, rerr)
-				}
-				return
-			}
-		}
-	}
 }
 
 func surfaceControlHandler(d *deps) http.HandlerFunc {
