@@ -355,6 +355,9 @@ func (r *connectorAgentRuntime) proposeDocument(run workflow.RunRecord, p *workc
 	if body == "" || len(body) > 32<<10 {
 		return errors.New("文档正文为空或超过上限")
 	}
+	if err := validateNewProposalMarkdown(body); err != nil {
+		return err
+	}
 	if containsAnySecretValue(body, secretValues) {
 		return errors.New("文档正文包含密钥值")
 	}
@@ -424,7 +427,7 @@ func (r *connectorAgentRuntime) proposeDocument(run workflow.RunRecord, p *workc
 		Content: []byte(content), FieldManager: "work-context:proposal",
 		ReasonRef: fmt.Sprintf("run/%d", run.Run),
 		Anchor:    "context/new/" + repo + "/" + path + "/" + workTextHash(content),
-		Summary:   fmt.Sprintf("运行 #%d 提议新建 DesignDoc/%s/%s：%s。请核对正文与证据后审批。", run.Run, repo, path, reason),
+		Summary:   fmt.Sprintf("运行 #%d 提议新建 DesignDoc/%s/%s：%s。请核对正文与证据后审批。", run.Run, repo, path, trimProposalReason(reason)),
 	}
 	return r.stageWorkDraft(d)
 }
@@ -635,7 +638,7 @@ func (r *connectorAgentRuntime) proposeProvider(run workflow.RunRecord, issue pr
 		Content: content, FieldManager: "work-context:proposal",
 		ReasonRef: fmt.Sprintf("run/%d", run.Run),
 		Anchor:    "context/provider/" + name + "/" + action + "/" + fmt.Sprint(baseRV) + "/" + workTextHash(string(content)),
-		Summary:   fmt.Sprintf("运行 #%d 提议%s Provider/global/%s：%s。请核对配置、连接器与密钥引用后审批。", run.Run, verb, name, reason),
+		Summary:   fmt.Sprintf("运行 #%d 提议%s Provider/global/%s：%s。请核对配置、连接器与密钥引用后审批。", run.Run, verb, name, trimProposalReason(reason)),
 	}
 	return r.stageWorkDraft(d)
 }
