@@ -475,11 +475,18 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		outcome := step.State
 		summary := fmt.Sprintf("%s 阶段 %s：%s", step.Kind, step.State, step.System)
 		if step.Kind == schemelib.StageKindVerification {
-			typ = report.TypeAcceptance
-			if step.State == schemelib.StageStateSucceeded {
+			switch step.State {
+			case schemelib.StageStateSucceeded:
+				typ = report.TypeAcceptance
 				outcome, summary = "passed", fmt.Sprintf("验收通过：%s 运行 #%d", step.System, step.Run)
-			} else {
-				outcome, summary = "failed", fmt.Sprintf("验收未通过：%s 阶段 %s 运行 #%d", step.System, step.State, step.Run)
+			case schemelib.StageStateFailed:
+				typ = report.TypeAcceptance
+				outcome, summary = "failed", fmt.Sprintf("验收未通过：%s 运行 #%d", step.System, step.Run)
+			default:
+				// Starting/running verification is a stage transition, not a
+				// failed acceptance verdict. Only terminal outcomes create the
+				// AcceptanceReport so reports do not contradict each other.
+				summary = fmt.Sprintf("验收阶段 %s：%s 运行 #%d", step.State, step.System, step.Run)
 			}
 		}
 		if step.State == schemelib.StageStateFailed && reason != "" {

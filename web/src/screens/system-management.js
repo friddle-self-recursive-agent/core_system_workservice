@@ -113,6 +113,8 @@ export function systemEnvironmentsHtml(environments) {
 const stageKindLabels = { document:'文档', bootstrap:'初始化', development:'开发', operations:'维护', deployment:'发布', verification:'验收' };
 const stageStateLabels = { Succeeded:'已完成', Failed:'失败', Running:'执行中', Pending:'待执行', AwaitingEvidence:'待证据', AwaitingApproval:'待审批', SyncRequired:'待同步', Skipped:'已跳过' };
 const planOpLabels = { state:'切换系统状态', assist:'请求协助', sync:'反向同步', init:'初始化', import:'导入', update:'修改声明', refresh:'重新规划', publish:'发布', delete:'删除系统', replace:'替换 Provider', rename:'重命名系统' };
+const planPhaseLabels = { Planned:'待确认', Running:'执行中', NeedsReview:'待审核', AwaitingApproval:'等待审批', AwaitingEvidence:'待证据', AwaitingRecovery:'失败待恢复', Blocked:'已阻塞', Completed:'已完成', Failed:'失败', Superseded:'已被替代' };
+const workflowLabels = { 'short-drama-development':'开发与验收', 'short-drama-bootstrap':'系统初始化', 'default-task':'对话任务', 'simple-task':'简单任务' };
 const objectHref = ref => {
   const parts = String(ref || '').trim().split('/');
   return parts.length === 3 && parts.every(Boolean) ? '#/obj/' + parts.map(encodeURIComponent).join('/') : '';
@@ -173,9 +175,13 @@ function planOverviewHtml(plan, s) {
   const stageText = [stageKindLabels[kind] || kind, stageStateLabels[state] || state].filter(Boolean).join(' · ');
   const receipt = plan.receipt || s.stateReceipt || '';
   const op = planOpLabels[plan.operation] || plan.operation || '';
+  const rawTarget = String(plan.target || '').trim();
+  const descTarget = /^ServiceDesc\/[^/]+\/([^/]+)$/.exec(rawTarget);
+  const target = descTarget ? (descTarget[1] === s.name ? '' : descTarget[1]) : (rawTarget === s.name || rawTarget === s.scope ? '' : rawTarget);
+  const phase = plan.phase || s.planPhase || '';
   const rows = [];
-  if (op || plan.target) rows.push(`<div class="sm-kv"><span>${esc(t('当前操作'))}</span><strong>${esc([op, plan.target].filter(Boolean).join(' · '))}</strong></div>`);
-  if (receipt) rows.push(`<div class="sm-kv"><span>${esc(t('当前计划'))}</span><strong><a class="lk" href="${esc(objectHref(receipt))}">${esc(plan.phase || s.planPhase || t('查看计划'))}</a></strong></div>`);
+  if (op || target) rows.push(`<div class="sm-kv"><span>${esc(t('当前操作'))}</span><strong>${esc([op, target].filter(Boolean).join(' · '))}</strong></div>`);
+  if (receipt) rows.push(`<div class="sm-kv"><span>${esc(t('当前计划'))}</span><strong><a class="lk" href="${esc(objectHref(receipt))}">${esc(planPhaseLabels[phase] || phase || t('查看计划'))}</a></strong></div>`);
   if (stageText || runNo > 0) rows.push(`<div class="sm-kv"><span>${esc(t('当前阶段'))}</span><strong>${esc(stageText || t('执行中'))}${runNo > 0 ? ' · ' + (href ? `<a class="lk" href="${esc(href)}">#${runNo}</a>` : '#' + runNo) : ''}</strong></div>`);
   if (s.reason) rows.push(`<div class="sm-kv"><span>${esc(t('原因'))}</span><strong>${planReason(s.reason, stages)}</strong></div>`);
   const issues = [...(plan.blockers || []).slice(0,3), ...(plan.warnings || []).slice(0,2)];
@@ -233,11 +239,23 @@ async function loadOverviewRecent(host, api, s) {
   ]);
   if (!host.isConnected) return;
   const runs = (runsRes?.ok ? runsRes.data?.runs || [] : []).filter(run => !run.system || run.system === s.name).slice(0, 4);
-  const reports = (reportsRes?.ok ? reportsRes.data?.items || [] : []).filter(row => row && row.kind === 'Report').slice(0, 5);
+  const rawReports = (reportsRes?.ok ? reportsRes.data?.items || [] : []).filter(row => row && row.kind === 'Report');
+  const picked = new Map();
+  for (const row of rawReports) {
+    const typeTag = (row.tags || []).find(tag => String(tag).startsWith('report:')) || row.kind;
+    const key = [row.run || 0, typeTag, row.system || ''].join('|');
+    const score = /通过|已完成/.test(row.alias || row.title || '') ? 2 : 1;
+    const previous = picked.get(key);
+    if (!previous || score > previous.score) picked.set(key, { row, score });
+  }
+  const reports = [...picked.values()].map(item => item.row).slice(0, 5);
   const runRows = runs.length ? runs.map(run => {
     const path = `#/wf/${encodeURIComponent(run.workflow)}/r/${Number(run.run)}`;
     const status = String(run.status || '');
-    return `<div class="sm-recent-row"><a class="lk" href="${path}">#${Number(run.run)} ${esc(run.title || run.workflow || t('运行'))}</a>` +
+    const rawTitle = String(run.title || '').trim();
+    const title = rawTitle && !/^change-[0-9a-f]+$/i.test(rawTitle) && !/^[0-9a-f]{16,}$/i.test(rawTitle)
+      ? rawTitle : (workflowLabels[run.workflow] || run.workflow || t('运行'));
+    return `<div class="sm-recent-row"><a class="lk" href="${path}">#${Number(run.run)} ${esc(title)}</a>` +
       `<span class="chip tiny ${status === 'failed' ? 'danger' : /converged|ok|success|done/.test(status) ? 'ok' : 'acc'}">${esc(runTimeWord(run))}</span>` +
       `${String(run.involved || '').startsWith('ChangePlan/') ? `<a class="small lk" href="${path}?tab=acceptance">${esc(t('验收报告'))} ↗</a>` : ''}</div>`;
   }).join('') : `<p class="small faint">${esc(t('暂无相关运行'))}</p>`;
