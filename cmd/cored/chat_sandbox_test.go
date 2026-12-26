@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -69,9 +68,4 @@ func TestProviderPublicConfigHidesURLsAndSecrets(t *testing.T) {
 			t.Fatalf("unsafe field leaked %q: %v", bad, out)
 		}
 	}
-}
-
-func toJSONString(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }

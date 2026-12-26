@@ -298,6 +298,11 @@ func stringOf(v any) string {
 	return s
 }
 
+func toJSONString(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
 // assembleChatTools 会话只读工具执行面装配（configureChat 调用——face 缺席=对应 op 不下发）。
 func assembleChatTools(stores *coredStores) *coredChatTools {
 	return &coredChatTools{index: stores.ctxIndex, runs: stores.rtStore,
