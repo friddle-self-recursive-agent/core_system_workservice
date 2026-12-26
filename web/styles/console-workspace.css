@@ -1169,7 +1169,8 @@
 .cc-app .sys-state { display:inline-block; padding:.18rem .52rem; border-radius:1rem; font-size:.8rem; background:color-mix(in srgb,currentColor 9%,transparent); margin:0 .4rem; }
 .cc-app .sys-state[data-status=insync] { color:var(--ok-text); background:var(--ok-dim); }
 .cc-app .sys-state[data-status=outofsync], .cc-app .sys-state[data-status=predelete] { color:var(--danger-text); background:var(--danger-dim); }
-.cc-app .sys-state[data-status=syncing], .cc-app .sys-state[data-status=design] { color:var(--ds-accent-text); }
+.cc-app .sys-state[data-status=syncing], .cc-app .sys-state[data-status=design], .cc-app .sys-state[data-status=depending] { color:var(--ds-accent-text); }
+.cc-app .sm-assist .chip { margin-left:4px; }
 
 .cc-app .builtin-layout { display:grid; gap:16px; grid-template-columns:minmax(205px,26%) minmax(0,1fr); align-items:start; }
 .cc-app .builtin-layout [hidden] {display:none!important}

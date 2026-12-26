@@ -7,6 +7,8 @@ ServiceDesc 是系统的登记入口。它把系统的目标、说明、运行�
 - `spec.goalRef` 和 `spec.descRef` 指向系统目标和说明。
 - `spec.schemeRef` 指向 [系统运行方案](systemscheme.md)。方案把系统需要的能力绑定到具体的 Provider，并声明变更所用的工作流。
 - `spec.domains` 决定系统加入哪些工作台。系统分组负责组织展示，切面用于选择工作台能力。
+- `spec.serviceGroup` 声明系统组。同组内工作流可直接派生子代理修改同组系统，也被视为可直接修改路径（见 [系统状态与切换规则](system-lifecycle.md#跨系统协助与depending)）。
+- `spec.directEdit`（缺省 `false`）用于框架或共享库类系统：开启后绕过 Proposal 与协助要求，在既有对象写权限允许时可直接修改其声明与仓库。只应由确需共享编辑的框架/共享库系统主动开启；普通业务系统保持关闭。
 
 ## 系统管理目录
 

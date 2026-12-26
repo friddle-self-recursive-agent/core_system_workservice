@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
@@ -54,6 +56,10 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		return
 	}
 	l := &systemLifecycle{deps: d}
+	if engine, ok := d.applier.(*apply.Engine); ok && engine != nil {
+		engine.SetSpecSemantics(schemelib.KindAssistantReport, assistance.Validator(d.objects, d.sch))
+		engine.ObjectPolicy = l.assistantReportPolicy
+	}
 	mux.HandleFunc("GET /v1/system/lifecycle/design-loop", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		limit, rv, err := l.cycleConfig(r.Context())
@@ -100,6 +106,8 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /v1/system/lifecycle/advance", l.advance)
 	mux.HandleFunc("POST /v1/system/lifecycle/worker-failure", l.workerFailure)
+	mux.HandleFunc("POST /v1/system/lifecycle/assistant-report", l.assistantReport)
+	mux.HandleFunc("POST /v1/system/lifecycle/edit-access", l.editAccess)
 	if d.o.chat != nil {
 		d.o.chat.Lifecycle = func(r *http.Request, q lc.Request) (string, error) {
 			p, e := l.run(r, q)
@@ -402,6 +410,22 @@ func isProviderObservation(e eventbus.Event) bool {
 
 func (l *systemLifecycle) channel(e eventbus.Event) string {
 	kind, _, _ := strings.Cut(e.Involved, "/")
+	if kind == schemelib.KindAssistantReport {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		ctx = repository.WithDocumentAccess(ctx, "system-channel", func(_, a string) bool { return a == "read" || a == "write" })
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		actions, err := l.resolveAssistanceLocked(ctx)
+		if err != nil {
+			log.Printf("SystemChannel: 协助状态更新失败: %v", err)
+			return ""
+		}
+		if len(actions) > 0 {
+			return actions[0].Receipt
+		}
+		return ""
+	}
 	// Keep the DocApply receipt and index notification, without planning or
 	// appending a pending revision to a running loop. Use the event's committed
 	// type even if HEAD has advanced when an event is replayed.

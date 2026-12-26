@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -148,6 +149,11 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 	}
 	if p.Loop != nil && !step.Claimed() && len(p.Loop.Pending) == 0 {
+		if sub == nil && l.o.perm != nil && step.PreapprovedBy == "" && p.Loop.AssistVersion > 0 && l.assistanceConfig().AutoApprove &&
+			step.Run == 0 && (step.State == schemelib.StageStateAwaitingApproval || step.State == schemelib.StageStateSyncRequired) {
+			step.PreapprovedBy = assistance.AutoApprover
+			l.recordAssistAutoApproval(p, q.Step, obj.ResourceVersion)
+		}
 		mode, level, _ := l.sch.PermissionModeAndAuthLevel()
 		if mode == "deny" {
 			return nil, errors.New("平台权限策略禁止执行")
@@ -458,6 +464,11 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			}
 		}
 	}
+	if p.Phase == schemelib.ChangePhaseCompleted {
+		if _, e := l.resolveAssistanceLocked(ctx); e != nil {
+			p.Warnings = append(p.Warnings, e.Error())
+		}
+	}
 	return lc.Map{"plan": p, "revision": rv}, nil
 }
 
@@ -591,5 +602,10 @@ func (l *systemLifecycle) reconcile(ctx context.Context) error {
 			break
 		}
 	}
+	l.mu.Lock()
+	if _, e := l.resolveAssistanceLocked(ctx); e != nil {
+		errs = append(errs, e)
+	}
+	l.mu.Unlock()
 	return errors.Join(errs...)
 }

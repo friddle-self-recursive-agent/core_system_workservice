@@ -65,3 +65,13 @@ test('pending dispatch and rejected admission are separate from execution timeou
   assert.doesNotMatch(wfNodeVerdictsHtml(run,{name:'start'}), /agentcli-timeout|3h/);
   assert.equal(run.nodeVerdicts[0].word, 'agentcli-timeout');
 });
+
+test('depending plans carry the assistance version and dependency report', () => {
+  const html = planHTML({phase:'Completed',operation:'assist',target:'ServiceDesc/users/users',
+    systemLoop:{state:'depending',from:'insync',assistVersion:2,mode:'auto',authLevel:1,
+      assistDependsOn:[{system:'sso',version:2,report:'AssistantReport/sso/assist-users-sso-v2'}]}});
+  assert.match(html,/请求系统协助/);
+  assert.match(html,/等待协助 · v2 · sso v2/);
+  assert.match(html,/协助版本/);
+  assert.match(html,/AssistantReport\/sso\/assist-users-sso-v2/);
+});

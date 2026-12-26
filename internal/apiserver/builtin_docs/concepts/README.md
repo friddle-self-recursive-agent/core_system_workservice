@@ -20,6 +20,7 @@
 | [MemoryScheme](#/designdoc/cored-builtin/concepts%2Fmemoryscheme.md) | 记忆来源、预算、有效期和写回 |
 | [ServiceDesc](servicedesc.md) | 登记系统、目标、说明与运行方案 |
 | [SystemScheme](systemscheme.md) | 绑定依赖、工作流和版本证据 |
+| [SystemLifecycleScheme](system-lifecycle.md) | 系统状态、协助依赖、版本与审批规则 |
 | [Capability](capability.md) | 定义调用方需要的能力契约 |
 | [Provider](provider.md) | 登记提供能力的服务或资源 |
 | [ChangeScheme](changescheme.md) | 定义变更需要经过的阶段 |

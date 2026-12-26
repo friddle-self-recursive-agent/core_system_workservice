@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -15,17 +16,19 @@ import (
 // The latest lifecycle receipt is the state authority. Historical responses
 // and user-editable declarations cannot change an active plan's outcome.
 type SystemStatus struct {
-	WaitingFor  string `json:"waitingFor,omitempty"`
-	Preapproved bool   `json:"preapproved,omitempty"`
-	PlanPhase   string `json:"planPhase,omitempty"`
-	StageKind   string `json:"stageKind,omitempty"`
-	StageState  string `json:"stageState,omitempty"`
-	StageRun    int64  `json:"stageRun,omitempty"`
-	State       string `json:"state,omitempty"`
-	Reason      string `json:"reason,omitempty"`
-	Sequence    int64  `json:"sequence,omitempty"`
-	Receipt     string `json:"stateReceipt,omitempty"`
-	Legacy      bool   `json:"legacy,omitempty"`
+	WaitingFor      string                  `json:"waitingFor,omitempty"`
+	Preapproved     bool                    `json:"preapproved,omitempty"`
+	PlanPhase       string                  `json:"planPhase,omitempty"`
+	StageKind       string                  `json:"stageKind,omitempty"`
+	StageState      string                  `json:"stageState,omitempty"`
+	StageRun        int64                   `json:"stageRun,omitempty"`
+	State           string                  `json:"state,omitempty"`
+	Reason          string                  `json:"reason,omitempty"`
+	Sequence        int64                   `json:"sequence,omitempty"`
+	Receipt         string                  `json:"stateReceipt,omitempty"`
+	Legacy          bool                    `json:"legacy,omitempty"`
+	AssistVersion   int                     `json:"assistVersion,omitempty"`
+	AssistDependsOn []assistance.Dependency `json:"assistDependsOn,omitempty"`
 }
 type DesignCycle struct {
 	Checks   []string `json:"checks"`
@@ -38,22 +41,24 @@ type DesignCycle struct {
 }
 
 type SystemLoop struct {
-	Cycle         *DesignCycle      `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
-	System        string            `json:"system"`
-	From          string            `json:"from"`
-	State         string            `json:"state"`
-	Reason        string            `json:"reason,omitempty"`
-	Sequence      int64             `json:"sequence"`
-	Mode          string            `json:"mode"`
-	Level         int               `json:"authLevel" yaml:"authLevel"`
-	Risk          string            `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
-	Actor         string            `json:"actor,omitempty"`
-	PendingDiff   []string          `json:"pendingDiff,omitempty" yaml:"pendingDiff,omitempty"`
-	Pending       map[string]string `json:"pending,omitempty"`
-	FailedChecks  []string          `json:"failedChecks,omitempty" yaml:"failedChecks,omitempty"`
-	ReworkOf      int64             `json:"reworkOf,omitempty" yaml:"reworkOf,omitempty"`
-	LaunchRetries int               `json:"launchRetries,omitempty" yaml:"launchRetries,omitempty"`
-	RetryAt       string            `json:"retryAt,omitempty" yaml:"retryAt,omitempty"`
+	Cycle           *DesignCycle            `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
+	System          string                  `json:"system"`
+	From            string                  `json:"from"`
+	State           string                  `json:"state"`
+	Reason          string                  `json:"reason,omitempty"`
+	Sequence        int64                   `json:"sequence"`
+	Mode            string                  `json:"mode"`
+	Level           int                     `json:"authLevel" yaml:"authLevel"`
+	Risk            string                  `json:"maxRiskLevel,omitempty" yaml:"maxRiskLevel,omitempty"`
+	Actor           string                  `json:"actor,omitempty"`
+	PendingDiff     []string                `json:"pendingDiff,omitempty" yaml:"pendingDiff,omitempty"`
+	Pending         map[string]string       `json:"pending,omitempty"`
+	FailedChecks    []string                `json:"failedChecks,omitempty" yaml:"failedChecks,omitempty"`
+	ReworkOf        int64                   `json:"reworkOf,omitempty" yaml:"reworkOf,omitempty"`
+	LaunchRetries   int                     `json:"launchRetries,omitempty" yaml:"launchRetries,omitempty"`
+	RetryAt         string                  `json:"retryAt,omitempty" yaml:"retryAt,omitempty"`
+	AssistVersion   int                     `json:"assistVersion,omitempty" yaml:"assistVersion,omitempty"`
+	AssistDependsOn []assistance.Dependency `json:"assistDependsOn,omitempty" yaml:"assistDependsOn,omitempty"`
 }
 
 // RetryDelay is how much longer the system waits before its next dispatch.
@@ -81,7 +86,11 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 	if a == nil || a.System != name || a.Sequence <= s.Sequence {
 		return
 	}
-	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt, PlanPhase: p.Phase}
+	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt, PlanPhase: p.Phase,
+		AssistVersion: a.AssistVersion, AssistDependsOn: append([]assistance.Dependency(nil), a.AssistDependsOn...)}
+	if p.AssistVersion > s.AssistVersion {
+		s.AssistVersion = p.AssistVersion
+	}
 	if a.State != "syncing" {
 		return
 	}
@@ -172,6 +181,12 @@ func (g *Graph) configureLoop(p *Plan, sys System, to string) {
 	}
 	if !slices.Contains([]string{"auto", "agent", "human"}, a.Mode) || a.Level < 1 || a.Level > 5 || !slices.Contains([]string{"", "low", "medium", "high"}, a.Risk) {
 		p.Blockers = append(p.Blockers, "审批策略无效，检查 mode、authLevel 和 maxRiskLevel")
+	}
+	if v := g.PendingObligationVersion(sys.Name); v > 0 {
+		a.AssistVersion = v
+		if p.AssistVersion < v {
+			p.AssistVersion = v
+		}
 	}
 	for _, st := range p.Stages {
 		if st.State == schemelib.StageStateAwaitingBinding {

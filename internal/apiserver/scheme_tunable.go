@@ -223,7 +223,19 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunablePageAuditFields()...)
 	all = append(all, tunableApprovalInnerFields()...)
 	all = append(all, tunableVerifyFields()...)
+	all = append(all, tunableAssistanceFields()...)
 	return append(all, tunablePoolFields()...)
+}
+
+// tunableAssistanceFields 系统协助配置（spec.runtime.assistance——每次受理现读）。
+func tunableAssistanceFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "assistance.maxVersion", Section: "assistance", LeafPath: "maxVersion", Type: "int", Min: &one, HotReload: true,
+			Desc: "协助版本上限（超出即阻塞并说明原因，不回绕；缺省 100）"},
+		{Path: "assistance.autoApprove", Section: "assistance", LeafPath: "autoApprove", Type: "bool", HotReload: true,
+			Desc: "协助计划是否自动全部通过（缺省 false：沿用既有审批流；开启后复用审批账与 ApprovalGranted 事件）"},
+	}
 }
 
 // tunableVerifyFields #274 verify 报告输出声明可调字段（spec.runtime.verify 段——
@@ -385,7 +397,7 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
 		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields(),
-		tunableApprovalInnerFields(), tunableVerifyFields(), tunablePoolFields()}
+		tunableApprovalInnerFields(), tunableVerifyFields(), tunableAssistanceFields(), tunablePoolFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

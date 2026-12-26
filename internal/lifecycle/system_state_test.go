@@ -13,6 +13,7 @@ func TestSystemLifecycleMatrix(t *testing.T) {
 		"insync":    {"syncing", "disable"},
 		"syncing":   {"disable"},
 		"outofsync": {"syncing", "design", "disable"},
+		"depending": {"syncing", "disable"},
 		"disable":   {"design", "syncing", "predelete"},
 		"predelete": {"disable", "delete"},
 		"delete":    {},
@@ -20,6 +21,9 @@ func TestSystemLifecycleMatrix(t *testing.T) {
 	rules := scheme.LifecycleRuleset()
 	if len(rules.States) != len(want) || rules.Initial != "design" || rules.Approval.Mode != "auto" || rules.Approval.AuthLevel != 1 {
 		t.Fatal(rules)
+	}
+	if rules.Assistance.MaxVersion != 100 || rules.Assistance.AutoApprove {
+		t.Fatalf("assistance defaults: %+v", rules.Assistance)
 	}
 	for from, list := range want {
 		for to := range want {

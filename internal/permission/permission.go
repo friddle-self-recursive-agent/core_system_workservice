@@ -350,7 +350,7 @@ func domainPath(domain string) string {
 	case "", "global", "builtin":
 		return domain
 	}
-	if strings.HasPrefix(domain, "systems/") || strings.HasPrefix(domain, "core/") {
+	if strings.HasPrefix(domain, "systems/") || strings.HasPrefix(domain, "core/") || strings.HasPrefix(domain, "system_groups/") {
 		return domain
 	}
 	if i := strings.IndexByte(domain, '/'); i >= 0 {

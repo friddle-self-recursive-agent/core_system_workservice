@@ -8,7 +8,7 @@ import { t } from '../core/i18n.js';
 import { listStateOf } from '../core/paged-list.js';
 
 const kinds = { registry: '注册概念', systems: '系统与方案', events: '事件路由', plans: '变更记录' };
-const actions = { state: '切换系统状态', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider' };
+const actions = { state: '切换系统状态', assist: '请求系统协助', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider' };
 const stages = { document: '文档', bootstrap: '初始化', development: '开发', operations: '维护', deployment: '部署', verification: '验证', rebind: '迁移已验证的绑定' };
 const option = (v, title = v) => `<option value="${esc(v)}">${esc(title)}</option>`;
 const objectLink = (id, label = id) => `<a href="#/obj/${id.split('/').map(encodeURIComponent).join('/')}">${esc(label)}</a>`;
@@ -135,13 +135,18 @@ function reviewRemaining(p, next) {
     </div></div>`;
 }
 
+const assistWord = loop => loop?.state === 'depending'
+  ? `${t('等待协助')} · v${loop.assistVersion ?? '—'}` + ((loop.assistDependsOn || []).length
+    ? ' · ' + loop.assistDependsOn.map(d => d.system + (d.version ? ' v' + Number(d.version) : '')).join('、') : '')
+  : '';
+
 export function planHTML(p, logged = false) {
   const cycle = p.systemLoop?.designLoop;
   const sync = p.sync;
   const list = values => (values || []).map(v => `<li>${esc(v)}</li>`).join('');
   const next = (p.stages || []).findIndex(s => s.state !== 'Succeeded');
   const current = p.stages?.[next];
-  const label = p.phase === 'Superseded' ? '已被新计划替代' : activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, waitingFor:current?.waitingFor, stageState:current?.state, planPhase:p.phase, preapproved:!!current?.preapprovedBy });
+  const label = p.phase === 'Superseded' ? '已被新计划替代' : (assistWord(p.systemLoop) || activityLabel({ state:p.systemLoop?.state, stageKind:current?.kind, waitingFor:current?.waitingFor, stageState:current?.state, planPhase:p.phase, preapproved:!!current?.preapprovedBy }));
   return `<section class="cg-plan"><h3>${esc(actions[p.operation] || p.operation)} · ${esc(p.target)} ${p.replacement ? '→ ' + esc(p.replacement) : ''}</h3>
     <div class="cg-bar"><b>${esc(label || p.phase)}</b> ${esc(p.event)} ${p.receipt ? objectLink(p.receipt, '查看回执 ↗') : ''} ${p.taskRef ? objectLink(p.taskRef, '查看任务 ↗') : ''}</div>
     ${logged ? reviewRemaining(p, next) : ''}
@@ -151,7 +156,7 @@ export function planHTML(p, logged = false) {
     ${p.git ? line('Git', p.git.branch + ' / ' + p.git.path + ' · ' + (p.git.commit || p.git.head)) : ''}
     ${p.scheme ? line('ChangeScheme', p.scheme) : ''}
     ${p.ref?.startsWith('DocApply/') ? objectLink(p.ref) : '' }
-    ${p.systemLoop ? line('系统', p.systemLoop.system + ' · ' + p.systemLoop.from + ' → ' + p.systemLoop.state) + (p.stages?.length ? line('Apply 审批', p.systemLoop.mode + ' · level ' + p.systemLoop.authLevel) : '') + (p.systemLoop.reason ? `<div class="cg-kv"><span>未对齐</span><strong>${planReason(p.systemLoop.reason, p.stages)}</strong></div>` : '') + (p.systemLoop.pending ? line('待合并', Object.keys(p.systemLoop.pending).join(' · ')) : '') : ''}
+    ${p.systemLoop ? line('系统', p.systemLoop.system + ' · ' + p.systemLoop.from + ' → ' + p.systemLoop.state) + (p.systemLoop.assistVersion ? line('协助版本', 'v' + Number(p.systemLoop.assistVersion)) : '') + ((p.systemLoop.assistDependsOn || []).length ? line('等待协助', p.systemLoop.assistDependsOn.map(d => d.system + ' · v' + Number(d.version) + (d.report ? ' · ' + d.report : '')).join('；')) : '') + (p.stages?.length ? line('Apply 审批', p.systemLoop.mode + ' · level ' + p.systemLoop.authLevel) : '') + (p.systemLoop.reason ? `<div class="cg-kv"><span>未对齐</span><strong>${planReason(p.systemLoop.reason, p.stages)}</strong></div>` : '') + (p.systemLoop.pending ? line('待合并', Object.keys(p.systemLoop.pending).join(' · ')) : '') : ''}
     ${cycle ? `<div class="cg-cycle">${line('按设计循环',cycle.checks.join('、'))}
        ${line('自动返工',cycle.repairs+' / '+cycle.maxRepairs+' · '+(cycle.redeploy?'允许再次部署':'不重复部署'))}
        ${cycle.missing?.length ? line('待修复',cycle.missing.join('、')) : ''}

@@ -9,6 +9,7 @@ spec:
   legacy: insync
   approval: {mode: auto, authLevel: 1}
   recovery: {launchFailure: {maxRetries: 3, backoffSeconds: [60, 300, 900]}}
+  assistance: {maxVersion: 100, autoApprove: false}
   states:
     - state: design
       action: 回到设计
@@ -37,6 +38,13 @@ spec:
       onChange: retry
       next: [syncing, design, disable]
       description: 查看失败原因，新的输入提交后按最新版本重新生成计划。
+    - state: depending
+      label: 等待协助
+      execution: none
+      onChange: queue
+      next: [syncing, disable]
+      outcomes: [syncing, insync, outofsync]
+      description: 依赖其他系统协助指定版本。期间暂停新任务，协助完成后按最新输入重新规划。
     - state: disable
       action: 停用
       label: 已停用

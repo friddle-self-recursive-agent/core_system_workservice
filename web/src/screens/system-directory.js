@@ -3,7 +3,7 @@ import { t as tr } from '../core/i18n.js';
 import { listRoute, listStateOf } from '../core/paged-list.js';
 import { icon } from '../library/icons.js';
 import { filterSearch } from '../render/list-filters.js';
-import { systemRows } from './system-management.js';
+import { systemRows, systemStateLabel } from './system-management.js';
 import { dimensions, mountResource } from './system-resources.js';
 import { workspaceHeading } from './workspace-heading.js';
 
@@ -22,7 +22,7 @@ export function treeGroups(rows, selected, filter) {
       const path = listRoute('concepts',{system:row.name});
       return '<li><details data-system-folder="' + esc(row.name) + '"' + (row.name===selected?' open':'') +
         '><summary>' + icon('component') + '<strong>' + esc(row.name) + '</strong><small>' + esc(row.scopes.join(' · ')) +
-        '</small><span class="chip tiny mute">' + esc(row.activity || row.stateLabel || row.state || '—') +
+        '</small><span class="chip tiny mute">' + esc(row.state ? systemStateLabel(row) : '—') +
         '</span><a class="lk" href="#/' + esc(path) + '">' + t('系统详情') + '</a></summary><ul>' +
         branches.filter(key => !filter || key===filter).map(key =>
           '<li><details data-branch="' + key + '"><summary>' + icon(dimensions[key][1]) + t(dimensions[key][0]) +
