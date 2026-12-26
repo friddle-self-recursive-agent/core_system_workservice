@@ -103,9 +103,10 @@ export function systemEnvironmentsHtml(environments) {
   if (!list.length) return '';
   const multi = list.length > 1;
   return `<p class="sm-environments" data-system-environments data-multi="${multi ? '1' : '0'}">` +
-    `<span class="faint">${esc(t(multi ? '多环境状态' : '环境'))}</span> ` +
+    `<span class="faint">${esc(t(multi ? '多环境状态' : '环境'))}</span>` +
+    `<span class="sm-env-values">` +
     list.map(e => chip(e.name + ' · ' + (e.status || 'pending'), e.status === 'synced' ? 'ok' : 'warn', true,
-      `data-env="${esc(e.name)}" title="${esc((e.docs || []).join('、'))}"`)).join(' ') + '</p>';
+      `data-env="${esc(e.name)}" title="${esc((e.docs || []).join('、'))}"`)).join('') + '</span></p>';
 }
 
 export function systemDetail(s, entry, rules, plan, operations) {
@@ -120,23 +121,31 @@ export function systemDetail(s, entry, rules, plan, operations) {
   const navigation = sections.map(([label,keys])=>'<section><h3>'+esc(t(label))+'</h3>'+keys.map(k=>
     '<a class="btn btn-ghost" href="'+route(k)+'"'+(tab===k?' aria-current="page"':'')+'>'+icon(tabs[k][1])+esc(t(tabs[k][0]))+'</a>'
   ).join('')+'</section>').join('');
-  return `<a class="lk" href="${url(filters(entry))}">‹ 返回系统管理</a>
+  const parent = s.parent ? `<a class="lk" href="${url({...filters(entry), system:s.parent})}">${esc(s.parent)}</a>` : `<span class="faint">${esc(t('无（根系统）'))}</span>`;
+  const childLinks = (s.children || []).map(c => `<a class="sm-child" href="${url({...filters(entry), system:c})}">${esc(c)}</a>`).join('');
+  const children = childLinks || `<span class="faint">${esc(t('无'))}</span>`;
+  const scopes = (s.scopes || []).filter(Boolean).map(v => `<span class="sm-scope">${esc(v)}</span>`).join('') || `<span class="faint">—</span>`;
+  return `<a class="sm-back lk" href="${url(filters(entry))}"><span aria-hidden="true">←</span>${esc(t('返回系统管理'))}</a>
     <section class="sm-summary">
-    <div class="cg-bar"><h2>${esc(s.name)}</h2>
+    <div class="sm-head"><h2>${esc(s.name)}</h2>
       <span class="sys-state" data-status="${esc(displayState(s))}">${esc(label(s))}</span></div>
-    <p>上级系统　${s.parent ? `<a class="lk" href="${url({...filters(entry), system:s.parent})}">${esc(s.parent)}</a>` : '无（根系统）'}　·　下级系统　${(s.children || []).length ? (s.children || []).map(c => `<a class="lk" href="${url({...filters(entry), system:c})}">${esc(c)}</a>`).join('、') : '无'}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
-    ${systemEnvironmentsHtml(s.environments)}
+    <dl class="sm-facts">
+      <div class="sm-fact"><dt>${esc(t('上级系统'))}</dt><dd>${parent}</dd></div>
+      <div class="sm-fact"><dt>${esc(t('下级系统'))}</dt><dd class="sm-children">${children}</dd></div>
+      <div class="sm-fact"><dt>${esc(t('Scope'))}</dt><dd>${scopes}</dd></div>
+      ${systemEnvironmentsHtml(s.environments)}
+    </dl>
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
     ${s.state==='waiting' ? `<p class="sm-reason sm-queue" data-system-queue>${esc(t('等待同步'))} · ${esc(t('波次'))} ${esc(s.wave || '—')} · ${esc(t('队列'))} ${esc(String(s.queuePosition ?? '—'))} · ${esc(t('合并修订'))} ${esc(String(s.queuedRevisions ?? 0))}${s.latestRevision ? ` · ${esc(String(s.latestRevision).slice(0, 12))}` : ''}</p>` : ''}
     ${s.state==='depending' ? `<p class="sm-reason sm-assist">${esc(t('等待协助'))} · ${esc(t('版本'))} v${esc(String(s.assistVersion ?? '—'))}${(s.assistDependsOn || []).map(d => ` <span class="chip tiny mute">${esc(d.system)} · v${esc(String(d.version))}${d.report ? ' · ' + esc(d.report) : ''}</span>`).join('')}</p>` : ''}
-    ${actionBar('system-actions', [
+    <div class="sm-summary-actions">${actionBar('system-actions', [
       {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},
-      next.length && {label:'修改状态',attrs:'data-edit-state'},
-      operations?.some(o => o.name === 'rename') && {label:'重命名 metadata.name',attrs:'data-rename-system'},
+      next.length && {label:'修改状态',variant:'primary',attrs:'data-edit-state'},
+      operations?.some(o => o.name === 'rename') && {label:'重命名系统',attrs:'data-rename-system'},
       s.state==='outofsync' && next.includes('syncing') && {label:'重试同步',attrs:'data-system="'+esc(s.name)+'" data-switch="syncing"'},
       {label:'状态规则',route:'designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md'},
       next.includes('disable') && {label:'暂停',more:true,attrs:'data-system="'+esc(s.name)+'" data-switch="disable"',title:t('暂停新任务，保留在途任务回执')},
-    ])}
+    ])}</div>
     ${tab==='plans' && s.state==='syncing' && s.planPhase==='AwaitingEvidence' && s.stageRun>0 ? `<details class="sm-extra">
       <summary>补报执行机失败证据 · #${esc(s.stageRun)}</summary>
       <p>请先核实本次执行机日志、进程已退出、工作区已解锁且未交付。未产生会话时填 launchFailure。已有失败回执但缺执行机观察时填 sessionFailure 和原 session。两种证据只能选一种。</p>
