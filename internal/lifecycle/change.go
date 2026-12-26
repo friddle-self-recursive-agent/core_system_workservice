@@ -43,7 +43,7 @@ type Stage struct {
 	PreapprovedBy    string `json:"preapprovedBy,omitempty" yaml:"preapprovedBy,omitempty"`
 	System           string `json:"system"`
 	Kind             string `json:"kind"`
-	SystemGroup      string `json:"systemGroup,omitempty" yaml:"systemGroup,omitempty"`
+	SystemScope      string `json:"systemScope,omitempty" yaml:"systemScope,omitempty"`
 	Workflow         string `json:"workflow,omitempty"`
 	WorkflowRevision int64  `json:"workflowRevision,omitempty" yaml:"workflowRevision,omitempty"`
 	Run              int64  `json:"run,omitempty"`
@@ -163,18 +163,48 @@ func (p Plan) Task(scope string, rv int64) *Object {
 	return Body(schemelib.KindTask, scope, name, spec, status, rv)
 }
 func (g *Graph) policy(p *Plan, requested string) {
-	var found, groupDefaults []string
-	// Provider changes and legacy starts lack the per-system reviewed
-	// inputs that SystemLoop supplies to a shared stage.
-	group := ""
+	anchor := ""
 	if p.Loop != nil {
-		group = g.groupOf(g.bySystem[p.Loop.System])
-		if g.GroupWorkflows[group] == nil {
-			group = ""
-		}
+		anchor = p.Loop.System
+	} else if len(p.Systems) == 1 {
+		anchor = p.Systems[0]
 	}
+	covers := func(scope string) bool {
+		if scope == "global" {
+			return true
+		}
+		if anchor != "" {
+			return g.SystemTree.Contains(scope, anchor)
+		}
+		for _, sys := range p.Systems {
+			if g.SystemTree.Contains(scope, sys) {
+				return true
+			}
+		}
+		return false
+	}
+	specificity := func(scope string) int {
+		if scope == "global" {
+			return 1 << 20
+		}
+		best := 1 << 20
+		targets := p.Systems
+		if anchor != "" {
+			targets = []string{anchor}
+		}
+		for _, sys := range targets {
+			for i, name := range g.SystemTree.Chain(sys) {
+				if name == scope && i < best {
+					best = i
+				}
+			}
+		}
+		return best
+	}
+	buckets := map[int][]string{}
+	var matched []string
 	for _, n := range g.Nodes {
-		if n.Kind != schemelib.KindChangeScheme || n.Scope != "global" && n.Scope != group && !slices.Contains(p.Systems, n.Owner) {
+		if n.Kind != schemelib.KindChangeScheme || !covers(n.Scope) {
 			continue
 		}
 		if kinds := stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldInputKinds]); len(kinds) > 0 {
@@ -188,36 +218,43 @@ func (g *Graph) policy(p *Plan, requested string) {
 				continue
 			}
 		}
-		if slices.Contains(stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldTriggers]), p.Event) {
-			if group != "" && n.Scope == group {
-				groupDefaults = append(groupDefaults, n.ID)
-			} else {
-				found = append(found, n.ID)
-			}
+		if !slices.Contains(stringsOf(g.specs[n.ID][schemelib.ChangeSchemeFieldTriggers]), p.Event) {
+			continue
 		}
-	}
-	// A matching system exception keeps its own stages and approval rules.
-	if requested != "" || !slices.ContainsFunc(found, func(ref string) bool { return g.Index[ref].Scope != "global" }) {
-		found = append(found, groupDefaults...)
+		matched = append(matched, n.ID)
+		rank := specificity(n.Scope)
+		buckets[rank] = append(buckets[rank], n.ID)
 	}
 	if requested != "" {
-		if !slices.Contains(found, requested) {
+		if !slices.Contains(matched, requested) {
 			p.Blockers = append(p.Blockers, "变更方案未匹配当前事件或作用域")
 			return
 		}
 		p.Scheme = requested
-	} else if len(found) == 1 {
-		p.Scheme = found[0]
-	} else if len(found) > 1 {
-		p.Blockers = append(p.Blockers, "多个变更方案匹配，请显式选择")
-		return
+	} else {
+		bestRank := 1 << 30
+		for rank := range buckets {
+			if rank < bestRank {
+				bestRank = rank
+			}
+		}
+		found := buckets[bestRank]
+		if len(found) == 1 {
+			p.Scheme = found[0]
+		} else if len(found) > 1 {
+			p.Blockers = append(p.Blockers, "多个变更方案匹配，请显式选择")
+			return
+		}
 	}
 	policy := g.specs[p.Scheme]
-	groupPolicy := group != "" && g.Index[p.Scheme] != nil && g.Index[p.Scheme].Scope == group
+	policyScope := ""
+	if n := g.Index[p.Scheme]; n != nil {
+		policyScope = n.Scope
+	}
 	for _, sys := range p.Systems {
 		bindings := Map{}
 		active := ""
-		shared := g.GroupWorkflows[group]
+		inheritedBindings := map[string]bool{}
 		bootstrapInput := false
 		if sysInfo, ok := g.System(sys); ok {
 			active = text(g.specs[sysInfo.Root][schemelib.ServiceDescFieldSchemeRef])
@@ -245,13 +282,15 @@ func (g *Graph) policy(p *Plan, requested string) {
 		// omit preparation. Do not add a new step to that chain on upgrade.
 		standard := []string{schemelib.StageKindDocument, schemelib.StageKindDevelopment, schemelib.StageKindDeployment, schemelib.StageKindVerification}
 		complete := !slices.ContainsFunc(standard[1:], func(k string) bool { return text(bindings[k]) == "" })
-		groupBindings := map[string]bool{}
+		// A ChangeScheme defined at an ancestor system is a shared default.
+		// The system's own SystemScheme binding always wins over it.
+		policyInherited := policyScope != "" && policyScope != "global" && policyScope != sys && g.SystemTree.Contains(policyScope, sys)
 		for k, v := range mapping(policy[schemelib.ChangeSchemeFieldWorkflows]) {
-			if groupPolicy {
+			if policyInherited {
 				if _, explicit := bindings[k]; explicit {
 					continue
 				}
-				groupBindings[k] = true
+				inheritedBindings[k] = true
 			}
 			bindings[k] = v
 		}
@@ -262,11 +301,13 @@ func (g *Graph) policy(p *Plan, requested string) {
 		if len(stages) == 0 {
 			stages = standard
 		}
+		bootChoice, hasBoot := g.StageWorkflow(sys, schemelib.StageKindBootstrap)
+		hasSharedBoot := hasBoot && len(bootChoice.Refs) > 0
 		// Keep server-reviewed bootstrap templates and their revision checks.
 		if g.bootstrap != nil && text(bindings[schemelib.StageKindBootstrap]) == "" && slices.Equal(stages, standard) {
-			shared = nil
+			hasSharedBoot = false
 		}
-		bootstrap := text(bindings[schemelib.StageKindBootstrap]) != "" || len(shared[schemelib.StageKindBootstrap]) > 0 && (!complete || bootstrapInput)
+		bootstrap := text(bindings[schemelib.StageKindBootstrap]) != "" || hasSharedBoot && (!complete || bootstrapInput)
 		if bootstrap && slices.Equal(stages, standard) {
 			stages = slices.Insert(stages, 1, schemelib.StageKindBootstrap)
 		}
@@ -281,17 +322,18 @@ func (g *Graph) policy(p *Plan, requested string) {
 			raw, explicit := bindings[k]
 			wf := text(raw)
 			var inherited string
-			if groupBindings[k] {
-				inherited = group
+			if inheritedBindings[k] {
+				inherited = policyScope
 			}
 			state := schemelib.StageStateAwaitingBinding
 			if !explicit && k != schemelib.StageKindDocument {
-				refs := shared[k]
-				if len(refs) == 1 {
-					wf, inherited = refs[0], group
-				} else if len(refs) > 1 {
-					state = schemelib.ChangePhaseBlocked
-					p.Blockers = append(p.Blockers, fmt.Sprintf("系统组 %s 的 %s 阶段有多个启用的工作流，请只保留一个 · %s", group, k, strings.Join(refs, "、")))
+				if choice, ok := g.StageWorkflow(sys, k); ok && len(choice.Refs) > 0 {
+					if len(choice.Refs) == 1 {
+						wf, inherited = choice.Refs[0], choice.Scope
+					} else {
+						state = schemelib.ChangePhaseBlocked
+						p.Blockers = append(p.Blockers, fmt.Sprintf("系统作用域 %s 的 %s 阶段有多个启用的工作流，请只保留一个 · %s", choice.Scope, k, strings.Join(choice.Refs, "、")))
+					}
 				}
 			}
 			if k == schemelib.StageKindDocument && wf == "" {
@@ -299,14 +341,14 @@ func (g *Graph) policy(p *Plan, requested string) {
 			}
 			if wf != "" {
 				n := g.Index[wf]
-				if !g.AcceptsWorkflow(sys, n) || !g.Enabled(wf) || (inherited != "" && n.Scope != inherited && n.Scope != "global") {
+				if !g.AcceptsWorkflow(sys, n) || !g.Enabled(wf) || (inherited != "" && n.Scope != inherited && n.Owner != inherited && n.Scope != "global") {
 					p.Blockers = append(p.Blockers, sys+" 未绑定可用的 "+k+" 工作流")
 					state = schemelib.ChangePhaseBlocked
 				} else {
 					state = schemelib.StageStateAwaitingApproval
 				}
 			}
-			stage := Stage{System: sys, SystemGroup: inherited, Kind: k, Workflow: wf, State: state}
+			stage := Stage{System: sys, SystemScope: inherited, Kind: k, Workflow: wf, State: state}
 			if n := g.Index[wf]; n != nil {
 				stage.WorkflowRevision = n.Revision
 			}
@@ -413,13 +455,13 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 		return p, errors.New("只有状态操作可指定目标状态")
 	}
 	if q.Force && q.Operation != "refresh" || q.Group != "" && q.Operation != "refresh" {
-		return p, errors.New("只有按当前输入重新规划允许指定 force 或系统组")
+		return p, errors.New("只有按当前输入重新规划允许指定 force 或系统作用域")
 	}
 	if q.Operation == "sync" && q.System == "" {
 		return p, errors.New("请选择系统或明确指定 *")
 	}
 	if q.Operation == "refresh" && q.System == "" && q.Group == "" {
-		return p, errors.New("请选择系统、系统组或明确指定 *")
+		return p, errors.New("请选择系统、系统作用域或明确指定 *")
 	}
 	if q.Content != "" && q.Operation != "init" && q.Operation != "import" && q.Operation != "update" {
 		return p, errors.New("此操作不接受声明正文")
@@ -706,7 +748,7 @@ func Command(input string) (Request, bool, error) {
 	}
 	// A group refresh names no system: /refresh system --group=<组>
 	if len(a) == 0 {
-		return q, true, errors.New("用法 /" + q.Operation + " system <系统名|*> [--group=<系统组>] [--force] --plan。")
+		return q, true, errors.New("用法 /" + q.Operation + " system <系统名|*> [--group=<系统作用域>] [--force] --plan。")
 	}
 	args := a
 	if strings.HasPrefix(a[0], "Provider/") {

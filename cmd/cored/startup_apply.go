@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/approvaldiff"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
@@ -36,9 +36,6 @@ type startupApply struct {
 }
 
 func (boot *coredStartup) openDesignDocs() error {
-	if err := contextidx.ValidateDesignGroupMounts(); err != nil {
-		return err
-	}
 	var err error
 
 	// 设计文档面（v0.52 能力 A——cored-bridge.md §2.4）：--design-repo 注册白名单仓（读面=
@@ -63,6 +60,7 @@ func (boot *coredStartup) openDesignDocs() error {
 		// 内部 DB 文档库（--design-docs-internal）跳过 R-PUB-1 lint：内网域名/IP/部署路径
 		// 是内部文档合法内容，无公开暴露面可保护（agent.inner/k8s/sybran 等实例）。
 		designDocs.SetPublicLint(!*boot.flags.DesignDocsInternal)
+		designDocs.SetHierarchyDepth(func() int { return boot.scheme.TreeLimits().DocMaxDepth })
 		fmt.Fprintf(os.Stderr, "cored: 设计文档面=on(%d:%s)（--design-repo；读面权威=git HEAD 零缓存，写面=%s——白名单 .md→%s→乐观锁 baseSha 三检查+权限准入 core/design-docs+git commit 本地落盘不 push；草稿=与对象草稿同一缓存 kind=DesignDoc——能力 A，cored-bridge.md §2.4）\n",
 			len(designDocs.Names()), strings.Join(designDocs.Names(), ","),
 			map[bool]string{true: "on（引擎随 --allow-apply 装配）", false: "off（写路由 405——引擎未装配）"}[*boot.flags.AllowApply],
@@ -243,7 +241,29 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 		engine.SetSpecSemantics(kind, sessionpolicy.Validator(repo, kind))
 	}
 	engine.SetSpecSemantics(schemelib.KindConnectorOps, opsIfaceConnectorAdmit(repo))
-	engine.SetSpecSemantics(schemelib.KindServiceDesc, opsIfaceServiceAdmit(repo))
+	engine.SetSpecSemantics(schemelib.KindServiceDesc, func(raw []byte) error {
+		if err := opsIfaceServiceAdmit(repo)(raw); err != nil {
+			return err
+		}
+		return lifecycle.SystemTreeValidator(func() (map[string]string, map[string]bool, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			rows, err := repo.List(ctx, schemelib.KindServiceDesc, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			parents := map[string]string{}
+			registered := map[string]bool{}
+			for _, o := range rows {
+				if o == nil || o.Kind != schemelib.KindServiceDesc || o.Name == "" {
+					continue
+				}
+				registered[o.Name] = true
+				parents[o.Name] = lifecycle.ServiceParent(o.Content)
+			}
+			return parents, registered, nil
+		}, sch.TreeLimits().SystemMaxDepth)(raw)
+	})
 	engine.ExpandWorkflow = workflow.ExpandNodeRefs
 	engine.PreviewWorkflow = func(raw []byte, works []*repository.Object) error {
 		if err := lifecycle.CheckWorkflowOwner(context.Background(), repo, raw); err != nil {

@@ -55,7 +55,7 @@ spec:
 		}
 	}
 	src := &ctxFakeSrc{objs: []*repository.Object{
-		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("spec: {workflowScope: old-shop, serviceGroup: retail}")},
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("spec: {workflowScope: old-shop}")},
 		{Kind: "DocumentDiff", Scope: "global", Name: "order", Content: []byte("metadata: {tags: [topic:order]}\nspec: {target: ServiceDesc/global/shop}")},
 		{Kind: "BugDoc", Scope: "shop", Name: "retry", Content: []byte("spec: {title: retry}")},
 		{Kind: "VerifyReport", Scope: "global", Name: "receipt", Content: []byte("spec: {run: 1, summary: {pages: 3, ok: 2, fail: 1}}")},

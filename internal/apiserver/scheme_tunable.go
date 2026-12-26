@@ -225,6 +225,8 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunableVerifyFields()...)
 	all = append(all, tunableAssistanceFields()...)
 	all = append(all, tunablePoolFields()...)
+	all = append(all, tunableSystemTreeFields()...)
+	all = append(all, tunableDocHierarchyFields()...)
 	return append(all, tunableSurfacesFields()...)
 }
 
@@ -251,6 +253,26 @@ func tunableVerifyFields() []tunableField {
 			Desc: "page-audit/triage 是否落 WorkflowPlan 对象（false=只回 decision 词；缺省 true）"},
 		{Path: "verify.plan.name", Section: "verify", LeafPath: "plan.name", Type: "string", HotReload: true,
 			Desc: "WorkflowPlan 幂等命名形态（缺省 plan-run{run}）"},
+	}
+}
+
+// tunableSystemTreeFields 系统树层级上限（spec.runtime.systemTree.maxDepth——
+// 系统树 parent/child 深度，根=1，默认 6；写 ServiceDesc 准入与图投影现读）。
+func tunableSystemTreeFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "systemTree.maxDepth", Section: "systemTree", LeafPath: "maxDepth", Type: "int", Min: &one, HotReload: true,
+			Desc: "系统树 parent/child 最大层级（根=1，缺省 6；覆盖后代继承关系，写 ServiceDesc 与系统图实时生效）"},
+	}
+}
+
+// tunableDocHierarchyFields 系统内设计文档层级上限（spec.runtime.docHierarchy.maxDepth——
+// 文档 parentRef 深度，根=1，默认 6；docrepo 写入现读）。
+func tunableDocHierarchyFields() []tunableField {
+	one := 1
+	return []tunableField{
+		{Path: "docHierarchy.maxDepth", Section: "docHierarchy", LeafPath: "maxDepth", Type: "int", Min: &one, HotReload: true,
+			Desc: "系统内设计文档 parentRef 最大层级（根=1，缺省 6；docrepo 写入现读）"},
 	}
 }
 
@@ -398,7 +420,8 @@ func schemeTunablePost(d *deps, w http.ResponseWriter, r *http.Request) {
 	empty := len(submitted) == 0
 	groups := [][]tunableField{tunableTaskSchedulerFields(), tunableRunGovernanceFields(),
 		tunableSchedulerFields(), tunableSessionWatchFields(), tunableNotifyFacesFields(),
-		tunableApprovalInnerFields(), tunableVerifyFields(), tunableAssistanceFields(), tunablePoolFields()}
+		tunableApprovalInnerFields(), tunableVerifyFields(), tunableAssistanceFields(), tunablePoolFields(),
+		tunableSystemTreeFields(), tunableDocHierarchyFields()}
 	for _, fields := range groups {
 		sec := submitted[fields[0].Section]
 		if len(sec) == 0 {

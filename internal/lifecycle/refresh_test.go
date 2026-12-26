@@ -15,7 +15,8 @@ func TestPlanRefresh(t *testing.T) {
 	stages := Map{"document": "Workflow/global/deploy", "development": "Workflow/global/deploy", "deployment": "Workflow/global/deploy", "verification": "Workflow/global/deploy"}
 	put(t, ctx, r,
 		Body("ServiceDesc", "alpha", "alpha", Map{"initialState": "design", "schemeRef": "SystemScheme/alpha/default"}, nil, 0),
-		Body("ServiceDesc", "beta", "beta", Map{"initialState": "design", "schemeRef": "SystemScheme/beta/default", "serviceGroup": "grp"}, nil, 0),
+		Body("ServiceDesc", "grp", "grp", Map{"goalRef": "grp/docs/goal.md", "descRef": "grp/docs/desc.md", "initialState": "design"}, nil, 0),
+		Body("ServiceDesc", "beta", "beta", Map{"initialState": "design", "schemeRef": "SystemScheme/beta/default", "parent": "grp"}, nil, 0),
 		Body("ServiceDesc", "gamma", "gamma", Map{"initialState": "design", "schemeRef": "default"}, nil, 0),
 		Body("ServiceDesc", "delta", "delta", Map{"initialState": "design"}, nil, 0),
 		Body("SystemScheme", "alpha", "default", Map{"workflows": stages}, nil, 0),
@@ -88,7 +89,9 @@ func TestPlanRefresh(t *testing.T) {
 	p, e = plan(Request{Operation: "refresh", System: "gamma", Force: true})
 	blocked(p, e, "缺少")
 	p, e = plan(Request{Operation: "refresh", System: "*"})
-	if e != nil || !slices.Equal(p.Systems, []string{"alpha", "beta", "gamma"}) || !slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.HasPrefix(w, "gamma · ") && strings.Contains(w, "缺少 development 工作流绑定") }) {
+	if e != nil || !slices.Equal(p.Systems, []string{"alpha", "beta", "gamma"}) || !slices.ContainsFunc(p.Warnings, func(w string) bool {
+		return strings.HasPrefix(w, "gamma · ") && strings.Contains(w, "缺少 development 工作流绑定")
+	}) {
 		t.Fatalf("%+v %v", p, e)
 	}
 	// The preview is stable while the replaced plan is unchanged, and a

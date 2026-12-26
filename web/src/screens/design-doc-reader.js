@@ -153,7 +153,7 @@ export function designDocScreen(el, ctx) {
   if (repo && path) {
     const origin = designOrigin();
     const back = origin ? designListRoute(origin) : 'designdoc';
-    const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system_group, origin.system, typeLabel(origin.docType),
+    const source = origin && [origin.q && '“' + origin.q + '”', designScopeLabel(origin.scope), origin.system, typeLabel(origin.docType),
       origin.tag && '#' + origin.tag].filter(Boolean).join(' · ');
     el.innerHTML = '<div class="view-inner workspace-page design-doc-reader"><div class="design-doc-toolbar">' +
       btn('← 设计文档', {route:back, variant:'ghost'}) +

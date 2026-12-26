@@ -244,7 +244,7 @@ type State struct {
 }
 
 // Resolve computes pending dependencies and cycles. skip, when non-nil, drops
-// reports that are directly allowed (for example same system_group).
+// reports that are directly allowed (for example systems sharing a system tree scope).
 func Resolve(reports []Report, completedPlans map[string]int, skip func(Report) bool) State {
 	st := State{CompletedPlans: map[string]int{}, CompletedEdges: map[string]map[string]int{}, Pending: map[string][]Dependency{}, Obligations: map[string]int{}}
 	for k, v := range completedPlans {
@@ -401,7 +401,7 @@ const (
 	ActionProposal = "proposal"
 )
 
-func workflowScopeGroup(v string) string {
+func workflowScopeName(v string) string {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return ""
@@ -415,42 +415,46 @@ func workflowScopeGroup(v string) string {
 	return v
 }
 
-// SameGroupWorkflow reports whether a workflow bound at a system_group covers
-// the target system's group. Within one group a sibling system can be changed
-// directly (for example through a subagent) without assistance.
-func SameGroupWorkflow(workflowScope, group string) bool {
-	g := workflowScopeGroup(workflowScope)
-	return group != "" && g == group
+// WorkflowCovers reports whether a workflow declared at a system scope covers
+// the target system. The workflow scope must be the target system itself or
+// one of its ancestors.
+func WorkflowCovers(workflowScope string, scopes []string) bool {
+	scope := workflowScopeName(workflowScope)
+	return scope != "" && slices.Contains(scopes, scope)
 }
 
 // EvaluateAccess decides whether a requester may modify target directly.
-// Permission grants on the target system or its system_group, a workflow bound
-// at the same system_group, and the ServiceDesc directEdit exception allow
-// direct edits. Otherwise a Proposal/AssistantReport is required.
-func EvaluateAccess(sub *permission.Subject, perm *permission.System, target, targetGroup, workflowScope string, directEdit bool) AccessDecision {
+// Permission grants on the target system or any of its ancestor systems cover
+// the whole subtree, a workflow bound at one of those system scopes covers the
+// target, and the ServiceDesc directEdit exception allows direct edits.
+// Otherwise a Proposal/AssistantReport is required.
+func EvaluateAccess(sub *permission.Subject, perm *permission.System, target string, scopes []string, workflowScope string, directEdit bool) AccessDecision {
 	if directEdit && target != "" {
 		return AccessDecision{Direct: true, Action: ActionDirect, DirectEdit: true,
 			Reason: fmt.Sprintf("目标系统 %s 声明 directEdit，按框架/共享库例外允许直接修改", target)}
 	}
 	if sub != nil && perm != nil {
-		if err := perm.Check(*sub, "systems/"+target, "write", permission.ByRole); err == nil {
-			return AccessDecision{Direct: true, Action: ActionDirect,
-				Reason: fmt.Sprintf("主体拥有系统 %s 的写权限，可直接修改", target)}
-		}
-		if targetGroup != "" {
-			if err := perm.Check(*sub, "system_groups/"+targetGroup, "write", permission.ByRole); err == nil {
+		for i, scope := range scopes {
+			if scope == "" {
+				continue
+			}
+			if err := perm.Check(*sub, "systems/"+scope, "write", permission.ByRole); err == nil {
+				if scope == target || i == 0 {
+					return AccessDecision{Direct: true, Action: ActionDirect,
+						Reason: fmt.Sprintf("主体拥有系统 %s 的写权限，可直接修改", target)}
+				}
 				return AccessDecision{Direct: true, Action: ActionDirect,
-					Reason: fmt.Sprintf("主体拥有系统组 %s 的写权限，可直接修改", targetGroup)}
+					Reason: fmt.Sprintf("主体拥有上级系统 %s 的写权限，覆盖子树内的系统 %s，可直接修改", scope, target)}
 			}
 		}
 	}
-	if SameGroupWorkflow(workflowScope, targetGroup) {
+	if WorkflowCovers(workflowScope, scopes) {
 		return AccessDecision{Direct: true, Action: ActionDirect,
-			Reason: fmt.Sprintf("工作流绑定在目标系统组 %s，同组内可直接修改", targetGroup)}
+			Reason: fmt.Sprintf("工作流作用域覆盖目标系统 %s，可直接修改", target)}
 	}
 	scope := target
-	if targetGroup != "" {
-		scope += "（系统组 " + targetGroup + "）"
+	if len(scopes) > 1 {
+		scope += "（上级 " + strings.Join(scopes[1:], " → ") + "）"
 	}
 	return AccessDecision{Action: ActionProposal,
 		Reason: fmt.Sprintf("当前主体没有系统 %s 的直接修改权限；请提交 Proposal 或 AssistantReport 请求协助", scope)}

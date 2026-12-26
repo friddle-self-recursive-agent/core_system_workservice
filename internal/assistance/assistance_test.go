@@ -120,6 +120,7 @@ func TestResolveSkipAndDeterminism(t *testing.T) {
 }
 
 func TestEvaluateAccessPolicy(t *testing.T) {
+	usersScopes := []string{"users", "media"}
 	perm := permission.NewLoadedSystem()
 	if err := perm.LoadObjects([]permission.ObjectDoc{
 		{Kind: schemelib.KindRole, Name: "source-writer", Scope: "global", Content: []byte(`apiVersion: core/v1
@@ -134,7 +135,7 @@ kind: Role
 metadata: {name: team-writer, scope: global}
 spec:
   permissions:
-    - {scope: "system_groups/media/*", actions: [write]}
+    - {scope: "systems/media/*", actions: [write]}
 `)},
 		{Kind: schemelib.KindRole, Name: "target-writer", Scope: "global", Content: []byte(`apiVersion: core/v1
 kind: Role
@@ -147,34 +148,34 @@ spec:
 		t.Fatal(err)
 	}
 	admin := &permission.Subject{User: "root", Roles: []string{"global/admin"}}
-	if d := EvaluateAccess(admin, perm, "users", "media", "", false); !d.Direct {
+	if d := EvaluateAccess(admin, perm, "users", usersScopes, "", false); !d.Direct {
 		t.Fatalf("default admin must direct: %+v", d)
 	}
 	owner := &permission.Subject{User: "u1", Roles: []string{"source-writer"}}
-	if d := EvaluateAccess(owner, perm, "users", "media", "", false); d.Direct || d.Action != ActionProposal {
+	if d := EvaluateAccess(owner, perm, "users", usersScopes, "", false); d.Direct || d.Action != ActionProposal {
 		t.Fatalf("no target permission must require proposal: %+v", d)
 	}
-	if d := EvaluateAccess(owner, perm, "sso", "", "", false); !d.Direct {
+	if d := EvaluateAccess(owner, perm, "sso", []string{"sso"}, "", false); !d.Direct {
 		t.Fatalf("system scope write must direct: %+v", d)
 	}
 	writer := &permission.Subject{User: "u2", Roles: []string{"target-writer"}}
-	if d := EvaluateAccess(writer, perm, "users", "media", "", false); !d.Direct {
+	if d := EvaluateAccess(writer, perm, "users", usersScopes, "", false); !d.Direct {
 		t.Fatalf("target write permission must direct: %+v", d)
 	}
 	groupWriter := &permission.Subject{User: "u3", Roles: []string{"team-writer"}}
-	if d := EvaluateAccess(groupWriter, perm, "users", "media", "", false); !d.Direct {
-		t.Fatalf("system_group write must direct: %+v", d)
+	if d := EvaluateAccess(groupWriter, perm, "users", usersScopes, "", false); !d.Direct {
+		t.Fatalf("ancestor system write must direct: %+v", d)
 	}
-	if d := EvaluateAccess(owner, perm, "users", "media", "Workflow/media/release", false); !d.Direct {
-		t.Fatalf("same-group workflow must direct: %+v", d)
+	if d := EvaluateAccess(owner, perm, "users", usersScopes, "Workflow/media/release", false); !d.Direct {
+		t.Fatalf("ancestor-scope workflow must direct: %+v", d)
 	}
-	if d := EvaluateAccess(owner, perm, "users", "media", "Workflow/other/release", false); d.Direct {
+	if d := EvaluateAccess(owner, perm, "users", usersScopes, "Workflow/other/release", false); d.Direct {
 		t.Fatalf("other-group workflow must not direct: %+v", d)
 	}
-	if d := EvaluateAccess(owner, perm, "framework", "media", "", true); !d.Direct || !d.DirectEdit {
+	if d := EvaluateAccess(owner, perm, "framework", []string{"framework", "media"}, "", true); !d.Direct || !d.DirectEdit {
 		t.Fatalf("directEdit exception must direct: %+v", d)
 	}
-	if d := EvaluateAccess(nil, perm, "users", "media", "", false); d.Direct {
+	if d := EvaluateAccess(nil, perm, "users", usersScopes, "", false); d.Direct {
 		t.Fatalf("nil subject must not direct: %+v", d)
 	}
 }

@@ -75,7 +75,7 @@ func TestComposerRecipientReferenceAndAttachment(t *testing.T) {
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
 	form.WriteField("requestId", "files-1")
-	form.WriteField("selection", `{"agentRef":"Agent/global/writer","system":"orders","system_group":"retail"}`)
+	form.WriteField("selection", `{"agentRef":"Agent/global/writer","system":"orders"}`)
 	form.WriteField("text", "检查附件 @{Agent/global/writer}")
 	part, err := form.CreateFormFile("files", "report.txt")
 	if err != nil {

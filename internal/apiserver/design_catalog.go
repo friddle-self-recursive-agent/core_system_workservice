@@ -29,7 +29,6 @@ type designCatalogRow struct {
 	TagRelevance  map[string]int `json:"tagRelevance,omitempty"`
 	ReadOnly      bool           `json:"readOnly,omitempty"`
 	Scopes        []string       `json:"scopes,omitempty"`
-	Group         string         `json:"system_group,omitempty"`
 	ReferenceOnly bool           `json:"referenceOnly,omitempty"`
 	// Unified document version/status model (see internal/docstatus).
 	Status          string   `json:"status,omitempty"`
@@ -42,12 +41,12 @@ type designCatalogRow struct {
 	DocScope        string   `json:"docScope,omitempty"`
 	Environments    []string `json:"environments,omitempty"`
 	// Disabled 停用态（侧车 disabled: true）：缺省不进目录与搜索，只在 disabled=1 / includeDisabled=1 时出现。
-	Disabled                        bool         `json:"disabled,omitempty"`
-	Parent                          *designLink  `json:"parent,omitempty"`
-	ChildCount                      int          `json:"childCount,omitempty"`
-	Depth                           int          `json:"depth,omitempty"`
-	Children                        []designLink `json:"-"`
-	parentKey, order, storageSystem string
+	Disabled         bool         `json:"disabled,omitempty"`
+	Parent           *designLink  `json:"parent,omitempty"`
+	ChildCount       int          `json:"childCount,omitempty"`
+	Depth            int          `json:"depth,omitempty"`
+	Children         []designLink `json:"-"`
+	parentKey, order string
 }
 
 func readDesignCatalogContents(ctx context.Context, source DesignDocs, files []docrepo.File) map[docrepo.File]docrepo.CatalogContent {
@@ -84,13 +83,13 @@ func catalogDocBytes(doc *docrepo.Doc) []byte {
 }
 
 func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) designCatalogRow {
-	desc := contextidx.DescribeRepoDesignDoc(file.Repo, file.Path, content.Body)
+	desc := contextidx.DescribeDesignDoc(file.Path, content.Body)
 	snap := docstatus.SnapshotOf(desc.DocType, string(content.Sidecar), file.Sha, false, "", "", desc.Environments...)
-	row := designCatalogRow{storageSystem: desc.StorageSystem, File: file, Title: desc.Title, DocType: desc.DocType, Summary: desc.Summary, Scope: desc.Scope,
-		System: desc.System, Group: desc.SystemGroup, ReferenceOnly: snap.ReferenceOnly, ReadOnly: file.Repo == builtinDesignRepo && !file.BuiltinEditable}
+	row := designCatalogRow{File: file, Title: desc.Title, DocType: desc.DocType, Summary: desc.Summary, Scope: desc.Scope,
+		System: desc.System, ReferenceOnly: snap.ReferenceOnly, ReadOnly: file.Repo == builtinDesignRepo && !file.BuiltinEditable}
 	row.parentKey, _ = docrepo.ParentKey(file.Repo, desc.ParentRef)
 	parts := strings.Split(file.Path, "/")
-	if row.Group == "" && len(parts) > 2 && parts[0] == "systems" {
+	if len(parts) > 2 && parts[0] == "systems" {
 		if row.System == "" {
 			row.System = parts[1]
 		}
@@ -104,7 +103,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 	if len(parts) > 2 && parts[0] == "workflow-design" && row.Scope == "" {
 		row.Scope = strings.Join(parts[1:len(parts)-1], "/")
 	}
-	if row.System == "" && row.Group == "" && strings.HasPrefix(row.Scope, "systems/") {
+	if row.System == "" && strings.HasPrefix(row.Scope, "systems/") {
 		row.System, _, _ = strings.Cut(strings.TrimPrefix(row.Scope, "systems/"), "/")
 	}
 	if row.Scope == "" && row.System != "" {
@@ -186,7 +185,6 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	rows := make([]designCatalogRow, 0, len(files))
 	types := map[string]int{}
 	scopes, systems, tags := map[string]int{}, map[string]int{}, map[string]int{}
-	groups := map[string]int{}
 	names := facets.names()
 	for _, n := range names {
 		scopes[n] = 0
@@ -212,23 +210,17 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 				}
 			}
 		}
-		if row.System == "" && row.Group == "" {
+		if row.System == "" {
 			row.System = facets.owner(row.Scope)
 		}
-		if row.System == "" && row.Group == "" && !row.ReadOnly {
+		if row.System == "" && !row.ReadOnly {
 			row.System = facets.owner(file.Path)
 		}
-		if !visibility(r.Context()).designAccess(row.System, row.Group, row.storageSystem) {
+		if !visibility(r.Context()).designAccess(row.System) {
 			continue
 		}
 		v := facets.forSystem(row.System, row.Scope)
 		row.Scopes = v.Scopes
-		if row.System != "" {
-			row.Group = v.Group
-			if row.Group == "" {
-				row.Group = "ungrouped"
-			}
-		}
 		visible = append(visible, row)
 	}
 	ordered := designHierarchy(visible)
@@ -246,7 +238,7 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		if q.Get("repo") != "" && row.Repo != q.Get("repo") {
 			continue
 		}
-		if term := q.Get("q"); !pagination.Matches(term, row.Title, row.DocType, row.Group, row.System, row.Summary, row.Path, row.Repo, strings.Join(row.Tags, " ")) &&
+		if term := q.Get("q"); !pagination.Matches(term, row.Title, row.DocType, row.System, row.Summary, row.Path, row.Repo, strings.Join(row.Tags, " ")) &&
 			!(row.ReferenceOnly && matchesReferenceBody(docs, row, contents[row.File], term)) {
 			continue
 		}
@@ -256,16 +248,10 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		if sc := q.Get("scope"); sc != "" && !slices.Contains(row.Scopes, sc) && (slices.Contains(names, sc) || row.Scope != sc) {
 			continue
 		}
-		if row.Group != "" {
-			groups[row.Group]++
-		}
-		if g := q.Get("system_group"); g != "" && g != row.Group {
-			continue
-		}
 		if row.System != "" {
 			systems[row.System]++
 		}
-		if q.Get("system") != "" && row.System != q.Get("system") {
+		if system := q.Get("system"); system != "" && (row.System == "" || row.System != system && !slices.Contains(facets.ancestors(system), row.System)) {
 			continue
 		}
 		if row.DocType != "" && (q.Get("tag") == "" || slices.Contains(row.Tags, q.Get("tag"))) {
@@ -283,7 +269,11 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	}
 	count := len(rows)
 	rows, next, more := pageDesignRows(rows, page, q.Get("tree") == "1")
-	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "groupCounts": groups, "systemCounts": systems, "tagCounts": tags, "docTypeCounts": types}
+	parents := make(map[string]string, len(facets.Systems))
+	for name, facet := range facets.Systems {
+		parents[name] = facet.Parent
+	}
+	response := map[string]any{"count": count, "docs": rows, "scopeCounts": scopes, "systemCounts": systems, "systemTree": parents, "tagCounts": tags, "docTypeCounts": types}
 	response["tagRelevanceDefault"] = sch.TagRelevanceDefault()
 	page.Add(response, rows, next, more)
 	writeJSON(w, http.StatusOK, response)

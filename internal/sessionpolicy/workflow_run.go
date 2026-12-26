@@ -17,14 +17,31 @@ const WorkflowRunPolicy = lifecycle.WorkflowRunPolicy
 // admission, maxSyncing, queue ordering and wave gates.
 const SyncFlowPolicy = lifecycle.SyncFlowPolicyName
 
-// Policy overrides may reference a workflow in their own scope, their registered group or a shared
-// global definition. A disabled or broken override must never widen the route.
-func checkOneShotRef(owner, group, ref string) error {
+// Policy overrides may reference a workflow in their own system scope, an
+// ancestor system scope covering it, or a shared global definition. A disabled
+// or broken override must never widen the route.
+func checkOneShotRef(systems lifecycle.WorkflowSystems, owner, ref string) error {
 	kind, scope, name, err := Split(ref)
-	if err != nil || kind != schemelib.KindWorkflow || scope != "global" && scope != owner && (group == "" || scope != group) || strings.ContainsAny(name, ":@") {
-		return errors.New("oneShotRef 必须引用本作用域、所属组或 global 的 Workflow")
+	if err != nil || kind != schemelib.KindWorkflow || strings.ContainsAny(name, ":@") {
+		return errors.New("oneShotRef 必须引用本系统作用域、祖先系统作用域或 global 的 Workflow")
 	}
-	return nil
+	if scope == "global" {
+		return nil
+	}
+	if owner == "global" || scope == owner {
+		if owner == "global" {
+			return errors.New("全局规则的 oneShotRef 只能引用 global 的 Workflow")
+		}
+		return nil
+	}
+	ownerSystem := systems.ScopeSystem(owner)
+	if ownerSystem == "" {
+		ownerSystem = owner
+	}
+	if systems.Tree.Has(scope) && systems.Tree.Contains(scope, ownerSystem) {
+		return nil
+	}
+	return errors.New("oneShotRef 必须引用本系统作用域、祖先系统作用域或 global 的 Workflow")
 }
 
 type OneShotRoute struct {
@@ -46,25 +63,23 @@ func ResolveOneShot(ctx context.Context, src lifecycle.Reader, system string) (O
 		return route, err
 	}
 	route.PolicyRevision = globalRV
-	var group string
+	var systems lifecycle.WorkflowSystems
 	var candidates []string
 	if system != "" && system != "global" {
-		groups, err := lifecycle.LoadWorkflowGroups(ctx, src)
+		systems, err = lifecycle.LoadWorkflowSystems(ctx, src)
 		if err != nil {
 			return route, err
 		}
-		group = groups.Members[system]
-		if group != "" && !groups.Groups[group] {
-			return route, errors.New("系统组登记冲突")
+		if !catalogSegment.MatchString(system) || !systems.Tree.Has(system) {
+			return route, errors.New("请指定已登记的目标系统")
 		}
-		if !catalogSegment.MatchString(system) || groups.Groups[system] {
-			return route, errors.New("请指定目标系统")
-		}
-		if rule.SharedWorkflowsOnly == nil || !*rule.SharedWorkflowsOnly {
-			candidates = append(candidates, system)
-		}
-		if group != "" {
-			candidates = append(candidates, group)
+		chain := systems.Tree.Chain(system)
+		restricted := rule.SharedWorkflowsOnly != nil && *rule.SharedWorkflowsOnly
+		for _, candidate := range chain {
+			if restricted && !systems.Shared(candidate) {
+				continue
+			}
+			candidates = append(candidates, candidate)
 		}
 	}
 	for _, candidate := range candidates {
@@ -89,10 +104,7 @@ func ResolveOneShot(ctx context.Context, src lifecycle.Reader, system string) (O
 	if rule.Enabled != nil && !*rule.Enabled {
 		return route, errors.New("一次性任务已在运行规则中停用")
 	}
-	if scope != system {
-		group = ""
-	}
-	if err := checkOneShotRef(scope, group, rule.OneShotRef); err != nil {
+	if err := checkOneShotRef(systems, scope, rule.OneShotRef); err != nil {
 		return route, err
 	}
 	route.WorkflowRef = rule.OneShotRef

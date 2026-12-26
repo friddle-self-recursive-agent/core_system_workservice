@@ -7,10 +7,10 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 )
 
-func service(name, group string, directEdit bool) *Object {
+func service(name, parent string, directEdit bool) *Object {
 	spec := Map{"goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md"}
-	if group != "" {
-		spec["serviceGroup"] = group
+	if parent != "" {
+		spec["parent"] = parent
 	}
 	if directEdit {
 		spec["directEdit"] = true
@@ -39,14 +39,14 @@ func itoa(n int) string {
 func TestAssistanceDependenciesAndPlans(t *testing.T) {
 	ctx, r, read := fixture(t)
 	put(t, ctx, r,
-		service("a", "team", false), service("b", "team", false),
-		service("c", "other", false), service("d", "other", true), service("e", "third", false))
-	// Same system_group and directEdit reports are directly allowed.
+		service("a", "", false), service("b", "a", false),
+		service("c", "", false), service("d", "c", true), service("e", "", false))
+	// Same system tree scope and directEdit reports are directly allowed.
 	put(t, ctx, r, report(t, "a", "b", 1, assistance.StatusPending), report(t, "d", "c", 1, assistance.StatusPending),
 		report(t, "c", "e", 1, assistance.StatusPending), report(t, "b", "c", 2, assistance.StatusPending))
 	g := read()
-	if g.GroupOf("a") != "team" || g.GroupOf("c") != "other" || !g.DirectEditSystem("d") || g.DirectEditSystem("a") {
-		t.Fatalf("group/directEdit projection: %q %q %v %v", g.GroupOf("a"), g.GroupOf("c"), g.DirectEditSystem("d"), g.DirectEditSystem("a"))
+	if !g.SameSystemTree("a", "b") || g.SameSystemTree("c", "e") || !g.DirectEditSystem("d") || g.DirectEditSystem("a") {
+		t.Fatalf("tree/directEdit projection: %v %v %v %v", g.SameSystemTree("a", "b"), g.SameSystemTree("c", "e"), g.DirectEditSystem("d"), g.DirectEditSystem("a"))
 	}
 	st := g.AssistanceState()
 	if len(st.Pending["a"]) != 0 || len(st.Pending["d"]) != 0 {

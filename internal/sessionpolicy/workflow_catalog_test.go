@@ -12,12 +12,15 @@ type catalogSource struct{ policyObjects }
 
 func (c catalogSource) List(_ context.Context, kind, scope string) ([]*repository.Object, error) {
 	if kind == "ServiceDesc" {
-		return []*repository.Object{{Kind: kind, Name: "shop", Content: []byte("spec: {serviceGroup: team}")}}, nil
+		return []*repository.Object{
+			{Kind: kind, Name: "team", Content: []byte("metadata: {scope: team}\nspec: {}")},
+			{Kind: kind, Name: "shop", Content: []byte("metadata: {scope: shop}\nspec: {parent: team}")},
+		}, nil
 	}
 	return []*repository.Object{{Kind: "Workflow", Scope: "shop", Name: "old", ResourceVersion: 3}}, nil
 }
 func TestWorkflowCatalogKeepsScopeAndVersion(t *testing.T) {
-	binding := map[string]any{"sourceRef": "Workflow/shop/old", "sourceRevision": 3, "systemGroup": "team", "family": "simple-task"}
+	binding := map[string]any{"sourceRef": "Workflow/shop/old", "sourceRevision": 3, "system": "team", "family": "simple-task"}
 	rule := map[string]any{"type": "rule", "oneShotRef": "Workflow/global/simple-task", "legacyBindings": []any{binding}}
 	c := catalogSource{policyObjects{"RuleScheme/global/workflow_run_policy": rule}}
 	read := func() WorkflowCatalog { return ReadWorkflowCatalog(t.Context(), c) }
@@ -29,11 +32,11 @@ func TestWorkflowCatalogKeepsScopeAndVersion(t *testing.T) {
 		t.Fatal("stale binding")
 	}
 	binding["sourceRevision"] = 3
-	binding["systemGroup"] = "other"
+	binding["system"] = "other"
 	if len(read()) != 0 {
 		t.Fatal("foreign group")
 	}
-	binding["systemGroup"] = "team"
+	binding["system"] = "team"
 	rule["legacyBindings"] = []any{binding, binding}
 	if len(read()) != 0 {
 		t.Fatal("duplicate alias")
@@ -62,13 +65,13 @@ func TestWorkflowOwnerIsInstancePolicy(t *testing.T) {
 }
 
 func TestWorkflowDesignSectionsAreSeparateFromRunFamilies(t *testing.T) {
-	b := map[string]any{"sourceRef": "Workflow/shop/old", "sourceRevision": 3, "systemGroup": "team", "family": "simple-task", "designKey": "build"}
-	section := map[string]any{"key": "build", "scope": "system_group", "title": "开发"}
+	b := map[string]any{"sourceRef": "Workflow/shop/old", "sourceRevision": 3, "system": "team", "family": "simple-task", "designKey": "build"}
+	section := map[string]any{"key": "build", "scope": "system", "title": "开发"}
 	rule := map[string]any{"designSections": []any{section, map[string]any{"key": "update", "scope": "global", "title": "更新"}}, "legacyBindings": []any{b}}
 	c := catalogSource{policyObjects{lifecycle.WorkflowRunPolicyRef: rule}}
 	d := ReadWorkflowDirectory(t.Context(), c)
 	e := d.Entries["Workflow/shop/old"]
-	if len(d.Sections) != 2 || d.Sections[0].Group != "team" || d.Sections[1].Group != "" || e.KeyForDesign() != "team/build" || e.Key() != "team/simple-task" {
+	if len(d.Sections) != 2 || d.Sections[0].System != "team" || d.Sections[1].System != "" || e.KeyForDesign() != "team/build" || e.Key() != "team/simple-task" {
 		t.Fatalf("%+v", d)
 	}
 	b["sourceRevision"] = 4

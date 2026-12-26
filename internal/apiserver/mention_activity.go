@@ -195,7 +195,11 @@ func (view *mentionView) collect(items *[]mention, recent int64) func(string, st
 		if name == "" || system != "" && !v.system(system) {
 			return
 		}
-		*items = append(*items, mention{recent: recent, Kind: kind, Scope: scope, Name: name, Ref: kind + "/" + scope + "/" + name,
-			Title: truncateRunes(workflow.RedactSecrets(title), 250), System: system, Group: f.Systems[system].Group})
+		m := mention{recent: recent, Kind: kind, Scope: scope, Name: name, Ref: kind + "/" + scope + "/" + name,
+			Title: truncateRunes(workflow.RedactSecrets(title), 250), System: system}
+		if system != "" {
+			m.Systems = f.subtree(system)
+		}
+		*items = append(*items, m)
 	}
 }

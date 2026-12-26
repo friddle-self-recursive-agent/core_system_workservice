@@ -47,18 +47,18 @@ type mention struct {
 	bySystem   bool
 	indexed    bool
 	shared     bool
-	Kind       string  `json:"kind"`
-	Scope      string  `json:"scope"`
-	Name       string  `json:"name"`
-	Title      string  `json:"title,omitempty"`
-	System     string  `json:"system,omitempty"`
-	Group      string  `json:"system_group,omitempty"`
-	Ref        string  `json:"ref"`
-	Score      float64 `json:"score,omitempty"`
+	Kind       string   `json:"kind"`
+	Scope      string   `json:"scope"`
+	Name       string   `json:"name"`
+	Title      string   `json:"title,omitempty"`
+	System     string   `json:"system,omitempty"`
+	Ref        string   `json:"ref"`
+	Score      float64  `json:"score,omitempty"`
+	Systems    []string `json:"-"`
 }
 
 func (m mention) in(s sessionchat.Selection) bool {
-	return m.shared || (s.System == "" || s.System == m.System) && (s.Group == "" || s.Group == m.Group)
+	return m.shared || s.System == "" || slices.Contains(m.Systems, s.System)
 }
 func (m mention) indexKey() string {
 	return m.Kind + "/" + m.Scope + "/" + m.Name
@@ -115,7 +115,7 @@ func (ms *mentionSearch) serve(w http.ResponseWriter, r *http.Request, view stri
 		f := readSystemFacets(ctx, ms.d.objects, ms.d.sch)
 		systems := map[string]string{}
 		for name, sys := range f.Systems {
-			systems[name] = sys.Group
+			systems[name] = sys.Parent
 		}
 		choices := map[string][]mention{"agents": {}, "schemes": {}}
 		for kind, bucket := range map[string]string{schemelib.KindAgent: "agents", schemelib.KindChatModeScheme: "schemes", schemelib.KindChatScheme: "schemes"} {
@@ -136,7 +136,7 @@ func (ms *mentionSearch) serve(w http.ResponseWriter, r *http.Request, view stri
 		return
 	}
 	q := r.URL.Query()
-	sel := sessionchat.Selection{System: q.Get("system"), Group: q.Get("system_group")}
+	sel := sessionchat.Selection{System: q.Get("system")}
 	if ref := q.Get("ref"); ref != "" {
 		// Recheck typed tokens and cached selections before offering an operation.
 		view := &mentionView{ctx: ctx, f: readSystemFacets(ctx, ms.d.objects, ms.d.sch)}
@@ -220,7 +220,7 @@ func (ms *mentionSearch) find(items []mention, sel sessionchat.Selection, query 
 		}
 		alias := m.aliases
 		kind, name := strings.ToLower(m.Kind), strings.ToLower(m.Name)
-		match := strings.ToLower(m.Ref + " " + m.Title + " " + m.System + " " + m.Group + " " + alias)
+		match := strings.ToLower(m.Ref + " " + m.Title + " " + m.System + " " + alias)
 		all := true
 		for _, word := range words {
 			if !strings.Contains(match, word) {

@@ -30,8 +30,8 @@ spec:
     - {kind: Agent, storage: global/agents/<name>/agent.yaml}
 `)
 	objects := &fakeObjSrc{objs: []*repository.Object{
-		{Kind: "ServiceDesc", Scope: "orders", Name: "orders", ResourceVersion: 1, Content: []byte("spec: {serviceGroup: retail}")},
-		{Kind: "ServiceDesc", Scope: "billing", Name: "billing", Content: []byte("spec: {serviceGroup: finance}")},
+		{Kind: "ServiceDesc", Scope: "orders", Name: "orders", ResourceVersion: 1, Content: []byte("spec: {}")},
+		{Kind: "ServiceDesc", Scope: "billing", Name: "billing", Content: []byte("spec: {}")},
 		{Kind: "Agent", Scope: "global", Name: "writer", Content: []byte("spec: {eventScopes: [core]}")},
 		{Kind: "Agent", Scope: "global", Name: "hidden", Content: []byte("spec: {eventScopes: [devops]}")},
 	}}
@@ -146,8 +146,8 @@ spec:
 	if calls != 2 {
 		t.Fatalf("expected two cache partitions, got %d", calls)
 	}
-	sel := sessionchat.Selection{Group: "retail", System: "orders"}
-	objects.objs[0].Content = []byte("spec: {serviceGroup: retail, revision: latest}")
+	sel := sessionchat.Selection{System: "orders"}
+	objects.objs[0].Content = []byte("spec: {revision: latest}")
 	out, err := ms.resolve(request("limited", ""), sel, []string{"ServiceDesc/orders/orders"})
 	if err != nil || !strings.Contains(out.Sources[0].Text, "latest") {
 		t.Fatalf("not a live read: %v %v", out, err)

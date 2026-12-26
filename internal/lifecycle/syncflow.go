@@ -13,7 +13,8 @@ import (
 const SyncFlowPolicyName = "sync_flow_policy"
 
 // SyncFlowPolicy is the deterministic flow-control policy (no agent/LLM
-// decisions). It is resolved per system: system rule, group rule, then global.
+// decisions). It is resolved per system along the system tree: the system's
+// own rule, then each ancestor system, then global.
 type SyncFlowPolicy struct {
 	Enabled    *bool      `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	MaxSyncing int        `yaml:"maxSyncing,omitempty" json:"maxSyncing,omitempty"`
@@ -22,15 +23,15 @@ type SyncFlowPolicy struct {
 }
 
 // SyncWave groups systems that may be admitted together and gates the next
-// wave. Targets match system names, system groups or "*"; SystemGroup matches
-// the ServiceDesc group. Gate values: "", "all_insync", "integration_acceptance".
+// wave. Targets match a system name and its subtree or "*"; System matches the
+// same system subtree scope. Gate values: "", "all_insync", "integration_acceptance".
 type SyncWave struct {
-	ID          string   `yaml:"id,omitempty" json:"id,omitempty"`
-	Title       string   `yaml:"title,omitempty" json:"title,omitempty"`
-	Targets     []string `yaml:"targets,omitempty" json:"targets,omitempty"`
-	SystemGroup string   `yaml:"systemGroup,omitempty" json:"systemGroup,omitempty"`
-	MaxSyncing  int      `yaml:"maxSyncing,omitempty" json:"maxSyncing,omitempty"`
-	Gate        string   `yaml:"gate,omitempty" json:"gate,omitempty"`
+	ID         string   `yaml:"id,omitempty" json:"id,omitempty"`
+	Title      string   `yaml:"title,omitempty" json:"title,omitempty"`
+	Targets    []string `yaml:"targets,omitempty" json:"targets,omitempty"`
+	System     string   `yaml:"system,omitempty" json:"system,omitempty"`
+	MaxSyncing int      `yaml:"maxSyncing,omitempty" json:"maxSyncing,omitempty"`
+	Gate       string   `yaml:"gate,omitempty" json:"gate,omitempty"`
 }
 
 func (p *SyncFlowPolicy) maxSyncing() int {
@@ -73,20 +74,13 @@ func parseSyncFlowPolicy(obj *Object) *SyncFlowPolicy {
 }
 
 // SyncFlowPolicy resolves the most specific RuleScheme/<scope>/sync_flow_policy
-// for a system (system -> system group -> global). nil means legacy direct flow.
+// for a system: the system itself, then each ancestor system, then global.
+// nil means legacy direct flow.
 func (g *Graph) SyncFlowPolicy(system string) *SyncFlowPolicy {
 	if g == nil {
 		return nil
 	}
-	scopes := []string{}
-	if system != "" {
-		scopes = append(scopes, system)
-		if group := g.GroupOf(system); group != "" && group != system {
-			scopes = append(scopes, group)
-		}
-	}
-	scopes = append(scopes, "global")
-	for _, scope := range scopes {
+	for _, scope := range g.ScopeChain(system) {
 		if p := parseSyncFlowPolicy(g.objects["RuleScheme/"+scope+"/"+SyncFlowPolicyName]); p != nil {
 			return p
 		}
@@ -101,17 +95,22 @@ func (p *SyncFlowPolicy) WaveOf(g *Graph, system string) (int, *SyncWave) {
 	if p == nil {
 		return 0, nil
 	}
-	group := ""
-	if g != nil {
-		group = g.GroupOf(system)
+	covers := func(scope string) bool {
+		if scope == "" {
+			return false
+		}
+		if scope == system {
+			return true
+		}
+		return g != nil && g.SystemTree.Contains(scope, system)
 	}
 	for i := range p.Waves {
 		w := &p.Waves[i]
-		if w.SystemGroup != "" && w.SystemGroup == group && group != "" {
+		if covers(w.System) {
 			return i, w
 		}
 		for _, target := range w.Targets {
-			if target == "*" || target == system || (group != "" && target == group) {
+			if target == "*" || covers(target) {
 				return i, w
 			}
 		}

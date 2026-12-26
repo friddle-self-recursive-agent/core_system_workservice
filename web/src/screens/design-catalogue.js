@@ -45,8 +45,7 @@ export function designCatalogueHtml(data, filters) {
     const title = file.title || file.path.split('/').at(-1).replace(/\.md$/i, '');
     const ref = withDesignOrigin(designDocRoute(file), filters);
     const scope = designScopeLabel(file.scope);
-    const group = file.system_group !== 'ungrouped' ? file.system_group : '';
-    const meta = [...new Set([group, file.system, scope].filter(Boolean))].join(' · ');
+    const meta = [...new Set([file.system, scope].filter(Boolean))].join(' · ');
     const level = Math.min(4, Math.max(0, Number(file.depth)||0));
     return '<div class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
@@ -58,7 +57,7 @@ export function designCatalogueHtml(data, filters) {
         metadataTagHtml(tag, { route: tagRouteFor, defaultRelevance: data.tagRelevanceDefault, compact: true })).join('') +
         '</div>' : '') + '</div>';
   });
-  const filtered = filters.q || filters.scope || filters.system_group || filters.system || filters.tag || filters.docType || filters.disabled;
+  const filtered = filters.q || filters.scope || filters.system || filters.tag || filters.docType || filters.disabled;
   const reset = filtered
     ? '<a class="btn btn-ghost sm dd-reset" href="#/designdoc?all=1">' + esc(tr('清除筛选')) + '</a>' : '';
   return designFiltersHtml(data, filters) +

@@ -157,9 +157,9 @@ func ReviewedStage(ctx context.Context, src Reader, scope, name, system, stage, 
 	if len(parts) != 3 || parts[0] != schemelib.KindSystemScheme || parts[1] != system || !slug.MatchString(system) {
 		return nil, fmt.Errorf("工作流输入的系统方案不匹配")
 	}
-	groups, err := LoadWorkflowGroups(ctx, src)
-	if err != nil || groups.Owners[system] != system || !groups.Groups[scope] || groups.Members[system] != scope {
-		return nil, fmt.Errorf("工作流与系统不在同一已登记系统组")
+	systems, err := LoadWorkflowSystems(ctx, src)
+	if err != nil || !systems.Covers(scope, system) {
+		return nil, fmt.Errorf("工作流作用域 %s 未覆盖已登记系统 %s 的子树", scope, system)
 	}
 	scheme, err := src.Get(ctx, parts[0], parts[1], parts[2])
 	if err != nil || scheme == nil || scheme.ResourceVersion < 1 || versions[schemeRef] != scheme.ResourceVersion {

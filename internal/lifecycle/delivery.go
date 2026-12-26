@@ -94,7 +94,7 @@ func (g *Graph) configureDelivery(p *Plan, schemeRef string) {
 		if shared {
 			system = s.System
 			var err error
-			flow, err = expandStageWorkflow(flow, g.objects[schemeRef], system, s.Kind, s.SystemGroup != "" && s.SystemGroup == flow.Scope)
+			flow, err = expandStageWorkflow(flow, g.objects[schemeRef], system, s.Kind, s.SystemScope != "" && s.SystemScope == flow.Scope)
 			if err != nil {
 				p.Blockers = append(p.Blockers, key+" · "+err.Error())
 				continue

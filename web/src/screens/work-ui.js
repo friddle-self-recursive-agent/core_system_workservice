@@ -1,6 +1,7 @@
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
+import { systemTreeLabel, systemTreeOrder } from '../core/system-tree.js';
 
 const t = key => esc(tr(key));
 const names = {scope:'Scope', system:'系统', tag:'标签', category:'分类', source:'来源'};
@@ -9,13 +10,22 @@ const sourceNames = {workflow:'Workflow', chat:'Chat', manual:'手动', unknown:
 export function workFilters(values, facets = {}, keys = ['scope','system','tag']) {
   return keys.map(key => {
     const value = values[key] || '';
-    const options = Object.keys(facets?.[key] || {}).sort();
+    let options = Object.keys(facets?.[key] || {}).sort();
+    let labels = facets?.[key] || {};
+    if (key === 'system' && values.systems) {
+      const allowed = new Set(options);
+      const ordered = systemTreeOrder(values.systems).filter(row => allowed.has(row.name));
+      const rest = options.filter(name => !ordered.some(row => row.name === name));
+      options = [...ordered.map(row => row.name), ...rest];
+      labels = Object.fromEntries(options.map(name => [name, ordered.find(row => row.name === name)
+        ? systemTreeLabel(ordered.find(row => row.name === name)) : (labels[name] || name)]));
+    }
     if (key==='source') return `<label>${t(names[key])}<select name="source" class="inp">
       <option value="">${t('全部')}</option>${Object.entries(sourceNames).map(([k,v]) =>
         `<option value="${k}"${value===k?' selected':''}>${t(v)}</option>`).join('')}</select></label>`;
     return `<label>${t(names[key])}<input class="inp" type="search" name="${key}" list="work-${key}"
       placeholder="${t('全部')}" value="${esc(value)}" autocomplete="off"></label>
-      <datalist id="work-${key}">${options.map(v=>`<option value="${esc(v)}">${facets[key][v]}</option>`).join('')}</datalist>`;
+      <datalist id="work-${key}">${options.map(v=>`<option value="${esc(v)}">${esc(labels[v])}</option>`).join('')}</datalist>`;
   }).join('');
 }
 

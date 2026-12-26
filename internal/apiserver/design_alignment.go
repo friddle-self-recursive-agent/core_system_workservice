@@ -13,6 +13,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -62,6 +63,7 @@ func registerDocAlignment(mux *http.ServeMux, docs DesignDocs, objects ObjectSou
 			}
 		}
 		if system == "" && repo == "" {
+			parents := map[string]string{}
 			if objects != nil {
 				rows, err := objects.List(r.Context(), schemelib.KindServiceDesc, "")
 				if err != nil && !errors.Is(err, repository.ErrNotRegistered) {
@@ -69,13 +71,16 @@ func registerDocAlignment(mux *http.ServeMux, docs DesignDocs, objects ObjectSou
 					return
 				}
 				for _, o := range rows {
-					if _, ok := systems[o.Name]; !ok && docalign.ValidSystem(o.Name) {
-						systems[o.Name] = []string{}
+					if docalign.ValidSystem(o.Name) {
+						if _, ok := systems[o.Name]; !ok {
+							systems[o.Name] = []string{}
+						}
+						parents[o.Name] = lifecycle.ServiceParent(o.Content)
 					}
 				}
 			}
 			sort.Strings(repos)
-			writeJSON(w, 200, map[string]any{"repos": repos, "systems": systems})
+			writeJSON(w, 200, map[string]any{"repos": repos, "systems": systems, "systemTree": parents})
 			return
 		}
 		if !docalign.ValidSystem(system) {
@@ -120,7 +125,7 @@ func registerDocAlignment(mux *http.ServeMux, docs DesignDocs, objects ObjectSou
 			if side, err := docs.ReadSidecar(repo, f.Path+".metadatainfo"); err == nil && side != nil {
 				sidecar = side.ContentStr
 			}
-			desc := contextidx.DescribeRepoDesignDoc(repo, f.Path, catalogDocBytes(doc))
+			desc := contextidx.DescribeDesignDoc(f.Path, catalogDocBytes(doc))
 			snap := designSnapshotOf(drafts, repo, f.Path, desc.DocType, sidecar, doc.Sha)
 			sources = append(sources, docalign.Source{Path: f.Path, SHA: doc.Sha, Content: string(catalogDocBytes(doc)), Reference: snap.ReferenceOnly || snap.DocScope == "devops"})
 		}

@@ -30,13 +30,11 @@ const DesignDocKind = "DesignDoc"
 
 // Keep the declared ownership separate from editable tags and storage scope.
 type DesignOwner struct {
-	StorageSystem string   `json:"-"`
-	Summary       string   `json:"-"`
-	DocType       string   `json:"docType,omitempty"`
-	System        string   `json:"system,omitempty"`
-	SystemGroup   string   `json:"system_group,omitempty"`
-	DocScope      string   `json:"docScope,omitempty"`
-	Environments  []string `json:"environments,omitempty"`
+	Summary      string   `json:"-"`
+	DocType      string   `json:"docType,omitempty"`
+	System       string   `json:"system,omitempty"`
+	DocScope     string   `json:"docScope,omitempty"`
+	Environments []string `json:"environments,omitempty"`
 }
 
 // DesignFile 设计文档清单行（docrepo.File 的窄口投影，装配层适配注入）。
@@ -67,7 +65,7 @@ func designIndexedPath(path string) bool {
 	if strings.HasPrefix(p, "rule/") || strings.HasPrefix(p, "concepts/") || strings.HasPrefix(p, "connector-design/") {
 		return true
 	}
-	return (strings.HasPrefix(p, "systems/") || strings.HasPrefix(p, "system_groups/") || strings.HasPrefix(p, "system_group/")) && strings.Contains(p, "/docs/")
+	return strings.HasPrefix(p, "systems/") && strings.Contains(p, "/docs/")
 }
 
 // ParseDesignDoc 设计文档 markdown → 索引条目（kind=Doc，scope=design/<repo>，name=仓内路径）。
@@ -93,8 +91,8 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	// 路径分类 tag（rule/concepts/systems——装配器 ruleRefs 名字形态同源）。
 	d.Tags = append(d.Tags, Tag{Tag: strings.Split(name, "/")[0], TagType: "area"})
 	// frontmatter docType tag（rule_eng.md docType: Rule → doc:rule）。
-	info := DescribeRepoDesignDoc(repo, path, content)
-	d.DesignOwner = DesignOwner{Summary: info.Summary, StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup, DocScope: info.DocScope, Environments: info.Environments}
+	info := DescribeDesignDoc(path, content)
+	d.DesignOwner = DesignOwner{Summary: info.Summary, DocType: info.DocType, System: info.System, DocScope: info.DocScope, Environments: info.Environments}
 	if dt := info.DocType; dt != "" {
 		d.Tags = append(d.Tags, Tag{Tag: strings.ToLower(dt), TagType: "doc"})
 	}
@@ -102,8 +100,6 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 		d.Title = info.Title
 		if info.System != "" {
 			d.Tags = append(d.Tags, Tag{Tag: info.System, TagType: "system"})
-		} else if info.SystemGroup != "" {
-			d.Tags = append(d.Tags, Tag{Tag: info.SystemGroup, TagType: "system_group"})
 		}
 		d.Tags = uniqueTags(d.Tags)
 		d.Keywords = append(d.Keywords, Tokenize(string(content))...)
@@ -260,7 +256,7 @@ type environmentsSource interface {
 }
 
 func designEnvironmentsOf(src DesignSource, repo, path string, content []byte) []string {
-	info := DescribeRepoDesignDoc(repo, path, content)
+	info := DescribeDesignDoc(path, content)
 	seen := map[string]bool{}
 	var out []string
 	add := func(list []string) {
@@ -285,7 +281,7 @@ func designDocScopeOf(src DesignSource, repo, path string, content []byte) strin
 			return strings.ToLower(v)
 		}
 	}
-	info := DescribeRepoDesignDoc(repo, path, content)
+	info := DescribeDesignDoc(path, content)
 	return strings.ToLower(strings.TrimSpace(info.DocScope))
 }
 
@@ -296,7 +292,7 @@ func designStatusOf(src DesignSource, repo, path string, content []byte) string 
 		}
 	}
 	docType, _, _ := yamldoc.DocumentClass(content)
-	info := DescribeRepoDesignDoc(repo, path, content)
+	info := DescribeDesignDoc(path, content)
 	if docType == "" {
 		docType = info.DocType
 	}

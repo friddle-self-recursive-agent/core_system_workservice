@@ -73,7 +73,7 @@ spec:
         #   type=connectOps  name **必须 github.<owner>/<repo>**（裸名=拒绝：定位不到来源，安装器无从 clone/注册）
         #   type=interface   兼容旧形态（等价旧 {interface, version, level}）
         externalRefs: "?[]{capabilities: []string}"     # 按能力引用 WorkService
-        serviceGroup: "?string"                       # 系统管理目录按 system_group → 系统展示。每个系统至多一组，缺省归入「未分组」，Scope 独立筛选。
+        parent: "?string"                             # 上级系统名（空=系统树根）。系统自身以 parent 组成树；子级由各声明的 parent 反查；挂在该系统的资料、工作流作用域、规则与并发限制覆盖它和全部后代；默认最多 6 层，可经 spec.runtime.systemTree.maxDepth 设置。
         permissionRole: "?string"
         ops: "?[]{op: string, params: ?map, idempotent: ?bool, job: ?string}"
         instances: "[]{name: string, agentRefs: []ref}"
@@ -703,6 +703,10 @@ spec:
   # 五、运行时
   # ============================================================
   runtime:
+    systemTree:                        # 系统树（parent/child）层级上限（根=1；默认 6，经 /v1/scheme/tunable 热调）
+      maxDepth: 6
+    docHierarchy:                      # 系统内设计文档 parentRef 层级上限（根=1；默认 6，经 /v1/scheme/tunable 热调）
+      maxDepth: 6
     approval:
       # 仅供展示。六个字段各出现一次，缺少字段时沿用内置模板。
       reviewTemplate: |-
@@ -912,8 +916,7 @@ spec:
       metadata.digest: "?string"          # 一句话标题+描述（检索列表展示用）
       metadata.level: "?L0|L1|L2|L3|L4"   # 文档分级（L0 宪法刚性保底≥95 / L1 概念 / L2 运行时设计 / L3 证据 / L4 笔记）
       metadata.module: "?string"          # 主模块（单值；跨模块关系走 tags）
-      metadata.system_group: "?string"    # 组级共享资料，默认目录 system_groups/<组名>/docs/
-      metadata.system: "?string"          # 系统专用资料，默认目录 systems/<系统名>/docs/
+      metadata.system: "?string"          # 归属系统，默认目录 systems/<系统名>/docs/；该系统及全部后代共享这份资料（系统子树继承）
       metadata.parentRef: "?ref"         # 唯一上级文档，子级由目录反查
       metadata.trace: "?{requires: ?[]DocType, implements: ?[]{doc, sections?, designRev?}, verifies: ?[]{doc, sections?, targetRev?}, implemented_by: ?[]{doc, instance, sections?, status: synced|stale}, verified_by: ?[]{doc, instance, sections?, status: synced|stale}}"   # ServiceDesc 设计文档 ↔ ServiceInstance 实现/验证文档的 1:N [metadata 关联] 双向追踪（R-DOC-9）
     context:                         # 上下文装配与三段式自演化（concepts/context.md；R-CTX 底座规则；索引/缓存为派生物可重建）

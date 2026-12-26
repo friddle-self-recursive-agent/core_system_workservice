@@ -99,7 +99,6 @@ func (f *docFeatureFixture) seedSystem(t *testing.T, name string, environments .
 	t.Helper()
 	spec := map[string]any{
 		"initialState": "insync", "goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md",
-		"serviceGroup": "team",
 	}
 	if len(environments) > 0 {
 		list := make([]any, 0, len(environments))

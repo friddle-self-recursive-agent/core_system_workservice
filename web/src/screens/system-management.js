@@ -13,7 +13,7 @@ const systemCount = count => count === 1 ? t('1 个系统') : count + t(' 个系
 const options = (values, selected) => sortedNames(values).map(v =>
   `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const url = args => '#' + '/' + esc(listRoute('concepts', args));
-const filters = ({scope='', system_group='', q='', state=''}) => ({scope, system_group, q, state});
+const filters = ({scope='', q='', state=''}) => ({scope, q, state});
 const assistSuffix = s => {
   if (s.state !== 'depending') return '';
   const version = s.assistVersion ? ' v' + Number(s.assistVersion) : '';
@@ -27,7 +27,8 @@ export function systemRows(data, facets) {
   const labels = new Map((data.lifecycle?.states || []).map(r => [r.state, r.label]));
   return (data.systems || []).map(s => {
     const f = facets?.systems?.[s.name] || {};
-    return {...s, group:f.system_group || s.system_group || '', scopes:sortedNames(f.scopes?.length ? f.scopes : [s.scope]),
+    return {...s, parent:f.parent ?? s.parent ?? '', children:f.children || s.children || [], depth:f.depth || s.depth || 1,
+      scopes:sortedNames(f.scopes?.length ? f.scopes : [s.scope]),
       activity:activityLabel(s), stateLabel:labels.get(s.state) || f.stateLabel};
   });
 }
@@ -36,34 +37,43 @@ export function directory(rows, entry, unavailable) {
   const f = filters(entry);
   return `<div class="sm-filters">
     <label>Scope<select class="inp" data-filter="scope"><option value="">全部 Scope</option>${options([...rows.flatMap(s=>s.scopes), f.scope], f.scope)}</select></label>
-    <label>${esc(t('系统组'))}<select class="inp" data-filter="system_group"><option value="">${esc(t('全部系统组'))}</option>${options([...rows.map(s=>s.group),f.system_group],f.system_group)}</select></label>
     <label>系统状态<select class="inp" data-filter="state"><option value="">全部状态</option>${options([...rows.map(s=>s.state),f.state],f.state)}</select></label>
     <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
     <button class="btn btn-secondary" data-clear-filters>清空筛选</button>
     <span data-count aria-live="polite"></span></div>
-    ${unavailable ? '<p class="note">系统分组读取失败，可刷新重试。</p>' : ''}
+    ${unavailable ? '<p class="note">系统列表读取失败，可刷新重试。</p>' : ''}
     <div class="sm-list" data-directory></div>`;
 }
 
-function groupedSystems(results, criteria) {
+export function systemTreeRows(results, criteria) {
   if (!results.length) return '<p class="sm-empty">没有匹配的系统，请调整筛选条件。</p>';
-  const groups = new Map();
-  for (const system of results) {
-    if (!groups.has(system.group)) groups.set(system.group, []);
-    groups.get(system.group).push(system);
+  const byName = new Map(results.map(s => [s.name, s]));
+  const children = new Map();
+  const roots = [];
+  for (const row of results) {
+    const parent = row.parent && byName.has(row.parent) ? row.parent : '';
+    if (parent) {
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(row);
+    } else {
+      roots.push(row);
+    }
   }
-  const names = sortedNames([...groups.keys()]);
-  if (groups.has('')) names.push('');
-  return names.map(name => {
-    const members = groups.get(name);
-    return `<details class="sm-group" open>
-      <summary><strong>${esc(name || t('未分组'))}</strong><span>${esc(systemCount(members.length))}</span></summary>
-      ${members.map(s => `<a class="sm-link" href="${url({...criteria,system:s.name})}">
-        <strong>${esc(s.name)}</strong><small>${esc(s.scopes.join(' · ') || '—')}</small>
-        <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span><span aria-hidden="true">›</span>
-      </a>`).join('')}
+  const byNameOrder = (a, b) => a.name.localeCompare(b.name);
+  roots.sort(byNameOrder);
+  const rowHtml = (row, depth) => `<a class="sm-link" href="${url({...criteria,system:row.name})}">
+      <strong>${esc(row.name)}</strong><small>${esc(row.scopes.join(' · ') || '—')}</small>
+      <span class="sys-state" data-status="${esc(row.state)}">${esc(label(row))}</span><span aria-hidden="true">›</span>
+    </a>`;
+  const render = (row, depth) => {
+    const kids = (children.get(row.name) || []).sort(byNameOrder);
+    if (!kids.length) return `<div class="sm-node" data-depth="${depth}">${rowHtml(row, depth)}</div>`;
+    return `<details class="sm-node sm-group" open data-depth="${depth}">
+      <summary>${rowHtml(row, depth)}</summary>
+      <div class="sm-children" data-depth="${depth + 1}">${kids.map(k => render(k, depth + 1)).join('')}</div>
     </details>`;
-  }).join('');
+  };
+  return roots.map(r => render(r, 0)).join('');
 }
 
 export function bindDirectory(root, rows) {
@@ -71,9 +81,9 @@ export function bindDirectory(root, rows) {
   const draw = (sync = true) => {
     const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
     const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) && (!f.state || s.state===f.state) &&
-      (!f.system_group || s.group === f.system_group) && s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
+      s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
     root.querySelector('[data-count]').textContent = `${results.length} / ${systemCount(rows.length)}`;
-    root.querySelector('[data-directory]').innerHTML = groupedSystems(results, f);
+    root.querySelector('[data-directory]').innerHTML = systemTreeRows(results, f);
     if (sync && globalThis.location?.hash?.startsWith('#/concepts')) {
       globalThis.history?.replaceState(globalThis.history.state, '', '#/' + listRoute('concepts',f));
     }
@@ -109,7 +119,7 @@ export function systemDetail(s, entry, rules, plan, operations) {
     <section class="sm-summary">
     <div class="cg-bar"><h2>${esc(s.name)}</h2>
       <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
-    <p>系统组　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
+    <p>上级系统　${s.parent ? `<a class="lk" href="${url({...filters(entry), system:s.parent})}">${esc(s.parent)}</a>` : '无（根系统）'}　·　下级系统　${(s.children || []).length ? (s.children || []).map(c => `<a class="lk" href="${url({...filters(entry), system:c})}">${esc(c)}</a>`).join('、') : '无'}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
     ${systemEnvironmentsHtml(s.environments)}
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
     ${s.state==='waiting' ? `<p class="sm-reason sm-queue" data-system-queue>${esc(t('等待同步'))} · ${esc(t('波次'))} ${esc(s.wave || '—')} · ${esc(t('队列'))} ${esc(String(s.queuePosition ?? '—'))} · ${esc(t('合并修订'))} ${esc(String(s.queuedRevisions ?? 0))}${s.latestRevision ? ` · ${esc(String(s.latestRevision).slice(0, 12))}` : ''}</p>` : ''}
@@ -138,7 +148,7 @@ function workflowPanel(data,s) {
   const entries=new Set((data.nodes || []).filter(n=>n.kind==='Workflow' && n.owner===s.name).map(n=>n.id));
   const shared=new Map();
   const labels={bootstrap:'初始化',development:'开发',operations:'维护',deployment:'部署',verification:'验证'};
-  const bindings=data.groupWorkflows?.[s.group];
+  const bindings=data.systemWorkflows?.[s.name];
   for(const [stage,label] of Object.entries(labels)) {
     const refs=bindings?.[stage] || [];
     for(const ref of refs) {
@@ -154,7 +164,7 @@ function workflowPanel(data,s) {
     (Array.from(entries).sort().map(ref=>{
       const parts=ref.split('/');
       return `<div class="sm-row"><a class="lk" href="#/obj/${parts.map(encodeURIComponent).join('/')}">${esc(ref)}</a>
-        ${shared.has(ref) ? `<span class="faint">${esc(t('系统组默认')+' · '+shared.get(ref).join('、'))}</span>` : ''}
+        ${shared.has(ref) ? `<span class="faint">${esc(t('系统子树默认')+' · '+shared.get(ref).join('、'))}</span>` : ''}
         <a class="btn btn-secondary sm" href="#/workflows?system=${encodeURIComponent(s.name)}&amp;wf=${encodeURIComponent(parts.at(-1))}">查看运行</a></div>`;
     }).join('') || '<p>暂无关联的工作流。</p>');
 }

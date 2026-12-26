@@ -323,15 +323,15 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		} else {
 			// Wait before reserving a repository or starting an attempt clock.
 			if p.Loop != nil {
-				group, err := g.FullGroup(p.Loop.System)
+				scope, err := g.FullSubtree(p.Loop.System)
 				if err != nil {
 					return nil, err
 				}
-				if group != "" {
+				if scope != "" {
 					if step.Run != 0 || step.State != schemelib.StageStateAwaitingApproval {
-						return nil, fmt.Errorf("等待系统组 %s 的并发名额，请稍后再试", group)
+						return nil, fmt.Errorf("等待系统 %s 子树的并发名额，请稍后再试", scope)
 					}
-					wait := "system_group/" + group
+					wait := "system_capacity/" + scope
 					if sub == nil && step.WaitingFor == wait {
 						return nil, nil
 					}

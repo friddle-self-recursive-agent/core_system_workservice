@@ -10,7 +10,7 @@ const waiting = {
 // The lifecycle goal stays in effect while a stopped run awaits a decision.
 export function activityLabel(system) {
   if (system.state !== 'syncing') return '';
-  if (system.waitingFor?.startsWith('system_group/')) return t('等待并发名额');
+  if (system.waitingFor?.startsWith('system_capacity/')) return t('等待并发名额');
   const stage = system.stageState;
   if (system.preapproved && system.planPhase==='NeedsReview') return t('已审核，等待执行');
   if (system.planPhase==='Planned') return t(waiting.Planned);

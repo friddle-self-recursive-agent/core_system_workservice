@@ -17,7 +17,7 @@ import (
 // BootstrapProfile is installed by the instance operator. Neither request bodies
 // nor editable design documents may choose commands, credentials or target agents.
 type BootstrapProfile struct {
-	Group          string
+	SystemScope    string `json:"systemScope"`
 	Repository     string
 	Directories    []string
 	EnvironmentRef string
@@ -65,11 +65,11 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	base := g.Object(id)
 	spec := g.specs[id]
 	source := mapping(spec[schemelib.SystemSchemeFieldSource])
-	if base == nil || base.Kind != schemelib.KindSystemScheme || base.Scope != sys.Name || b.Group == "" || b.Group != text(g.specs[sys.Root][schemelib.ServiceDescFieldServiceGroup]) ||
+	if base == nil || base.Kind != schemelib.KindSystemScheme || base.Scope != sys.Name || sys.Parent == "" || b.SystemScope != sys.Parent ||
 		!slug.MatchString(b.Repository) || b.Repository != text(source[schemelib.BootstrapSourceFieldProposedRepository]) ||
 		len(b.Directories) == 0 || !slices.Equal(b.Directories, stringsOf(source[schemelib.BootstrapSourceFieldProposedDirectories])) ||
 		!strings.HasPrefix(b.EnvironmentRef, "DesignDoc/") || !slug.MatchString(b.Namespace) || !slug.MatchString(b.Domain) {
-		p.Blockers = append(p.Blockers, "初始化配置与系统归属、源码范围或测试环境不符")
+		p.Blockers = append(p.Blockers, "初始化配置与系统上级归属、源码范围或测试环境不符")
 		return
 	}
 	bindings := Map{}
@@ -161,7 +161,7 @@ func (g *Graph) prepareBootstrap(p *Plan, sys System, id string) {
 	p.objects = append(writes, &next)
 	p.Stages = stages
 	p.BindingDigest = Hash(b)
-	p.Changes = append(p.Changes, fmt.Sprintf("bootstrap · %s · %s/%s · %s · %s", b.EnvironmentRef, b.Group, b.Repository, b.Domain, b.Namespace))
+	p.Changes = append(p.Changes, fmt.Sprintf("bootstrap · %s · %s/%s · %s · %s", b.EnvironmentRef, b.SystemScope, b.Repository, b.Domain, b.Namespace))
 	for _, o := range p.objects {
 		p.Changes = append(p.Changes, "初始化 "+ID(o))
 	}

@@ -6,7 +6,7 @@ import { listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 
 const pages = new Map();
 // disabled=1：只看已停用文档（停用文档缺省不进目录与搜索——这是找回并恢复它们的入口）。
-const keys = ['q', 'cursor', 'scope', 'system_group', 'system', 'tag', 'docType', 'disabled'];
+const keys = ['q', 'cursor', 'scope', 'system', 'tag', 'docType', 'disabled'];
 
 function storageKey(part = 'filters') {
   const user = JSON.parse(explicitSubjectJson() || '{}').user || '';
@@ -27,10 +27,10 @@ export function saveTagRailCollapsed(collapsed) {
   } catch { /* The in-page toggle also works with storage disabled. */ }
 }
 
-// docType/system_group/disabled 只在取值非空时入筛选对象（未启用停用视图时不带 disabled 键——
+// docType/disabled 只在取值非空时入筛选对象（未启用停用视图时不带 disabled 键——
 // 路由、查询与既有调用方看到的筛选形态保持不变）。
 function pick(params) {
-  return Object.fromEntries(keys.filter(key => !['docType', 'system_group', 'disabled'].includes(key) || params?.[key])
+  return Object.fromEntries(keys.filter(key => !['docType', 'disabled'].includes(key) || params?.[key])
     .map(key => [key, typeof params?.[key] === 'string' ? params[key] : '']));
 }
 

@@ -50,7 +50,7 @@ test('agent picker omits temporary schemes, preserves scope and targets a single
   const agent = { ref:'Agent/global/june', name:'june', scope:'global' };
   const scheme = { ref:'ChatScheme/global/brief', name:'brief', scope:'global' };
   const { root, win, mount } = setup(t, {
-    async request() { return { ok:true, data:{agents:[agent], schemes:[scheme], systems:{orders:'retail',billing:'finance'}} }; },
+    async request() { return { ok:true, data:{agents:[agent], schemes:[scheme], systems:{orders:'',billing:''}} }; },
     async contextFind(q,k,opts) { calls.push([q,k,opts]); return { ok:true, data:{hits:[{ref:'Run/build/1'},agent]} }; },
   });
   chatDraft().options = { override: scheme.ref };
@@ -73,11 +73,11 @@ test('agent picker omits temporary schemes, preserves scope and targets a single
     }
     form.dispatchEvent(new win.Event('submit',{cancelable:true}));
   }
-  await pick('scope', {group:'retail',system:'orders'});
+  await pick('scope', {system:'orders'});
   await pick('agent', {agent:agent.ref});
   input('帮我问@agent');
   await wait(170);
-  assert.deepEqual(calls,[['agent',50,{view:'mentions',system:'orders',system_group:'retail'}]]);
+  assert.deepEqual(calls,[['agent',50,{view:'mentions',system:'orders'}]]);
   assert.equal(root.querySelectorAll('[role=option]').length, 1);
   for(const key of ['ArrowDown','Enter']) ta.dispatchEvent(new win.KeyboardEvent('keydown',{key,cancelable:true}));
   assert.equal(ta.value,'帮我问@{Agent/global/june} ');
@@ -87,7 +87,7 @@ test('agent picker omits temporary schemes, preserves scope and targets a single
   assert.equal(composerOptions(root).toAgent,undefined);
   await root.querySelector('.mention-link').onclick();
   const options = composerOptions(root);
-  assert.deepEqual(options,{selection:{agentRef:agent.ref,system:'orders',system_group:'retail'},toAgent:agent.ref});
+  assert.deepEqual(options,{selection:{agentRef:agent.ref,system:'orders'},toAgent:agent.ref});
   composerSent(root,options);
   assert.deepEqual(composerOptions(root),{});
 });

@@ -35,7 +35,7 @@ func accountFixture() (workFixture, workflow.NodeView) {
 		poolRef:                   "{type: provider, fallback: empty, members: [{ref: Provider/global/model-one, labels: {state: paused}}, {ref: Provider/global/model-two, labels: {state: active}}]}",
 		ruleRef:                   "{target: provider, filter: {healthyOnly: true, matchLabels: {state: active}}, strategy: roundRobin}",
 		"ConnectorOps/global/dsh": "{mode: cli, ops: [dsh-exec], config: {agentAuthScheme: bearer, chrootImage: worker, binary: /bin/false}}",
-		accountOne:                "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:one'}}, config: {baseUrl: 'https://model.example/v1', defaultModel: flash, system_group: dev}}",
+		accountOne:                "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:one'}}, config: {baseUrl: 'https://model.example/v1', defaultModel: flash, system: dev}}",
 	}
 	f[accountTwo] = strings.Replace(f[accountOne], "secret:one", "secret:two", 1)
 	return f, workflow.NodeView{Unit: "agent", AgentRef: "Agent/global/worker", AgentWorkRef: "WorkScheme/global/default"}
@@ -127,7 +127,7 @@ func TestModelPoolRejectsInvalidBinding(t *testing.T) {
 		{ruleRef, "healthyOnly: true", "healthyOnly: false"}, {ruleRef, "roundRobin", "random"},
 		{ruleRef, "state: active", "state: [active]"}, {ruleRef, "matchLabels", "misspelled"},
 		{accountTwo, "model.example", "other.example"}, {accountTwo, "external", "trusted"},
-		{accountTwo, "defaultModel: flash", "defaultModel: other"}, {accountTwo, "system_group: dev", "system_group: other"},
+		{accountTwo, "defaultModel: flash", "defaultModel: other"}, {accountTwo, "system: dev", "system: other"},
 		{accountTwo, "ConnectorOps/global/dsh", "ConnectorOps/global/other"}, {accountTwo, "config: {", "config: {credentialFiles: {kubeconfig: 'secret:other'}, "},
 		{accountTwo, "secret:two", "env:other"}, {"Agent/global/worker", "Selector/global/ready", "Selector/global/missing"},
 	} {

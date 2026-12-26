@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,13 +16,19 @@ func (g *Graph) Reports() []assistance.Report {
 	return append([]assistance.Report(nil), g.reports...)
 }
 
-// GroupOf returns the declared system_group of a registered system, if any.
-func (g *Graph) GroupOf(name string) string {
-	sys, ok := g.bySystem[name]
-	if !ok || sys.Source != schemelib.KindServiceDesc {
-		return ""
+// SameSystemTree reports whether two registered systems share a system tree
+// scope (one is the other's ancestor, or they share an ancestor).
+func (g *Graph) SameSystemTree(a, b string) bool {
+	if a == "" || b == "" || !g.SystemTree.Has(a) || !g.SystemTree.Has(b) {
+		return false
 	}
-	return g.groupOf(sys)
+	chainB := g.SystemTree.Chain(b)
+	for _, scope := range g.SystemTree.Chain(a) {
+		if slices.Contains(chainB, scope) {
+			return true
+		}
+	}
+	return false
 }
 
 // DirectEditSystem reports whether the ServiceDesc opted into direct edits
@@ -50,8 +57,7 @@ func (g *Graph) skipAssistanceReport(r assistance.Report) bool {
 	if o := g.objects[target.Root]; o != nil && assistance.DirectEdit(o.Content) {
 		return true // framework/shared library exception
 	}
-	tg, sg := g.groupOf(target), g.groupOf(source)
-	return tg != "" && tg == sg // same system_group can edit directly
+	return g.SameSystemTree(target.Name, source.Name)
 }
 
 // CompletedAssistVersions derives the highest completed assistance run version

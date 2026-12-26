@@ -78,10 +78,10 @@ func (l *systemLifecycle) assistantReportPolicy(sub permission.Subject, o *repos
 	if workflowScope == "" {
 		workflowScope = sub.Workflow
 	}
-	decision := assistance.EvaluateAccess(&sub, l.o.perm, spec.Target, g.GroupOf(spec.Target), workflowScope, g.DirectEditSystem(spec.Target))
-	if !decision.Direct && g.GroupOf(spec.Target) != "" && g.GroupOf(spec.Target) == g.GroupOf(spec.Source) {
+	decision := assistance.EvaluateAccess(&sub, l.o.perm, spec.Target, g.SystemTree.Chain(spec.Target), workflowScope, g.DirectEditSystem(spec.Target))
+	if !decision.Direct && spec.Source != "" && g.SameSystemTree(spec.Target, spec.Source) {
 		decision = assistance.AccessDecision{Direct: true, Action: assistance.ActionDirect,
-			Reason: "目标与来源系统属于同一系统组 " + g.GroupOf(spec.Target) + "，同组内可直接修改"}
+			Reason: "目标与来源系统同属系统子树，可直接修改"}
 	}
 	if decision.Direct {
 		return errors.New("无需协助：" + decision.Reason + "；请直接修改，不进入 depending")
@@ -244,13 +244,13 @@ func (l *systemLifecycle) editAccess(w http.ResponseWriter, r *http.Request) {
 	if workflowScope == "" {
 		workflowScope = sub.Workflow
 	}
-	decision := assistance.EvaluateAccess(sub, l.o.perm, q.System, g.GroupOf(q.System), workflowScope, g.DirectEditSystem(q.System))
-	if !decision.Direct && q.Source != "" && g.GroupOf(q.System) != "" && g.GroupOf(q.System) == g.GroupOf(q.Source) {
+	decision := assistance.EvaluateAccess(sub, l.o.perm, q.System, g.SystemTree.Chain(q.System), workflowScope, g.DirectEditSystem(q.System))
+	if !decision.Direct && q.Source != "" && g.SameSystemTree(q.System, q.Source) {
 		decision = assistance.AccessDecision{Direct: true, Action: assistance.ActionDirect,
-			Reason: "目标与来源系统属于同一系统组 " + g.GroupOf(q.System) + "，同组内可直接修改"}
+			Reason: "目标与来源系统同属系统子树，可直接修改"}
 	}
 	writeJSON(w, 200, lc.Map{
-		"system": q.System, "system_group": g.GroupOf(q.System), "directEdit": g.DirectEditSystem(q.System),
+		"system": q.System, "parent": g.ParentOf(q.System), "directEdit": g.DirectEditSystem(q.System),
 		"direct": decision.Direct, "action": decision.Action, "reason": decision.Reason,
 	})
 }
@@ -310,11 +310,11 @@ func (l *systemLifecycle) assistantReport(w http.ResponseWriter, r *http.Request
 	if workflowScope == "" {
 		workflowScope = sub.Workflow
 	}
-	decision := assistance.EvaluateAccess(sub, l.o.perm, req.Target, g.GroupOf(req.Target), workflowScope, g.DirectEditSystem(req.Target))
+	decision := assistance.EvaluateAccess(sub, l.o.perm, req.Target, g.SystemTree.Chain(req.Target), workflowScope, g.DirectEditSystem(req.Target))
 	spec.WorkflowScope = workflowScope
-	if !decision.Direct && g.GroupOf(req.Target) != "" && g.GroupOf(req.Target) == g.GroupOf(req.Source) {
+	if !decision.Direct && g.SameSystemTree(req.Target, req.Source) {
 		decision = assistance.AccessDecision{Direct: true, Action: assistance.ActionDirect,
-			Reason: "目标与来源系统属于同一系统组 " + g.GroupOf(req.Target) + "，同组内可直接修改"}
+			Reason: "目标与来源系统同属系统子树，可直接修改"}
 	}
 	if decision.Direct && req.Status == assistance.StatusPending {
 		writeJSON(w, 409, lc.Map{

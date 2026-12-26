@@ -7,23 +7,22 @@ import { designFilters, designOrigin } from '../src/screens/design-navigation.js
 import { bindCatalogueTree, bindFamily, familyDisclosure } from '../src/screens/design-hierarchy.js';
 import { forkInput, referenceTemplate } from '../src/screens/text-fork.js';
 
-test('group filter, hierarchy and reference labels survive direct and filtered navigation',t=>{
+test('system filter, hierarchy and reference labels survive direct and filtered navigation',t=>{
   const w=new Window();
   t.after(()=>w.close());
   const host=w.document.body;
-  const filters=designFilters({system_group:'east',system:'shop',docType:'ReferenceDoc'});
+  const filters=designFilters({system:'shop',docType:'ReferenceDoc'});
   const parent={repo:'team',path:'shop.md',title:'Shop <design>'};
   host.innerHTML=designCatalogueHtml({items:[{repo:'team',path:'tip.md',parent,depth:1,referenceOnly:true,
-    system_group:'east',docType:'ReferenceDoc'}],groupCounts:{east:3,west:2},docTypeCounts:{ReferenceDoc:1}},filters);
-  assert.equal(host.querySelector('[data-dd-axis=system_group] strong').textContent,'east');
-  const other=host.querySelector('[data-value=west]').getAttribute('href');
-  assert.match(other,/system_group=west/);
-  assert.doesNotMatch(other,/system=shop/);
+    system:'shop',docType:'ReferenceDoc'}],systemCounts:{shop:1,warehouse:1},systemTree:{shop:'',warehouse:''},docTypeCounts:{ReferenceDoc:1}},filters);
+  assert.equal(host.querySelector('[data-dd-axis=system] strong').textContent,'shop');
+  const other=host.querySelector('[data-value=warehouse]').getAttribute('href');
+  assert.match(other,/system=warehouse/);
   const child=host.querySelector('[data-dd-level="1"]');
   assert.match(child.textContent,/参考资料/);
   assert.equal(child.querySelector('.small a').textContent,'Shop <design>');
-  assert.match(child.querySelector('.small a').getAttribute('href'),/shop.md.*system_group=east/);
-  assert.equal(designOrigin({...filters,from:'catalog'}).system_group,'east');
+  assert.match(child.querySelector('.small a').getAttribute('href'),/shop.md.*system=shop/);
+  assert.equal(designOrigin({...filters,from:'catalog'}).system,'shop');
 });
 
 test('hierarchy loads once on expand, with direct links to both levels',async t=>{
@@ -37,7 +36,7 @@ test('hierarchy loads once on expand, with direct links to both levels',async t=
     return {ok:true,data:{parent:{title:'Feature',repo:'team',path:'main.md'},
       children:[{title:'Guide',repo:'team',path:'doc/guide.md',docType:'ReferenceDoc'}]}};
   }};
-  bindFamily(host,{api},'team','doc/tips.md',{system_group:'east'});
+  bindFamily(host,{api},'team','doc/tips.md',{system:'shop'});
   const details=host.querySelector('details');
   assert.equal(calls.length,0);
   details.open=true;
@@ -46,16 +45,16 @@ test('hierarchy loads once on expand, with direct links to both levels',async t=
   assert.equal(calls.length,1);
   assert.match(calls[0],/familyOf=DesignDoc%2Fteam%2Fdoc%2Ftips.md/);
   assert.deepEqual([...host.querySelectorAll('a')].map(el=> el.textContent),['Feature','Guide']);
-  assert.match(host.querySelectorAll('a')[1].getAttribute('href'),/doc%2Fguide.md.*system_group=east/);
+  assert.match(host.querySelectorAll('a')[1].getAttribute('href'),/doc%2Fguide.md.*system=shop/);
 });
 
 test('new references have editable ownership and parent, keeping regular Fork independent',()=>{
-  const source={kind:'DesignDoc',ref:'DesignDoc/team/feature.md',system_group:'products',reference:true};
+  const source={kind:'DesignDoc',ref:'DesignDoc/team/feature.md',system:'products',reference:true};
   const template=referenceTemplate(source);
   const declaration=yaml.load(template.split('---')[1]);
   assert.equal(declaration.docType,'ReferenceDoc');
   assert.equal(declaration.parentRef,source.ref);
-  assert.equal(declaration.system_group,'products');
+  assert.equal(declaration.system,'products');
   const separate=referenceTemplate({system:'shop'});
   assert.doesNotMatch(separate,/parentRef|system_group/);
   assert.equal(yaml.load(separate.split('---')[1]).system,'shop');

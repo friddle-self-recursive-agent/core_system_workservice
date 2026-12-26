@@ -6,6 +6,7 @@ import { t as tr } from '../core/i18n.js';
 import { listStateOf, listRoute } from '../core/paged-list.js';
 import { diffLines, renderDiff } from '../render/diff.js';
 import { workspaceHeading } from './workspace-heading.js';
+import { systemTreeLabel, systemTreeOrder } from '../core/system-tree.js';
 import { confirmModal } from './modal.js';
 import { designDocRoute } from './design-navigation.js';
 import { request, endpoint, builtinRef, schemeName, ruleText, changesOf, pickFact, saveProject, reviewAlignment, applyAlignment } from './doc-alignment-actions.js';
@@ -177,12 +178,16 @@ export async function render(el,ctx) {
     await bindSettings(plan);
   }
   try {
-    const {repos, systems} = await request(ctx,endpoint);
+    const {repos, systems, systemTree} = await request(ctx,endpoint);
     if (!live()) return;
-    const names = Object.keys(systems).sort();
+    const rows = systemTreeOrder(systemTree && Object.keys(systemTree).length ? systemTree : systems);
+    const known = new Set(rows.map(row => row.name));
+    for (const name of Object.keys(systems).sort()) if (!known.has(name)) rows.push({name, parent:'', depth:0});
+    const names = rows.map(row => row.name);
+    const optionsHtml = rows.map(row => `<option value="${esc(row.name)}">${esc(systemTreeLabel(row))}</option>`).join('');
     get('[data-source]').innerHTML = `<form class="da-line workspace-surface">
       <label>${t('系统')}<input class="inp" required list="da-systems" name="system" placeholder="${t('选择或输入系统名')}"></label>
-      <datalist id="da-systems">${names.map(option).join('')}</datalist>
+      <datalist id="da-systems">${optionsHtml}</datalist>
       <label>${t('设计仓')}<select class="inp" name="repo"><option value="">${t('仅配置规则')}</option>${repos.map(option).join('')}</select></label>
       <button class="btn btn-primary sm" type="submit">${t('检查文档')}</button></form>`;
     const form = get('form'), system = get('[name=system]'), repo = get('[name=repo]');

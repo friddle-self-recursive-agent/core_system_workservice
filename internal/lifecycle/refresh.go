@@ -18,7 +18,7 @@ var refreshStates = []string{"insync", "syncing", "outofsync"}
 // while each replacement keeps its own receipt and loop.
 func (g *Graph) planRefresh(p *Plan, q Request) error {
 	if q.Group != "" && (q.System != "" && q.System != "*" || !slug.MatchString(q.Group) || q.Group == "global" || q.Group == "builtin") {
-		return errors.New("按系统组重新规划时 system 留空或填 *，并提供有效的系统组名")
+		return errors.New("按系统子树重新规划时 system 留空或填 *，并提供有效的系统作用域名")
 	}
 	p.Systems, p.Event = nil, schemelib.EventTypeSystemChannel
 	// Only a named single system holds back on a problem. Group and *
@@ -30,7 +30,7 @@ func (g *Graph) planRefresh(p *Plan, q Request) error {
 			continue
 		}
 		if q.Group != "" {
-			if g.groupOf(sys) != q.Group {
+			if !g.SystemTree.Contains(q.Group, sys.Name) {
 				continue
 			}
 		} else if q.System != "*" && sys.Name != q.System {

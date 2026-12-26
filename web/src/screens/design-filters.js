@@ -3,6 +3,7 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { designListRoute, saveTagRailCollapsed, tagRailCollapsed } from './design-navigation.js';
 import { typeLabel } from './design-hierarchy.js';
+import { systemTreeLabel, systemTreeOrder } from '../core/system-tree.js';
 
 export function designScopeLabel(scope) {
   if (scope === 'global') return tr('全局');
@@ -34,20 +35,32 @@ export function designTagRailHtml(data, filters, tagRouteFor) {
   return { rail, expand };
 }
 
-function picker(key, label, searchLabel, counts, filters) {
+function picker(key, label, searchLabel, counts, filters, tree) {
   const selected = filters[key] || '';
-  const name = key === 'scope' ? designScopeLabel : key === 'docType' ? typeLabel :
-    (value) => key === 'system_group' && value === 'ungrouped' ? tr('未分组') : value;
-  const values = Object.keys(counts || {}).sort((a, b) =>
-    counts[b] - counts[a] || name(a).localeCompare(name(b)));
+  const baseName = key === 'scope' ? designScopeLabel : key === 'docType' ? typeLabel : (value) => value;
+  const rows = key === 'system' && tree ? systemTreeOrder(tree) : [];
+  const rowByName = new Map(rows.map(row => [row.name, row]));
+  let values;
+  if (rows.length) {
+    const allowed = new Set(Object.keys(counts || {}));
+    values = rows.filter(row => allowed.has(row.name) || row.name === selected).map(row => row.name);
+    for (const value of allowed) if (!values.includes(value)) values.push(value);
+  } else {
+    values = Object.keys(counts || {}).sort((a, b) =>
+      counts[b] - counts[a] || baseName(a).localeCompare(baseName(b)));
+  }
   if (selected && !values.includes(selected)) values.unshift(selected);
+  const display = value => {
+    const row = rowByName.get(value);
+    return row ? systemTreeLabel(row) : baseName(value);
+  };
   const option = (value) => {
-    const route = designListRoute({ ...filters, ...(key === 'system_group' ? {system:''} : {}), [key]: value, cursor: '' });
+    const route = designListRoute({ ...filters, [key]: value, cursor: '' });
     return `<a data-value="${esc(value)}" href="#/${esc(route)}"${value === selected ? ' aria-current="page"' : ''}>
-      <span>${esc(value ? name(value) : tr('全部'))}</span>${value ? `<small>${Number(counts?.[value]) || 0}</small>` : ''}
+      <span>${esc(value ? display(value) : tr('全部'))}</span>${value ? `<small>${Number(counts?.[value]) || 0}</small>` : ''}
     </a>`;
   };
-  const current = selected ? name(selected) : tr('全部');
+  const current = selected ? display(selected) : tr('全部');
   return `<details class="dd-picker" data-dd-axis="${key}">
     <summary title="${esc(label + ' · ' + current)}"${selected ? ' class="has-value"' : ''}>
       <span>${esc(label)}</span><strong>${esc(key === 'tag' && selected ? designTagLabel(selected) : current)}</strong>
@@ -68,9 +81,7 @@ export function designFiltersHtml(data, filters) {
       ${btn('搜索', { type: 'submit', variant: 'primary' })}
     </form>
     ${picker('scope', tr('作用域'), tr('搜索作用域'), data.scopeCounts, filters)}
-    ${filters.system_group || Object.keys(data.groupCounts || {}).some(k => k !== 'ungrouped')
-      ? picker('system_group', tr('系统组'), tr('搜索系统组'), data.groupCounts, filters) : ''}
-    ${picker('system', tr('系统'), tr('搜索系统'), data.systemCounts, filters)}
+    ${picker('system', tr('系统'), tr('搜索系统'), data.systemCounts, filters, data.systemTree)}
     ${filters.docType || Object.keys(data.docTypeCounts || {}).length
       ? picker('docType', tr('文档类型'), tr('搜索文档类型'), data.docTypeCounts, filters) : ''}
     ${picker('tag', tr('标签'), tr('搜索标签'), data.tagCounts, filters)}
@@ -132,7 +143,7 @@ export function bindDesignFilters(root, ctx, filters) {
       box.open = false;
       box.querySelector('summary').focus();
       const key = box.dataset.ddAxis;
-      go({ ...(key === 'system_group' ? {system:''} : {}), [key]: item.dataset.value });
+      go({ [key]: item.dataset.value });
     });
     box.addEventListener('keydown', (event) => {
       if (!box.open || event.isComposing) return;

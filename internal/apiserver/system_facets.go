@@ -25,7 +25,9 @@ type systemPage struct {
 type systemFacet struct {
 	lc.SystemStatus
 	StateLabel string       `json:"stateLabel,omitempty"`
-	Group      string       `json:"system_group"`
+	Parent     string       `json:"parent,omitempty"`
+	Children   []string     `json:"children,omitempty"`
+	Depth      int          `json:"depth,omitempty"`
 	Scopes     []string     `json:"scopes"`
 	Pages      []systemPage `json:"pages,omitempty"`
 }
@@ -37,7 +39,6 @@ type scopeView struct {
 }
 type systemFacets struct {
 	aliases      lc.WorkflowAliases
-	groups       map[string]bool
 	Restricted   bool                   `json:"restricted,omitempty"`
 	WorkflowRead bool                   `json:"workflowRead,omitempty"`
 	Scopes       []scopeView            `json:"scopes"`
@@ -95,6 +96,64 @@ func (f systemFacets) canonical(name string) string {
 	return name
 }
 
+func (f systemFacets) chain(name string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for cur := name; cur != "" && !seen[cur]; {
+		seen[cur] = true
+		out = append(out, cur)
+		if v, ok := f.Systems[cur]; ok {
+			cur = v.Parent
+		} else {
+			cur = ""
+		}
+	}
+	return out
+}
+
+func (f systemFacets) ancestors(name string) []string {
+	chain := f.chain(name)
+	if len(chain) < 2 {
+		return nil
+	}
+	return chain[1:]
+}
+
+func (f systemFacets) subtree(name string) []string {
+	out := []string{name}
+	seen := map[string]bool{name: true}
+	for i := 0; i < len(out); i++ {
+		v, ok := f.Systems[out[i]]
+		if !ok {
+			continue
+		}
+		for _, child := range v.Children {
+			if !seen[child] {
+				seen[child] = true
+				out = append(out, child)
+			}
+		}
+	}
+	return out
+}
+
+// covers reports whether a system scope applies to the given system: the
+// scope itself, any ancestor system, or global.
+func (f systemFacets) covers(scope, name string) bool {
+	if scope == "" || scope == name {
+		return true
+	}
+	if scope == "global" {
+		return true
+	}
+	return slices.Contains(f.ancestors(name), scope)
+}
+
+// applicable reports whether a document owned by owner is inherited by system.
+func (f systemFacets) applicable(owner, system string) bool {
+	return owner == "" || owner == system || slices.Contains(f.ancestors(system), owner)
+}
+
 func (f systemFacets) forSystem(system, storage string) systemFacet {
 	system = f.canonical(system)
 	if v, ok := f.Systems[system]; ok {
@@ -103,18 +162,14 @@ func (f systemFacets) forSystem(system, storage string) systemFacet {
 	if v, ok := f.Systems[f.owner(storage)]; ok {
 		return v
 	}
-	v := systemFacet{Scopes: f.membership(storage)}
-	if f.groups[storage] {
-		v.Group = storage
-	}
-	return v
+	return systemFacet{Scopes: f.membership(storage)}
 }
 
 // Project only navigation fields. System grouping never participates in
 // authorization or changes an object's persistent key.
 func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Scheme) systemFacets {
 	v := visibility(ctx)
-	f := systemFacets{aliases: lc.WorkflowAliases{}, groups: map[string]bool{}, Systems: map[string]systemFacet{}, Scopes: []scopeView{}}
+	f := systemFacets{aliases: lc.WorkflowAliases{}, Systems: map[string]systemFacet{}, Scopes: []scopeView{}}
 	if v != nil {
 		f.Restricted = true
 		f.WorkflowRead = v.read("global") || v.scopes["devops"] || v.scopes["core"]
@@ -146,14 +201,10 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 			continue
 		}
 		var doc struct {
-			Metadata struct {
-				Group string `yaml:"serviceGroup"`
-				Alias string `yaml:"system_group"`
-			}
 			Spec struct {
 				WorkflowScope string  `yaml:"workflowScope"`
 				InitialState  *string `yaml:"initialState"`
-				Group         string  `yaml:"serviceGroup"`
+				Parent        string  `yaml:"parent"`
 				Domains       []string
 				ScopeRef      string `yaml:"scopeRef"`
 				Pages         yaml.Node
@@ -175,7 +226,7 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 				}
 			}
 		}
-		v := systemFacet{Group: doc.Metadata.Group, SystemStatus: statuses[o.Name]}
+		v := systemFacet{Parent: doc.Spec.Parent, SystemStatus: statuses[o.Name]}
 		if v.State == "" {
 			spec := lc.Map{}
 			if doc.Spec.InitialState != nil {
@@ -185,12 +236,6 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 		}
 		if rule, ok := scheme.SystemRule(v.State); ok {
 			v.StateLabel = rule.Label
-		}
-		if v.Group == "" {
-			v.Group = doc.Metadata.Alias
-		}
-		if v.Group == "" {
-			v.Group = doc.Spec.Group
 		}
 		domains := doc.Spec.Domains
 		if doc.Spec.ScopeRef != "" {
@@ -257,9 +302,34 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 		}
 		f.Systems[o.Name] = v
 		f.aliases.Add(doc.Spec.WorkflowScope, o.Name)
-		if v.Group != "" {
-			f.groups[v.Group] = true
+	}
+	names := make([]string, 0, len(f.Systems))
+	for name := range f.Systems {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		v := f.Systems[name]
+		if v.Parent == "" {
+			continue
 		}
+		if _, ok := f.Systems[v.Parent]; !ok || v.Parent == name {
+			v.Parent = ""
+			f.Systems[name] = v
+		}
+	}
+	for _, name := range names {
+		if v, ok := f.Systems[name]; ok && v.Parent != "" {
+			parent := f.Systems[v.Parent]
+			parent.Children = append(parent.Children, name)
+			f.Systems[v.Parent] = parent
+		}
+	}
+	for _, name := range names {
+		v := f.Systems[name]
+		slices.Sort(v.Children)
+		v.Depth = len(f.chain(name))
+		f.Systems[name] = v
 	}
 	return f
 }

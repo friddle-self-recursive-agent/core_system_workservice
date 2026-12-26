@@ -8,9 +8,9 @@ import (
 func TestReferenceContextSearch(t *testing.T) {
 	ix := New(nil, nil)
 	for _, sample := range []struct{ path, meta, tag, word string }{
-		{"system_groups/retail/docs/how.md", "docType: ReferenceDoc", "system_group:retail", "salvageorder"},
 		{"systems/shop/docs/tips.md", "metadata: {docType: ReferenceDoc}", "system:shop", "couponfallback"},
-		{"skills/note.md", "docType: ReferenceDoc\nsystem_group: ops", "system_group:ops", "retrywindow"},
+		{"systems/orders/docs/how.md", "docType: ReferenceDoc\nsystem: orders", "system:orders", "salvageorder"},
+		{"skills/note.md", "docType: ReferenceDoc\nsystem: ops", "system:ops", "retrywindow"},
 	} {
 		body := []byte("---\n" + sample.meta + "\n---\n# How to\n\nDetails\n\nSteps\n\n" + sample.word)
 		if !ix.UpsertDesignDoc("design", sample.path, body) {
@@ -27,29 +27,20 @@ func TestReferenceContextSearch(t *testing.T) {
 	}
 }
 
-func TestDesignGroupMountKeepsStableRef(t *testing.T) {
-	t.Setenv(DesignGroupMountsEnv, "design/systems/old/docs/shared=retail\ndesign/systems/old/docs/shared/import=warehouse")
-	if err := ValidateDesignGroupMounts(); err != nil {
-		t.Fatal(err)
+func TestLegacySystemGroupIsNotIndexed(t *testing.T) {
+	if designIndexedPath("system_groups/retail/docs/how.md") {
+		t.Fatal("legacy group directory was indexed")
 	}
-	for _, tc := range []struct{ repo, path, system, want string }{
-		{"design", "shared/how.md", "old", "retail"},
-		{"design", "shared/import/how.md", "old", "warehouse"},
-		{"design", "shared-other/how.md", "old", ""},
-		{"another", "shared/how.md", "old", ""},
-		{"design", "shared/how.md", "shop", ""},
-	} {
-		path := "systems/old/docs/" + tc.path
-		body := []byte("---\nsystem: " + tc.system + "\ndocType: ReferenceDoc\n---\n# Guide")
-		doc := ParseDesignDoc(tc.repo, path, body)
-		if doc.Name != path || doc.SystemGroup != tc.want || tc.want != "" && (doc.System != "" || doc.StorageSystem != "old" || !slices.Contains(tagKeys(doc.Tags), "system_group:"+tc.want)) || tc.want == "" && doc.System != tc.system {
-			t.Fatal(tc, doc)
-		}
+	doc := DescribeDesignDoc("system_groups/retail/docs/how.md", []byte("---\ndocType: ReferenceDoc\nsystem_group: retail\n---\n# Guide"))
+	if doc.System != "" {
+		t.Fatalf("legacy group field set system: %+v", doc)
 	}
-	for _, bad := range []string{"team/systems/a/docs/../x=group", "team/systems/a/docs=g", "team/systems/a/docs/sub=x team/systems/a/docs/sub=y", "team/systems/a/docs/sub=bad/name"} {
-		t.Setenv(DesignGroupMountsEnv, bad)
-		if ValidateDesignGroupMounts() == nil {
-			t.Fatal(bad)
-		}
+	doc = DescribeDesignDoc("systems/shop/docs/how.md", []byte("---\ndocType: ReferenceDoc\nsystem: shop\n---\n# Guide"))
+	if doc.System != "shop" {
+		t.Fatalf("system ownership lost: %+v", doc)
+	}
+	parsed := ParseDesignDoc("design", "systems/shop/docs/how.md", []byte("---\ndocType: ReferenceDoc\nsystem: shop\n---\n# Guide"))
+	if parsed == nil || parsed.System != "shop" || !slices.Contains(tagKeys(parsed.Tags), "system:shop") {
+		t.Fatalf("owner/tag missing: %+v", parsed)
 	}
 }

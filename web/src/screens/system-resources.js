@@ -118,8 +118,8 @@ export async function mountResource(host, api, key, {system='',nodes=[],compact=
   const systems = form?.querySelector('[name=system]');
   if (systems) void api.systemFacets?.().then(r => {
     if (!r?.ok || !current()) return;
-    const names = Object.keys(r.data?.systems || {}).sort();
-    systems.insertAdjacentHTML('beforeend',names.filter(n=>n!==system).map(n=>'<option>'+esc(n)+'</option>').join(''));
+    const rows = systemTreeOrder(r.data?.systems || {}).filter(row => row.name !== system);
+    systems.insertAdjacentHTML('beforeend', rows.map(row => '<option value="' + esc(row.name) + '">' + esc(systemTreeLabel(row)) + '</option>').join(''));
   }).catch(()=>{});
   const history = [];
   let request = 0;

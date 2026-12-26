@@ -18,7 +18,9 @@ const api = {
     nodes:systems.map(s=>({kind:'Workflow',owner:s.name,id:'Workflow/'+s.name+'/deploy',name:'deploy'})),
   }}),
   systemFacets:async()=>({ok:true,data:{systems:{
-    alpha:{system_group:'media',scopes:['east','west']},beta:{system_group:'other'},abc:{system_group:'media'},
+    alpha:{parent:'',children:['abc'],scopes:['east','west']},
+    beta:{parent:'',scopes:['west']},
+    abc:{parent:'alpha',scopes:['west']},
   }}}),
   systemObservations:async system=>({ok:true,data:{system,instances:[{name:'api',scope:'east',fresh:true,phase:'InSync'}],
     metrics:[{scope:'east',name:'hits',value:0},{scope:'west',name:'hits',value:55},{scope:'west',name:'unavailable',value:null}]}}),
@@ -37,60 +39,52 @@ async function page(t, query='', overrides={}, context={}) {
   }};
 }
 
-test('the directory gathers interleaved systems under one open heading per group',async t=>{
+test('the directory renders the system tree with parent, children and search',async t=>{
   const {el,q,set}=await page(t);
-  const groups=[...el.querySelectorAll('[data-directory] details')];
-  assert.deepEqual(groups.map(g=>g.querySelector('summary strong').textContent),['media','other']);
-  assert.ok(groups.every(g=>g.open));
-  assert.deepEqual(groups.map(g=>g.querySelector('summary span').textContent),['2 个系统','1 个系统']);
-  assert.deepEqual([...groups[0].querySelectorAll('.sm-link strong')].map(s=>s.textContent),['alpha','abc']);
-  assert.equal(groups[1].querySelector('.sm-link strong').textContent,'beta');
+  const branches=[...el.querySelectorAll('[data-directory] details')];
+  assert.equal(branches.length,1);
+  assert.equal(branches[0].querySelector('summary strong').textContent,'alpha');
+  assert.ok(branches[0].open);
+  assert.deepEqual([...el.querySelectorAll('[data-directory] .sm-link strong')].map(s=>s.textContent),['alpha','abc','beta']);
   assert.equal(q('.sm-link small').textContent,'east · west');
   assert.equal(q('.sm-link .sys-state').dataset.status,'syncing');
-  assert.doesNotMatch(q('.sm-link').textContent,/media/);
-  groups[0].open=false;
-  assert.ok(groups[1].open);
   set('[data-filter=q]','alp','input');
-  assert.equal(el.querySelectorAll('.sm-group').length,1);
-  assert.ok(q('.sm-group').open);
-  assert.equal(q('.sm-group summary span').textContent,'1 个系统');
+  assert.equal(el.querySelectorAll('.sm-link').length,1);
   assert.equal(q('[data-count]').textContent,'1 / 3 个系统');
   set('[data-filter=q]','absent','input');
-  assert.equal(q('.sm-group'),null);
+  assert.equal(q('.sm-link'),null);
   assert.match(q('.sm-empty').textContent,/没有匹配/);
 });
 
-test('unknown group is last, group text is escaped, and invisible systems from facets stay out',async t=>{
+test('system tree keeps facet-only systems out and preserves names',async t=>{
   const {el,q}=await page(t,'',{systemFacets:async()=>({ok:true,data:{systems:{
-    beta:{system_group:'A & <em>team</em>'},other:{system_group:'hidden'},
+    alpha:{parent:'',children:['abc']},abc:{parent:'alpha'},hidden:{parent:''},
   }}})});
-  const headings=[...el.querySelectorAll('.sm-group summary strong')];
-  assert.deepEqual(headings.map(h=>h.textContent),['A & <em>team</em>','未分组']);
-  assert.equal(q('.sm-group em'),null);
-  assert.deepEqual([...q('.sm-group:last-child').querySelectorAll('.sm-link strong')].map(s=>s.textContent),['alpha','abc']);
+  assert.deepEqual([...q('[data-directory]').querySelectorAll('.sm-link strong')].map(s=>s.textContent),['alpha','abc','beta']);
+  assert.doesNotMatch(el.textContent,/hidden/);
 });
 
-test('a failed facet request preserves systems and any group known by the directory',async t=>{
+test('a failed facet request preserves systems from the directory',async t=>{
   const {el,q}=await page(t,'',{
-    concepts:async()=>({ok:true,data:{systems:[{...systems[0],system_group:'known'},systems[1]]}}),
+    concepts:async()=>({ok:true,data:{systems:[{...systems[0],parent:''},systems[1]]}}),
     systemFacets:async()=>{throw Error('offline');},
   });
-  assert.match(q('.note').textContent,/系统分组读取失败/);
-  assert.deepEqual([...el.querySelectorAll('.sm-group summary strong')].map(h=>h.textContent),['known','未分组']);
+  assert.match(q('.note').textContent,/系统列表读取失败/);
   assert.equal(el.querySelectorAll('.sm-link').length,2);
+  assert.deepEqual([...el.querySelectorAll('.sm-link strong')].map(h=>h.textContent),['alpha','beta']);
 });
 
-test('system directory combines memberships, group and search, and carries filters through a detail link',async t=>{
+test('system directory combines memberships, search, and carries filters through a detail link',async t=>{
   const {el,q,set}=await page(t);
   assert.equal(q('[data-switch]'),null);
+  assert.equal(q('[data-filter=system_group]'),null);
   assert.equal(q('[data-filter=scope] option[value=alpha]'),null);
   assert.equal(el.querySelectorAll('.sm-link').length,3);
   set('[data-filter=scope]','west');
-  set('[data-filter=system_group]','media');
-  assert.equal(el.querySelectorAll('.sm-link').length,2);
+  assert.equal(el.querySelectorAll('.sm-link').length,3);
   set('[data-filter=q]','ALP','input');
   assert.equal(el.querySelectorAll('.sm-link').length,1);
-  assert.match(q('.sm-link').getAttribute('href'),/scope=west&system_group=media&q=ALP&system=alpha/);
+  assert.match(q('.sm-link').getAttribute('href'),/scope=west&q=ALP&system=alpha/);
   q('[data-clear-filters]').click();
   assert.equal(el.querySelectorAll('.sm-link').length,3);
 });
@@ -290,16 +284,16 @@ test('review all is scoped to the current receipt, previews only remaining steps
   assert.match(q('[data-review-error]').textContent,/版本已改变/);
 });
 
-test('group workflows are visible once before a system has any runs',async t=>{
+test('system subtree workflows are visible once before a system has any runs',async t=>{
   const {q}=await page(t,'?system=alpha&tab=workflows',{concepts:async()=>({ok:true,data:{
-    systems,groupWorkflows:{
-      media:{development:['Workflow/media/ship'],deployment:['Workflow/media/ship'],verification:['Workflow/media/ship']},
-      other:{development:['Workflow/other/private']},
+    systems,systemWorkflows:{
+      alpha:{development:['Workflow/media/ship'],deployment:['Workflow/media/ship'],verification:['Workflow/media/ship']},
+      beta:{development:['Workflow/other/private']},
     },
   }})});
   const panel=q('[data-system-panel]');
   assert.equal(panel.querySelectorAll('.sm-row').length,1);
-  assert.match(panel.textContent,/系统组默认 · 开发、部署、验证/);
+  assert.match(panel.textContent,/系统子树默认 · 开发、部署、验证/);
   assert.equal(panel.querySelector('.sm-row .lk').getAttribute('href'),'#/obj/Workflow/media/ship');
   assert.doesNotMatch(panel.textContent,/private/);
   assert.match(q('[name=task]').parentElement.textContent,/跟踪任务（可选）/);
@@ -314,7 +308,7 @@ test('depending state shows assistance version and dependency source in director
   const data = {systems:[dep],lifecycle:{operations:[],states:[{state:'depending',label:'等待协助',next:['syncing','disable']}]},
     plans:[],nodes:[]};
   const {el,q}=await page(t,'?system=users',{concepts:async()=>({ok:true,data}),
-    systemFacets:async()=>({ok:true,data:{systems:{users:{system_group:'team',scopes:['users']}}}})});
+    systemFacets:async()=>({ok:true,data:{systems:{users:{parent:'team',scopes:['users']}}}})});
   assert.equal(q('.sm-summary .sys-state').textContent,'等待协助 v2 · sso v2');
   assert.equal(q('.sm-summary .sys-state').dataset.status,'depending');
   assert.match(q('.sm-assist').textContent,/等待协助 · 版本 v2/);

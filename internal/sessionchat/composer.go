@@ -57,12 +57,12 @@ func (s *Service) bindChatAgent(ctx context.Context, sess *Session, agentRef, ag
 	return nil
 }
 
-// Selection is independent of the destination for edits. A group narrows
-// retrieval, but does not grant membership or create a storage namespace.
+// Selection is independent of the destination for edits. A system narrows
+// retrieval to that system and its ancestor-inherited documents, but does not
+// grant membership or create a storage namespace.
 type Selection struct {
 	AgentRef string `json:"agentRef,omitempty"`
 	System   string `json:"system,omitempty"`
-	Group    string `json:"system_group,omitempty"`
 }
 
 type References struct {

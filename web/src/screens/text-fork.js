@@ -24,7 +24,7 @@ async function sourceOf(ctx, params) {
   const requestedType = REFERENCE_DOC_TYPES.has(params.docType) ? params.docType : '';
   if (!ref && requestedType) {
     return {kind:'DesignDoc',ref:'',scope:'',name:'',content:'',reference:true,docType:requestedType,
-      system:params.system,system_group:params.system_group};
+      system:params.system};
   }
   const [kind,scope,...parts] = (ref || '').split('/');
   const name = parts.join('/');
@@ -49,14 +49,13 @@ async function sourceOf(ctx, params) {
   if (!result?.content?.trim()) throw new Error(tr('来源没有正文'));
   const reference = doc && !!requestedType;
   return {kind,scope,name,ref,content:reference ? '' : result.content, reference, docType:reference ? requestedType : '',
-    system:result.system,system_group:result.system_group,
+    system:result.system,
     version:version && version!=='current' ? version : result.sha || result.resourceVersion};
 }
 
 export function referenceTemplate(source) {
   const lines = ['---','docType: ' + (source.docType || 'ReferenceDoc'),'title: ""'];
   if (source.system) lines.push('system: '+JSON.stringify(source.system));
-  else if (source.system_group && source.system_group!=='ungrouped') lines.push('system_group: '+JSON.stringify(source.system_group));
   if (source.ref) lines.push('parentRef: '+JSON.stringify(source.ref));
   return [...lines,'tags: []','---','',''].join('\n');
 }
@@ -163,7 +162,7 @@ export async function render(el,ctx) {
       ref ? tr(source.reference?'上级':'来源')+' · '+ref+(version?' @ '+version:'') : '')+
       '<form class="workspace-surface"><label>'+text('新地址')+' <small>'+text(help)+'</small>'+
       '<input class="inp mono" name="address" required autocomplete="off" placeholder="'+text(help)+'"></label>'+
-      (source.reference ? '<p class="small">'+text('参考与辅助文档可搜索，默认显示为参考、不触发系统同步。用 system_group 或 system 指定归属，parentRef 指定上级。')+'</p>' : '')+
+      (source.reference ? '<p class="small">'+text('参考与辅助文档可搜索，默认显示为参考、不触发系统同步。用 system 指定归属系统（该系统及全部后代共享），parentRef 指定上级。')+'</p>' : '')+
       (kind==='RuleScheme' && name==='system_doc_scheme' ? '<p class="small">'+text('项目使用「系统名/system_doc_scheme」。其他名称保存为独立模板。')+'</p>':'')+
       (kind==='Workflow'?'<p class="small">'+text('新建的工作流默认停用。')+'</p>':'')+
       '<div class="text-declaration"></div><footer><button class="btn btn-primary sm">'+text('预检并创建')+'</button> '+

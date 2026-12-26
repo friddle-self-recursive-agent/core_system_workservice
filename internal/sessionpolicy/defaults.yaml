@@ -86,7 +86,7 @@ system_doc_scheme:
       标签应体现系统、文档类型与业务主题，关联应能找到实际的目标文档。
       功能文档使用 Desc。设计参考和 Skill 技巧使用 ReferenceDoc 或 SkillDoc，可用 parentRef 指向上级文档。保留其独立正文，不作为正式需求或验收依据。
       角色分三档：rule 是规则必须，作为需求与验收依据；reference 和 auxiliary 是参考与辅助资料，不触发系统同步。技巧文档、环境文档、注意事项和开发细节分别使用 SkillDoc、EnvironmentDoc、NotesDoc、DevDetailsDoc；技巧文档可用 providerRef 引用 Provider。
-      搜索可复用资料时按主题和标签查找，组内共享资料挂在 system_group 下，系统专用资料挂在 system 下。
+      搜索可复用资料时按主题和标签查找，供后代共用的资料挂在共同祖先系统的 system 下（系统子树继承），系统专用资料挂在自身 system 下。
     rules: [boundary, consistency, concise, noHistory, noVerdicts, complete, tags]
     types:
       - type: Goal

@@ -10,7 +10,10 @@ import (
 type workflowGroupObjects struct{ policyObjects }
 
 func (workflowGroupObjects) List(_ context.Context, kind, scope string) ([]*repository.Object, error) {
-	return []*repository.Object{{Kind: "ServiceDesc", Name: "shop", Content: []byte("spec: {serviceGroup: storefront}")}}, nil
+	return []*repository.Object{
+		{Kind: "ServiceDesc", Name: "storefront", Content: []byte("metadata: {scope: storefront}\nspec: {}")},
+		{Kind: "ServiceDesc", Name: "shop", Content: []byte("metadata: {scope: shop}\nspec: {parent: storefront}")},
+	}, nil
 }
 
 func TestOneShotGroupPolicyDoesNotFallThrough(t *testing.T) {

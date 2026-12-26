@@ -80,7 +80,6 @@ func objectMetaPage(ctx context.Context, source ObjectSource, kind, scope, searc
 
 type objectCatalogRow struct {
 	Scopes   []string `json:"scopes"`
-	Group    string   `json:"system_group,omitempty"`
 	Kind     string   `json:"kind"`
 	Scope    string   `json:"scope"`
 	Name     string   `json:"name"`
@@ -148,8 +147,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 	}
 	// Owner references can point to a system outside the object's storage
 	// namespace (e.g. global code Refs). Resolve them before filtering/paging.
-	group := q.Get("system_group")
-	if isFacet || group != "" {
+	if isFacet {
 		metadataOnly = false
 	}
 	var registered int
@@ -215,7 +213,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 				owner = o.Name
 			}
 			view := facets.forObject(name, owner, o.Scope)
-			if (isFacet && !slices.Contains(view.Scopes, scope)) || (group != "" && view.Group != group) {
+			if isFacet && !slices.Contains(view.Scopes, scope) {
 				continue
 			}
 			if editable {
@@ -242,7 +240,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 			if kind == "" || kind == name {
 				serviceCounts[owner]++
 				if service == "" || service == owner || shared {
-					rows = append(rows, objectCatalogRow{Kind: name, Scope: o.Scope, Scopes: view.Scopes, Group: view.Group, Name: o.Name, Revision: o.ResourceVersion,
+					rows = append(rows, objectCatalogRow{Kind: name, Scope: o.Scope, Scopes: view.Scopes, Name: o.Name, Revision: o.ResourceVersion,
 						Category: category, Service: owner, Tags: meta.tags, Title: meta.title, Summary: meta.summary, Target: meta.target, Run: meta.run})
 				}
 			}
@@ -252,7 +250,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 
 		registered++
 		view := facets.forSystem("", attentionObjectScope)
-		if tag == "" && service == "" && group == "" && (storage == "" || storage == attentionObjectScope) &&
+		if tag == "" && service == "" && (storage == "" || storage == attentionObjectScope) &&
 			(!isFacet || slices.Contains(view.Scopes, scope)) && slices.Contains(categories, "runtime") &&
 			pagination.Matches(search, attentionObjectKind, attentionObjectScope, attentionObjectName, attentionObjectTitle) {
 			kindCounts[attentionObjectKind]++
@@ -275,7 +273,7 @@ func serveObjectCatalog(w http.ResponseWriter, r *http.Request, objects ObjectSo
 				meta := catalogMetadata(rows[i].Kind, o.Content)
 				if meta.owner != "" && rows[i].Kind != schemelib.KindServiceDesc {
 					view := facets.forObject(rows[i].Kind, meta.owner, rows[i].Scope)
-					rows[i].Service, rows[i].Group, rows[i].Scopes = facets.canonical(meta.owner), view.Group, view.Scopes
+					rows[i].Service, rows[i].Scopes = facets.canonical(meta.owner), view.Scopes
 				}
 				rows[i].Tags, rows[i].Title, rows[i].Target = meta.tags, meta.title, meta.target
 				rows[i].Run, rows[i].Summary = meta.run, meta.summary

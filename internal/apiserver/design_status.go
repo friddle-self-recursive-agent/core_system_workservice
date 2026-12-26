@@ -41,7 +41,7 @@ func designCatalogStates(ctx context.Context, docs DesignDocs, drafts DraftStagi
 	out := make(map[string]docstatus.Snapshot, len(files))
 	contents := readDesignCatalogContents(ctx, docs, files)
 	for _, f := range files {
-		desc := contextidx.DescribeRepoDesignDoc(f.Repo, f.Path, contents[f].Body)
+		desc := contextidx.DescribeDesignDoc(f.Path, contents[f].Body)
 		out[designStateKey(f.Repo, f.Path)] = designSnapshotOfWithEnv(drafts, f.Repo, f.Path, desc.DocType, string(contents[f].Sidecar), f.Sha, desc.Environments)
 	}
 	return out

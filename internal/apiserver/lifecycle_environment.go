@@ -11,7 +11,7 @@ import (
 )
 
 // environmentDocs scans design-repository documents for environment metadata
-// (including reference/devops-scope docs and shared system_group documents)
+// (including reference/devops-scope docs and shared ancestor-system documents)
 // and groups them by owning system. All documents are indexed by ref so an
 // explicit SystemScheme environment declaration can resolve a document stored
 // in another system's directory; environment association still requires
@@ -32,7 +32,7 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 			break
 		}
 		row := contents[f]
-		desc := contextidx.DescribeRepoDesignDoc(f.Repo, f.Path, row.Body)
+		desc := contextidx.DescribeDesignDoc(f.Path, row.Body)
 		side := ""
 		if sideDoc, serr := docs.ReadSidecar(f.Repo, f.Path+".metadatainfo"); serr == nil && sideDoc != nil {
 			side = sideDoc.ContentStr
@@ -53,14 +53,7 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 				system = parts[1]
 			}
 		}
-		group := strings.TrimSpace(desc.DeclaredSystemGroup)
-		if group == "" {
-			group = strings.TrimSpace(desc.SystemGroup)
-		}
 		key := system
-		if key == "" && group != "" {
-			key = "group:" + group
-		}
 		if key == "" {
 			// Keep unowned documents in the scan index so explicit
 			// SystemScheme environment declarations can still resolve them.
@@ -68,7 +61,7 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 		}
 		status := docstatus.Effective(desc.DocType, side)
 		out[key] = append(out[key], lc.EnvironmentDoc{
-			Ref: "DesignDoc/" + f.Repo + "/" + f.Path, System: system, SystemGroup: group,
+			Ref: "DesignDoc/" + f.Repo + "/" + f.Path, System: system,
 			Environments: envs, DocScope: docScope, Status: status,
 		})
 	}
