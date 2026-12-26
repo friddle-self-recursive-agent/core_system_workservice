@@ -205,6 +205,27 @@ test('Design review requires readable original and stable versions, with complet
   }
 });
 
+test('New DesignDoc draft with an explicit empty baseSha is approvable as a creation', async () => {
+  const { hydrateApprovalDetail } = await import('../src/screens/approvals.js');
+  const draft = { kind: 'DesignDoc', name: 'systems/demo/docs/providers.md', scope: 'public', baseSha: '', updatedAt: 'v1', reasonRef: 'run/1' };
+  const api = {
+    async draft() { return { ok: true, data: { ...draft, content: '---\ntitle: New\n---\n# New\nbody\n' } }; },
+    async designDoc() { return { ok: false, status: 404 }; },
+    async object() { return { ok: false, status: 404 }; },
+  };
+  const button = { disabled: true };
+  const box = { innerHTML: '', querySelector: () => ({ addEventListener() {} }) };
+  const root = {
+    querySelectorAll: () => [],
+    querySelector: (selector) => selector.startsWith('[data-apdiff') ? box : selector.startsWith('[data-ap-approve') ? button : null,
+  };
+  hydrateApprovalDetail({ api }, { kind: 'draft', draft }, root);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(button.disabled, false);
+  assert.match(box.innerHTML, /新增文档/);
+  assert.match(box.innerHTML, /草稿全文/);
+});
+
 test('Approval full original and draft text use the Markdown display box without template frontmatter', async () => {
   const { hydrateApprovalDetail } = await import('../src/screens/approvals.js');
   const draft = { kind: 'DesignDoc', name: 'docs/acceptance.md', scope: 'global', updatedAt: 'v1',

@@ -12,4 +12,6 @@ Provider 记录系统实际接入的服务或资源。以日志查询为例，�
 2. 在「系统操作与变更预览」选择「替换 Provider」，填入原引用和目标引用。检查 [ChangePlan](changeplan.md) 中的受影响系统、阻塞原因和各系统的变更阶段。
 3. 按计划完成需要的文档、开发、部署和验证工作。验证通过后，单独批准迁移绑定。再次检查依赖图，确认是否还有调用方使用原 Provider。
 
+工作流安装或接入服务后，可在第三步 `contextFeedback` 提交 `secretProposals` 与 `providerProposals`（以及 `documentProposals`）的待审草稿；Provider 引用 `secret:<name>` 且凭据必须在账，批准后按普通写路径生效。
+
 健康检查失败会影响可用性，绑定仍然保留。替换完成后也会保留原 Provider。仍有活动引用时，删除操作会被阻止。

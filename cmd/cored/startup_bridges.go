@@ -263,10 +263,14 @@ func (boot *coredStartup) configurePlanAndOpsBridges() error {
 		runOpts.ConnectorAgentSpawns = cliBridge
 		library := newWorkLibrary(repo, boot.stores.ctxIndex)
 		workspaces, _ := boot.stores.rtStore.(runtimestore.WorkspaceStore)
+		var workSecrets workSecretStore
+		if boot.stores.secrets != nil {
+			workSecrets = boot.stores.secrets
+		}
 		cliBridge.local = &connectorAgentRuntime{
 			workspaces: workspaces, workspaceWake: make(chan struct{}, 1),
 			library: library, drafts: boot.core.drafts, relay: &workcontext.Relay{},
-			repo: repo, ops: opsBridge, events: &eventpub.Publisher{Sch: sch, Bus: boot.core.bus}, context: boot.bridges.asm, workflowDesign: &boot.workflow.workflowDesignSource, workDocs: &boot.workflow.workDocSource, access: boot.workflow.innerRunner.AgentDocumentAccess,
+			repo: repo, ops: opsBridge, events: &eventpub.Publisher{Sch: sch, Bus: boot.core.bus}, context: boot.bridges.asm, workflowDesign: &boot.workflow.workflowDesignSource, workDocs: &boot.workflow.workDocSource, access: boot.workflow.innerRunner.AgentDocumentAccess, secrets: workSecrets,
 		}
 	}
 
