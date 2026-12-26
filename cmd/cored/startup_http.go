@@ -28,25 +28,30 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheduler"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfacebridge"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfaces"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
 type startupHTTP struct {
-	ln             net.Listener
-	certOpts       []apiserver.Option
-	tlsLn          net.Listener
-	connectorAuth  *connectorAuthBridge
-	usersLedger    *usersys.Ledger
-	usersResolver  usersys.SecretResolver
-	authn          *usersys.Authentik
-	authnCfg       func() (*usersys.AuthentikConfig, error)
-	setupSvc       *setup.Service
-	chatSvc        *sessionchat.Service
-	questionsDir   string
-	questionsStore *agentquestions.Store
-	mediaStore     *docmedia.Store
+	ln               net.Listener
+	certOpts         []apiserver.Option
+	tlsLn            net.Listener
+	connectorAuth    *connectorAuthBridge
+	usersLedger      *usersys.Ledger
+	usersResolver    usersys.SecretResolver
+	authn            *usersys.Authentik
+	authnCfg         func() (*usersys.AuthentikConfig, error)
+	setupSvc         *setup.Service
+	chatSvc          *sessionchat.Service
+	questionsDir     string
+	questionsStore   *agentquestions.Store
+	mediaStore       *docmedia.Store
+	surfaceMgr       *surfaces.Manager
+	surfaceBridge    *surfacebridge.Bridge
+	surfaceHostToken string
 }
 
 func (boot *coredStartup) openListeners() error {
@@ -257,6 +262,7 @@ func (boot *coredStartup) configureChat() error {
 
 	boot.http.chatSvc = chatSvc
 	boot.http.questionsStore = questionsStore
+	boot.initSurfaces()
 	return nil
 }
 
@@ -448,6 +454,9 @@ func (boot *coredStartup) serviceOptions(opts []apiserver.Option) []apiserver.Op
 	if boot.http.questionsStore != nil {
 		opts = append(opts, apiserver.WithAgentQuestions(boot.http.questionsStore,
 			os.Getenv("CORE_SYSTEM_QUESTIONS_TOKEN"), chatSvc, connectorQuestionAnswerer))
+	}
+	if boot.http.surfaceMgr != nil && boot.http.surfaceBridge != nil {
+		opts = append(opts, apiserver.WithSurfaces(boot.http.surfaceMgr, boot.http.surfaceBridge, boot.http.surfaceHostToken))
 	}
 	if boot.core.skillStore != nil {
 		opts = append(opts, apiserver.WithSkills(boot.core.skillStore)) // #261 /v1/skills*
