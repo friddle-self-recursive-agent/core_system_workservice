@@ -1658,3 +1658,27 @@
 .cc-app .ap-evidence { margin-top: 12px; }
 .cc-app .ap-evidence > summary { color: var(--text-2); font-size: var(--fs-small); cursor: pointer; }
 .cc-app .ap-evidence[open] > summary { margin-bottom: 10px; }
+
+/* ---------- 文档页与目录按钮/类型徽标重设计（2026-12-26） ---------- */
+.cc-app .kit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cc-app .kit-actions .dropdown-menu { padding: 6px; min-width: 13rem; }
+.cc-app .kit-actions .dropdown-header { padding: 6px 8px 2px; color: var(--text-2); font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+.cc-app .kit-actions .dropdown-header:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 8px; }
+.cc-app .kit-actions .dropdown-divider { margin: 4px 0 8px; border-color: var(--border); opacity: .7; }
+.cc-app .kit-actions .dropdown-item { display: flex; align-items: center; min-height: 32px; padding-inline: 10px; border-radius: 6px; }
+.cc-app .kit-actions .dropdown-item:hover,
+.cc-app .kit-actions .dropdown-item:focus-visible { background: var(--panel-2); }
+.cc-app .kit-actions .dropdown-item.kit-danger { color: var(--danger); }
+.cc-app .doc-catalogue-actions { justify-content: flex-end; }
+.cc-app .doc-catalogue-actions .btn { white-space: nowrap; }
+.cc-app .design-doc-reader .design-doc-toolbar {
+  padding: 10px 12px; background: var(--panel); border: 1px solid var(--workspace-line); border-radius: var(--ds-rad-card);
+}
+.cc-app .design-doc-reader .design-doc-ref { margin-block: 8px 12px; padding: 4px 2px; color: var(--text-2); }
+.cc-app .design-doc-ref .chip { white-space: nowrap; }
+.cc-app .doc-type-id { opacity: .68; margin-inline-start: 2px; }
+.cc-app .design-doc-reference { border-inline-start: 3px solid var(--accent); }
+.cc-app .design-doc-disabled, .cc-app .design-doc-draft { border-inline-start: 3px solid var(--warn); }
+.cc-app .design-doc-reference > .btn, .cc-app .design-doc-disabled > .btn, .cc-app .design-doc-draft > .btn { margin-inline-start: auto; }
+.cc-app .workspace-list-row .chip { max-width: 100%; }
+.cc-app .workspace-list-row .doc-type-id { overflow: hidden; text-overflow: ellipsis; }

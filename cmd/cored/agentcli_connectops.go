@@ -41,6 +41,7 @@ type connectorAgentRuntime struct {
 	workflowDesign *atomic.Pointer[workflowDesignReader]
 	workDocs       *atomic.Pointer[apiserver.DesignDocs]
 	access         func(context.Context, *repository.Object) context.Context
+	secrets        workSecretStore
 }
 
 var codexRuntimeModelLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
@@ -433,11 +434,15 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if decoded && provider.ref != "" {
 		provider.recordReceiptFailure(&providerhealth.Current, result)
 	}
-	compact := reply
 	response := result.Summary
 	if validReceipt && len(result.Messages) > 0 {
 		response = result.Messages[len(result.Messages)-1]
 	}
+	var workSecrets []secretProposal
+	if validReceipt {
+		workSecrets = sanitizeConnectorReceiptSecrets(&result, &reply, &response)
+	}
+	compact := reply
 	if validReceipt && (len(result.Messages) > 0 || len(result.Report) > 0) {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(reply, &fields) == nil {
@@ -610,7 +615,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		}
 	}
 	if bound {
-		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified)
+		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified, workSecrets...)
 		reconciled = true
 		r.writeExperience(ctx, run, node, policy, partition, result, response)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
@@ -69,6 +70,7 @@ type Plan struct {
 	Loop          *SystemLoop         `json:"systemLoop,omitempty"`
 	Documents     Map                 `json:"documents,omitempty"`
 	BindingDigest string              `json:"bindingDigest,omitempty"`
+	RenameDigest  string              `json:"renameDigest,omitempty"`
 	Operation     string              `json:"operation"`
 	Target        string              `json:"target"`
 	Wave          string              `json:"wave,omitempty"`
@@ -90,6 +92,7 @@ type Plan struct {
 	Receipt       string              `json:"receipt,omitempty"`
 	TaskRef       string              `json:"taskRef,omitempty"`
 	objects       []*Object
+	rename        []repository.RenameChange
 }
 
 func Body(kind, scope, name string, spec, status any, rv int64) *Object {
@@ -480,7 +483,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 		if q.Operation != "sync" && q.Operation != "refresh" && !exists && q.Operation != "init" && q.Operation != "import" {
 			return p, errors.New("未找到目标系统")
 		}
-		if exists && (sys.State == "delete" || sys.State == "predelete") && q.Operation != "state" && q.Operation != "delete" {
+		if exists && (sys.State == "delete" || sys.State == "predelete") && q.Operation != "state" && q.Operation != "delete" && q.Operation != "rename" {
 			return p, errors.New("待删除或已删除的系统不可变更")
 		}
 		p.Systems = []string{q.System}
@@ -500,6 +503,10 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			p.Warnings = append(p.Warnings, sp.Warnings...)
 			if len(sp.Warnings) > 0 {
 				p.Blockers = append(p.Blockers, "来源解析不完整")
+			}
+		case "rename":
+			if err := g.planRename(&p, q.System, q.Replacement); err != nil {
+				return p, err
 			}
 		case "refresh":
 			if err := g.planRefresh(&p, q); err != nil {
@@ -704,8 +711,9 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 func initial(name string) *Object {
 	return Body(schemelib.KindServiceDesc, name, name, Map{"goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md", "instances": []any{}}, nil, 0)
 }
-func (p Plan) Objects() []*Object         { return p.objects }
-func (g *Graph) Object(id string) *Object { return g.objects[id] }
+func (p Plan) Objects() []*Object                       { return p.objects }
+func (p Plan) RenameChanges() []repository.RenameChange { return p.rename }
+func (g *Graph) Object(id string) *Object               { return g.objects[id] }
 func Equivalent(a, b *Object) bool {
 	if a.Kind == schemelib.KindDoc {
 		return string(a.Content) == string(b.Content)
@@ -763,6 +771,8 @@ func Command(input string) (Request, bool, error) {
 			q.Repository = strings.TrimPrefix(arg, "--repo=")
 		case strings.HasPrefix(arg, "--state="):
 			q.State = strings.TrimPrefix(arg, "--state=")
+		case strings.HasPrefix(arg, "--to=") && q.Operation == "rename":
+			q.Replacement = strings.TrimPrefix(arg, "--to=")
 		case strings.HasPrefix(arg, "--scheme="):
 			q.Scheme = strings.TrimPrefix(arg, "--scheme=")
 		case strings.HasPrefix(arg, "--group="):

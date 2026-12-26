@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { render } from '../src/screens/concepts.js';
 import { systemStateLabel } from '../src/screens/system-management.js';
+import { objEditScreenHtml } from '../src/screens/objects.js';
 
 const systems = [
   {name:'alpha',scope:'alpha',state:'syncing',stateReceipt:'ChangePlan/alpha/p1'},
@@ -11,7 +12,7 @@ const systems = [
 ];
 const api = {
   concepts: async()=>({ok:true,data:{
-    systems, lifecycle:{operations:[{name:'state',label:'切换状态'}],states:[
+    systems, lifecycle:{operations:[{name:'state',label:'切换状态'},{name:'rename',label:'重命名系统'}],states:[
       {state:'syncing',next:['disable']},{state:'disable',action:'停用'}]},
     plans:systems.map(s=>({systems:[s.name],target:s.name,operation:'state',receipt:'ChangePlan/'+s.name+'/p1',phase:'Running'})),
     nodes:systems.map(s=>({kind:'Workflow',owner:s.name,id:'Workflow/'+s.name+'/deploy',name:'deploy'})),
@@ -25,13 +26,13 @@ const api = {
     metrics:[{scope:'east',name:'hits',value:0},{scope:'west',name:'hits',value:55},{scope:'west',name:'unavailable',value:null}]}}),
 };
 
-async function page(t, query='', overrides={}) {
+async function page(t, query='', overrides={}, context={}) {
   const w=new Window();
   const prev=Object.getOwnPropertyDescriptor(globalThis,'location');
   Object.defineProperty(globalThis,'location',{value:{hash:'#/concepts'+query},configurable:true});
   t.after(async()=>{ if(prev) Object.defineProperty(globalThis,'location',prev);else delete globalThis.location;await w.happyDOM.close(); });
   const el=w.document.body;
-  await render(el,{api:{...api,...overrides}});
+  await render(el,{api:{...api,...overrides},...context});
   await new Promise(resolve=>setImmediate(resolve));
   return {el, q:sel=>el.querySelector(sel), set:(sel,v,event='change')=>{
     const e=el.querySelector(sel);e.value=v;e.dispatchEvent(new w.Event(event,{bubbles:true}));
@@ -101,6 +102,61 @@ test('direct plan links stay scoped, and pause previews only the selected system
   assert.deepEqual(calls,[{operation:'state',system:'alpha',state:'disable'}]);
   assert.match(q('[data-preview]').textContent,/停止接收新任务/);
   assert.ok(q('[data-confirm]'));
+});
+
+test('ServiceDesc metadata.name uses a scoped rename preview and digest confirmation',async t=>{
+  const calls=[], navigation=[];
+  const {q,set}=await page(t,'?system=alpha&scope=alpha&q=alpha',{lifecycle:async body=>{
+    calls.push(body);
+    return {ok:true,data:{operation:'rename',target:body.system,replacement:body.replacement,
+      digest:'rename-digest',phase:'Planned',changes:['ServiceDesc/alpha/alpha → ServiceDesc/alpha/alpha-new'],
+      impact:['Ref/alpha/source'],systems:['alpha']}};
+  }},{go:route=>navigation.push(route)});
+  const form=q('form'), name=q('[name=replacement]');
+  const Event=form.ownerDocument.defaultView.Event;
+  assert.equal(q('[name=target]').readOnly,true);
+  q('[data-rename-system]').click();
+  assert.equal(q('[name=operation]').value,'rename');
+  assert.equal(q('[data-replacement-label]').textContent,'新的 metadata.name');
+  assert.equal(name.hidden,false);
+  assert.equal(name.required,true);
+  form.dispatchEvent(new Event('submit',{cancelable:true}));
+  assert.equal(calls.length,0);
+  set('[name=replacement]','alpha','input');
+  form.dispatchEvent(new Event('submit',{cancelable:true}));
+  assert.equal(calls.length,0);
+  set('[name=replacement]','alpha-new','input');
+  form.dispatchEvent(new Event('submit',{cancelable:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{operation:'rename',system:'alpha',replacement:'alpha-new'}]);
+  assert.match(q('[data-preview]').textContent,/Ref\/alpha\/source/);
+  assert.ok(q('[data-confirm]'));
+  set('[name=replacement]','alpha-next','input');
+  assert.equal(q('[data-confirm]'),null);
+  form.dispatchEvent(new Event('submit',{cancelable:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  q('[data-confirm]').click();
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.deepEqual(calls[2],{operation:'rename',system:'alpha',replacement:'alpha-next',confirm:'rename-digest'});
+  assert.deepEqual(navigation,['concepts?scope=alpha-next&q=alpha-next&system=alpha-next&tab=overview']);
+});
+
+test('ServiceDesc object detail links to its dedicated metadata.name rename form',async t=>{
+  const html=objEditScreenHtml({kind:'ServiceDesc',scope:'alpha',name:'alpha'},
+    'kind: ServiceDesc\nmetadata:\n  name: alpha\n', {editable:true}, null, '', '', null, 'objlist', true);
+  assert.match(html,/concepts\?system=alpha(?:&amp;|&)rename=1/);
+  const {q}=await page(t,'?system=alpha&rename=1');
+  assert.equal(q('[name=operation]').value,'rename');
+  assert.equal(q('[name=replacement]').hidden,false);
+  assert.equal(q('.cg-actions').open,true);
+});
+
+test('global system operation reveals the new metadata.name input',async t=>{
+  const {q,set}=await page(t);
+  set('[name=operation]','rename');
+  assert.equal(q('[name=target]').readOnly,false);
+  assert.equal(q('[name=replacement]').hidden,false);
+  assert.equal(q('[data-replacement-label]').textContent,'新的 metadata.name');
 });
 test('the detail distinguishes missing readings and zero across scopes',async t=>{
   const {q,set}=await page(t,'?system=alpha&scope=east');

@@ -35,7 +35,7 @@ func TestSchemeMirrorAuthoritativeKindCoverage(t *testing.T) {
 
 func TestSchemeMirrorAuthoritativeDocTypeCoverage(t *testing.T) {
 	sch := loadDefaultScheme350(t)
-	for _, d := range []string{"OpsProtocol", "AcceptanceDoc"} {
+	for _, d := range []string{"OpsProtocol", "AcceptanceDoc", "SkillDoc", "EnvironmentDoc", "NotesDoc", "DevDetailsDoc", "InternalAcceptance", "ExternalAcceptance", "UIAcceptance"} {
 		if !sch.ReadAdmitted(d) {
 			t.Errorf("声明面权威 docType %q 未在部署侧注册表（镜像漂移复发，#464）", d)
 		}

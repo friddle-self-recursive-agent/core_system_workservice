@@ -11,6 +11,7 @@ spec:
   goalRef: shop/docs/goal.md
   descRef: shop/docs/desc.md
   schemeRef: SystemScheme/shop/production
+/rename system shop --to=shop-next --plan
 /sync system shop --plan
 /refresh system shop --plan
 /refresh system * --group=short-drama --plan
@@ -24,6 +25,8 @@ spec:
 ```
 
 每次发送一条命令。导入现有服务时，在 init 或 import 第一行之后提交 YAML 声明，或选用管理员预先通过 `--code-repo` 绑定的同名 Git 仓库。仓库导入读取已提交的 `systems/<name>/cored.json` 或 `system.yaml`。publish 将经过脱敏检查的系统声明清单提交并推送至对应 Git 分支，保留运行配置与凭据在部署环境中。部署由单独的工作流阶段负责。
+
+更名命令的 `--to` 是新系统名；API 使用 `{"operation":"rename","system":"shop","replacement":"shop-next"}`。预览会列出原 `ServiceDesc` 身份、将迁移或改写的现行对象、引用和阻塞项，并生成 digest。核对后以相同请求加 `confirm: <digest>`，或把 Chat 命令的 `--plan` 换成 `--confirm=<完整摘要>`。更名不接受新的声明正文，也不支持 `/task` 附加任务；若原对象或目标占用在预览后发生变化，须重新预览。
 
 ChangePlan 只负责一次系统变更的规划、阶段、审批、执行回执与系统循环状态，不定义报告状态。计划的 `spec.reports` 引用运行时报告（DiffReport、BugReport、AssistantReport、PrecheckReport、AcceptanceReport 等），`spec.wave` 记录同步波次，`spec.environments` 记录所引用的环境文档与环境状态；`systemLoop` 记录队列位置、合并修订数、最新修订与环境状态标注。系统进入 `waiting` 时合并待同步修订且不派发阶段；调度器按 `sync_flow_policy` 的 `maxSyncing`、队列顺序与波次门禁（包含集成验收报告）将其提升为 `syncing`。一批文档变更只合并为一轮计划输入。
 

@@ -33,3 +33,14 @@ func TestDocumentRefTypes(t *testing.T) {
 		t.Fatalf("custom refDocs limit: %v", err)
 	}
 }
+
+func TestDocumentProviderRefType(t *testing.T) {
+	good := []byte("---\ndocType: SkillDoc\nproviderRef: Provider/global/pay\n---\n# Skill\n")
+	if err := validateDocumentRefs(good, defaultDocRefFields()); err != nil {
+		t.Fatal(err)
+	}
+	bad := []byte("---\ndocType: SkillDoc\nproviderRef: ServiceDesc/global/pay\n---\n# Skill\n")
+	if err := validateDocumentRefs(bad, defaultDocRefFields()); err == nil || !strings.Contains(err.Error(), "providerRef") {
+		t.Fatalf("providerRef accepted non-Provider: %v", err)
+	}
+}

@@ -67,7 +67,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
 		t.Fatal("missing system document rule")
 	}
-	if policy, err := sessionpolicy.DocumentRules(ctx, db, "shop"); err != nil || policy.Revision != 1 || len(policy.Rule.DocValidate.Types) != 7 {
+	if policy, err := sessionpolicy.DocumentRules(ctx, db, "shop"); err != nil || policy.Revision != 1 || len(policy.Rule.DocValidate.Types) != 11 {
 		t.Fatal(policy, err)
 	}
 	mode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-chat-edit")

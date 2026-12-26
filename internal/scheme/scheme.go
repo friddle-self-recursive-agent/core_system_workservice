@@ -48,11 +48,38 @@ type Kind struct {
 // Category=design|runtime（缺省 design）；ExportDefault=默认是否纳入导出（缺省 true；
 // 运行期文档如 BugDoc/DriftReport/PlanDoc/SessionLog 在 scheme.yaml 中声明 exportDefault: false，
 // 作为数据库导出配置 docs_export_config 的种子初值，绝不在导出器代码中硬编码过滤）。
+// Role=rule|reference|auxiliary 描述文档约束力：规则必须 / 参考 / 辅助（缺省按历史形态投影）。
 type DocType schemelib.DocTypeRegistrationSpec
 
-// IsRuntimeDoc 是否为运行期文档（scheme 声明 category=runtime 或 exportDefault=false）。
+const (
+	DocRoleRule      = "rule"
+	DocRoleReference = "reference"
+	DocRoleAuxiliary = "auxiliary"
+)
+
+// ValidDocRole 校验文档约束级别词表。
+func ValidDocRole(role string) bool {
+	switch role {
+	case DocRoleRule, DocRoleReference, DocRoleAuxiliary:
+		return true
+	}
+	return false
+}
+
+// EffectiveRole 缺省投影：运行期文档为辅助，其余为规则必须。
+func (d DocType) EffectiveRole() string {
+	if d.Role != "" {
+		return d.Role
+	}
+	if d.IsRuntimeDoc() {
+		return DocRoleAuxiliary
+	}
+	return DocRoleRule
+}
+
+// IsRuntimeDoc 是否为运行期文档（category=runtime、exportDefault=false 或 *Report 报告类型）。
 func (d DocType) IsRuntimeDoc() bool {
-	if d.Category == "runtime" {
+	if d.Category == "runtime" || strings.HasSuffix(d.Name, "Report") {
 		return true
 	}
 	if d.ExportDefault != nil && !*d.ExportDefault {
@@ -228,6 +255,9 @@ func (s *Scheme) validate() error {
 		}
 		if seenDoc[d.Name] {
 			return fmt.Errorf("scheme: docType %q 重复注册", d.Name)
+		}
+		if d.Role != "" && !ValidDocRole(d.Role) {
+			return fmt.Errorf("scheme: docType %q role %q 不在词汇表（rule|reference|auxiliary）", d.Name, d.Role)
 		}
 		seenDoc[d.Name] = true
 	}
@@ -444,6 +474,18 @@ func (s *Scheme) ReadAdmitted(word string) bool {
 	}
 	_, ok := s.LookupDocType(word)
 	return ok
+}
+
+// DocTypeRole returns the declared constraint role for a registered docType.
+// Unknown or undeclared types return an empty string without guessing.
+func (s *Scheme) DocTypeRole(name string) string {
+	if s == nil || name == "" {
+		return ""
+	}
+	if d, ok := s.LookupDocType(name); ok {
+		return d.EffectiveRole()
+	}
+	return ""
 }
 
 // ListDocTypes 返回全部已注册文档类型（只读清单——#350 注册面核漏测试/前端形态投影用）。

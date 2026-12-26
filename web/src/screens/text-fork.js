@@ -7,6 +7,7 @@ import { confirmModal } from './modal.js';
 import { designDocRoute } from './design-navigation.js';
 import { mountSchemeText, parseScheme } from './scheme-text.js';
 import { workspaceHeading } from './workspace-heading.js';
+import { docTypeLabel } from './design-status.js';
 
 const text = key => esc(tr(key));
 const isDocument = kind => kind === 'DesignDoc';
@@ -15,12 +16,14 @@ const read = r => {
   return r.data;
 };
 const label = k => isDocument(k) ? '新文档' : '新方案';
+const REFERENCE_DOC_TYPES = new Set(['ReferenceDoc', 'SkillDoc', 'EnvironmentDoc', 'NotesDoc', 'DevDetailsDoc']);
 const route = (kind, scope, name) => isDocument(kind) ? designDocRoute({repo:scope,path:name}) : objRoute(kind,scope,name);
 
 async function sourceOf(ctx, params) {
   const {ref, version} = params;
-  if (!ref && params.docType==='ReferenceDoc') {
-    return {kind:'DesignDoc',ref:'',scope:'',name:'',content:'',reference:true,
+  const requestedType = REFERENCE_DOC_TYPES.has(params.docType) ? params.docType : '';
+  if (!ref && requestedType) {
+    return {kind:'DesignDoc',ref:'',scope:'',name:'',content:'',reference:true,docType:requestedType,
       system:params.system};
   }
   const [kind,scope,...parts] = (ref || '').split('/');
@@ -44,14 +47,14 @@ async function sourceOf(ctx, params) {
     } else result = read(r);
   }
   if (!result?.content?.trim()) throw new Error(tr('来源没有正文'));
-  const reference = doc && params.docType==='ReferenceDoc';
-  return {kind,scope,name,ref,content:reference ? '' : result.content, reference,
+  const reference = doc && !!requestedType;
+  return {kind,scope,name,ref,content:reference ? '' : result.content, reference, docType:reference ? requestedType : '',
     system:result.system,
     version:version && version!=='current' ? version : result.sha || result.resourceVersion};
 }
 
 export function referenceTemplate(source) {
-  const lines = ['---','docType: ReferenceDoc','title: ""'];
+  const lines = ['---','docType: ' + (source.docType || 'ReferenceDoc'),'title: ""'];
   if (source.system) lines.push('system: '+JSON.stringify(source.system));
   if (source.ref) lines.push('parentRef: '+JSON.stringify(source.ref));
   return [...lines,'tags: []','---','',''].join('\n');
@@ -152,11 +155,14 @@ export async function render(el,ctx) {
       (project ? project+'/'+name : scope+'/'+name+'-copy');
     const help = doc ? '仓库/路径.md' : '作用域/名称';
     const original = ref ? '<a class="lk" href="#/'+esc(route(kind,scope,name))+'">'+text('查看原件')+'</a>' : '';
-    el.innerHTML = '<div class="view-inner workspace-page fork-page">'+workspaceHeading(tr(source.reference?'新建参考资料':label(kind)),original,
+    const createTitle = source.reference
+      ? (source.docType && source.docType !== 'ReferenceDoc' ? tr('新建文档') + ' · ' + docTypeLabel(source.docType) : tr('新建参考资料'))
+      : label(kind);
+    el.innerHTML = '<div class="view-inner workspace-page fork-page">'+workspaceHeading(createTitle,original,
       ref ? tr(source.reference?'上级':'来源')+' · '+ref+(version?' @ '+version:'') : '')+
       '<form class="workspace-surface"><label>'+text('新地址')+' <small>'+text(help)+'</small>'+
       '<input class="inp mono" name="address" required autocomplete="off" placeholder="'+text(help)+'"></label>'+
-      (source.reference ? '<p class="small">'+text('参考资料可搜索，保存后不触发系统同步。用 system 指定归属系统（该系统及全部后代共享），parentRef 指定上级。')+'</p>' : '')+
+      (source.reference ? '<p class="small">'+text('参考与辅助文档可搜索，默认显示为参考、不触发系统同步。用 system 指定归属系统（该系统及全部后代共享），parentRef 指定上级。')+'</p>' : '')+
       (kind==='RuleScheme' && name==='system_doc_scheme' ? '<p class="small">'+text('项目使用「系统名/system_doc_scheme」。其他名称保存为独立模板。')+'</p>':'')+
       (kind==='Workflow'?'<p class="small">'+text('新建的工作流默认停用。')+'</p>':'')+
       '<div class="text-declaration"></div><footer><button class="btn btn-primary sm">'+text('预检并创建')+'</button> '+

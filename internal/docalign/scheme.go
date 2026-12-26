@@ -27,17 +27,44 @@ type Scheme struct {
 	Types        []Requirement `yaml:"types,omitempty" json:"types"`
 }
 
+const (
+	RoleRule      = "rule"
+	RoleReference = "reference"
+	RoleAuxiliary = "auxiliary"
+)
+
+func ValidRole(role string) bool {
+	switch role {
+	case RoleRule, RoleReference, RoleAuxiliary:
+		return true
+	}
+	return false
+}
+
 type Requirement struct {
 	Sources  []string `yaml:"sources,omitempty" json:"sources,omitempty"`
 	Coverage string   `yaml:"coverage,omitempty" json:"coverage,omitempty"`
 	Type     string   `yaml:"type" json:"type"`
 	File     string   `yaml:"file" json:"file"`
 	Title    string   `yaml:"title" json:"title"`
+	Role     string   `yaml:"role,omitempty" json:"role,omitempty"`
 	Required bool     `yaml:"required" json:"required"`
 	Boundary string   `yaml:"boundary" json:"boundary"`
 	Checks   []string `yaml:"checks" json:"checks"`
 	Tags     []string `yaml:"tags,omitempty" json:"tags,omitempty"`
 	Related  []string `yaml:"related,omitempty" json:"related,omitempty"`
+}
+
+// EffectiveRole preserves the original meaning of legacy declarations:
+// required documents are rules, the rest are reference material.
+func (r Requirement) EffectiveRole() string {
+	if r.Role != "" {
+		return r.Role
+	}
+	if r.Required {
+		return RoleRule
+	}
+	return RoleReference
 }
 
 func (s Scheme) Has(rule string) bool { return slices.Contains(s.Rules, rule) }
@@ -70,6 +97,12 @@ func (s Scheme) Validate(scope string) error {
 			return fmt.Errorf("文档类型或文件名无效或重复 %q / %q", t.Type, t.File)
 		}
 		names[name], files[file] = true, true
+		if t.Role != "" && !ValidRole(t.Role) {
+			return fmt.Errorf("%s 的角色无效 %q（rule|reference|auxiliary）", t.Type, t.Role)
+		}
+		if t.Required && t.EffectiveRole() != RoleRule {
+			return fmt.Errorf("%s 为参考或辅助类型，不能声明为必需", t.Type)
+		}
 		if len(t.Checks) == 0 {
 			return fmt.Errorf("%s 缺少检查要点", t.Type)
 		}

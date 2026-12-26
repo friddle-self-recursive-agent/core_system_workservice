@@ -21,6 +21,7 @@ type designCatalogRow struct {
 	docrepo.File
 	Title         string         `json:"title"`
 	DocType       string         `json:"docType,omitempty"`
+	DocRole       string         `json:"docRole,omitempty"`
 	Summary       string         `json:"summary,omitempty"`
 	Scope         string         `json:"scope,omitempty"`
 	System        string         `json:"system,omitempty"`
@@ -202,8 +203,11 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 			continue
 		}
 		if sch != nil {
-			if typ, ok := sch.LookupDocType(row.DocType); ok && (typ.IsRuntimeDoc() || typ.Category == "audit") {
-				continue
+			if typ, ok := sch.LookupDocType(row.DocType); ok {
+				row.DocRole = typ.EffectiveRole()
+				if typ.IsRuntimeDoc() || typ.Category == "audit" {
+					continue
+				}
 			}
 		}
 		if row.System == "" {

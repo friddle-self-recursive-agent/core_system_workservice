@@ -107,6 +107,18 @@ SystemLoop 按 ServiceDesc 的 parent/child 系统树和全局运行规则分配
 
 管理 API 使用 POST /v1/system/lifecycle。先提交下列请求，检查 blockers、stages、impact、systemLoop 和 digest，随后在同一请求中附加 confirm 等于 digest。状态或对象版本改变后须重新预览。手动批准时向 /v1/system/lifecycle/advance 提交当前 ref、revision 和从 0 开始的 step。
 
+### 系统更名
+
+`rename` 用于更改独立登记系统的身份。`ServiceDesc` 的 `metadata.name` 与系统作用域中的原名须一致；新名须有效且尚未登记。先预览 `{"operation":"rename","system":"shop","replacement":"shop-next"}`，核对 `changes`、`impact`、`blockers` 和 `digest`，再用相同请求附加 `confirm`。Chat 对应 `/rename system shop --to=shop-next --plan`，确认时改用 `--confirm=<完整摘要>`。系统仍在同步、等待或协助，或仍有在途变更计划时，预览会阻止更名。
+
+确认会把对象仓中现行的系统对象及其子作用域从原名迁到新名，改写声明中可识别的系统引用，并同步 `metadata.name`、`metadata.scope` 等结构化身份字段。对象版本和目标占用在事务内再次检查；预览后发生变化时整批迁移失败，须重新预览。新系统继承原状态并递增状态序号；旧的计划、运行、事件和修订历史保留原身份以供追溯。旧受管同步页的现行版本会移除，后续文档同步按新名重新生成。
+
+对象仓为 SQLite 或 MongoDB 时才能执行该原子迁移；Git 和 MariaDB 对象仓会阻止更名。外部设计仓库的文件路径不由此操作移动或改名。如果已登记的外部设计仓中存在 `systems/<原名>/` 下的文件，或结构化 `DesignDoc` 引用指向该旧系统目录，预览会阻止更名。须先在设计仓处理文件和引用，再重新预览；不能把对象仓的更名当作跨仓文件迁移。
+
+部署侧 Secret 存储与对象仓分离。若其中仍有归属原系统的凭据，更名预览会阻止执行；须先处理凭据归属，避免新系统无法解析原有 `secret:` 引用。通过 `--code-repo` 按旧系统名绑定的代码仓映射也属于部署配置；须先将该映射改为新系统名，再重新预览。
+
+会话方案按作用域保存的覆盖配置也在对象仓之外。若 `scopeScheme` 的键、阶段作用域或声明引用仍使用旧系统名，预览会阻止更名；须先迁移这部分配置。确认事务会再次检查，避免预览后新增的旧作用域配置静默失效。
+
 在当前系统的「变更计划」里选择「全部审核通过」并确认阶段清单，等同于对下一待审阶段附加 `"approveAll": true`。操作只覆盖同一份计划中连续待审的剩余阶段，至少两个。平台在写入前核查系统状态、版本、工作流绑定和待合并变更。全部通过后，一次写入每个阶段的 `preapprovedBy`。SystemLoop 收到前一步通过的回执后，才将下一阶段的审批人记入 `approvedBy` 并执行。停用、重排和失败恢复均不能续用旧批准。Workflow 内的审批、恢复询问和验证证据要求保持有效。
 
 ~~~json

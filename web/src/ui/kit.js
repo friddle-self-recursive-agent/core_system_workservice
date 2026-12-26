@@ -26,6 +26,14 @@ export function actionBar(id, actions) {
   const visible = [], more = [];
   let hasPrimary = false;
   for (const a of actions.filter(Boolean)) {
+    if (a.heading) {
+      more.push('<div class="dropdown-header">' + esc(tr(a.heading)) + '</div>');
+      continue;
+    }
+    if (a.divider) {
+      more.push('<div class="dropdown-divider"></div>');
+      continue;
+    }
     const menu = visible.length >= 3 || a.more || a.variant === 'danger';
     const variant = a.variant === 'primary' && hasPrimary ? 'secondary' : a.variant;
     if (!menu && variant === 'primary') hasPrimary = true;

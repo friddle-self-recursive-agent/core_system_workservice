@@ -42,9 +42,10 @@ test('reader keeps navigation separate and moves contextual links to More withou
  const menu=root.querySelector('#doc-actions');
  assert.ok(menu.hidden);
  assert.deepEqual([...root.querySelectorAll('.kit-actions > .btn')].map(b=>b.textContent),['修改文档','查看历史','导出 PDF']);
- assert.deepEqual([...menu.children].map(b=>b.textContent),['新增下级资料','Fork','文档对齐修复','功能巡检','设为参考','停用文档','删除文档']);
- assert.match(menu.children[0].getAttribute('href'),/docType=ReferenceDoc/);
- assert.match(menu.children[2].getAttribute('href'),/system=shop&repo=sample/);
+ assert.deepEqual([...menu.querySelectorAll('.dropdown-item')].map(b=>b.textContent),['新增下级资料','Fork 副本','文档对齐修复','功能巡检','设为参考','停用文档','删除文档']);
+ assert.ok([...menu.querySelectorAll('.dropdown-header')].length >= 3, '菜单按功能分组');
+ assert.match(menu.querySelector('a[data-dd-new-child], a[href*="docType=ReferenceDoc"]').getAttribute('href'),/docType=ReferenceDoc/);
+ assert.match(menu.querySelector('a[href*="document-alignment"]').getAttribute('href'),/system=shop&repo=sample/);
  root.innerHTML=designDocActionsHtml({...file,readOnly:true});
  assert.equal(root.querySelectorAll('.kit-actions > .btn').length,3);
  assert.equal(root.querySelector('[data-dd-chatfix],a[href*="designdoc-inspection"]'),null);

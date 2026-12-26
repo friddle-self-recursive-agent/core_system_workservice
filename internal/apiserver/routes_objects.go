@@ -504,6 +504,7 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 			"supersedeReason":     staged.SupersedeReason,
 			"supersedeBy":         staged.SupersedeBy,
 			"baseResourceVersion": staged.BaseRV,
+			"baseSha":             staged.BaseSHA,
 			"createdAt":           staged.CreatedAt.UTC().Format(time.RFC3339Nano),
 			"updatedAt":           staged.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			"content":             string(staged.Content),

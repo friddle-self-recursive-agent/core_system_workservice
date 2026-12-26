@@ -1105,6 +1105,7 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
       approvalText(tr('草稿全文'), working, true, isDesign);
     return;
   }
+  const creatingDesign = isDesign && !faceR.ok && Number(faceR.status) === 404 && Object.prototype.hasOwnProperty.call(dr, 'baseSha') && dr.baseSha === '';
   let base = tr('（对象尚未保存——批准即创建）');
   let baseNote = tr('基准=r?');
   if (faceR.ok && typeof faceR.data?.content === 'string') {
@@ -1112,20 +1113,23 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
     base = data.content != null ? String(data.content) : '';
     baseNote = tr('基准=r') + (dr.baseResourceVersion != null ? dr.baseResourceVersion : (data.resourceVersion != null ? data.resourceVersion : '?'));
     if (isDesign) baseNote = data.sha ? tr('原文版本') + ' ' + String(data.sha).slice(0, 12) : tr('原文版本未知');
-  } else if (isDesign) {
+  } else if (isDesign && !creatingDesign) {
     box.innerHTML = '<p role="alert">' + esc(tr('原文暂不可读，无法核对差异')) + '</p>' +
       '<button type="button" class="btn btn-secondary sm">' + esc(tr('重试')) + '</button>';
     box.innerHTML += approvalText(tr('草稿全文'), working, true, isDesign);
     box.querySelector('button').addEventListener('click', () => hydrateDiff(ctx, d, root, onGone), { once: true });
     return;
+  } else if (creatingDesign) {
+    baseNote = tr('新增文档');
   } else if (faceR.status !== 404) {
     base = tr('（当前值暂不可读：') + String(faceR.error || faceR.status) + '）';
   }
-  if (isDesign && faceR.data.sha && !faceR.data.readOnly && dr.updatedAt && working) {
+  const canApproveDesign = creatingDesign ? !dr.readOnly : !!(faceR.data?.sha && !faceR.data.readOnly);
+  if (isDesign && dr.updatedAt && working && canApproveDesign) {
     const approve = root.querySelector('[data-ap-approve="' + apKeyOf(d) + '"]');
     if (approve) {
       reviewedDesign.set(approve, { repo: d.scope || 'global', path: d.name,
-        baseSha: faceR.data.sha, expectedDraftAt: dr.updatedAt });
+        baseSha: creatingDesign ? '' : faceR.data.sha, expectedDraftAt: dr.updatedAt });
       approve.disabled = false;
     }
   }
@@ -1293,7 +1297,7 @@ async function approve(ctx, d, btn) {
     decision: 'approve',
     contextText: d.kind + '/' + d.name + (lastSave ? '\n' + lastSave : ''),
     body: '<div class="small faint mb-2">' + esc(tr('确认批准（Apply）') + d.kind + '/' + d.name +
-      (d.kind === 'DesignDoc' ? ' · ' + tr('原文版本') + ' ' + reviewedDesign.get(btn).baseSha.slice(0, 12) :
+      (d.kind === 'DesignDoc' ? ' · ' + tr('原文版本') + ' ' + (reviewedDesign.get(btn).baseSha ? reviewedDesign.get(btn).baseSha.slice(0, 12) : tr('新增')) :
         tr('？dry-run 已过（rv=') + String(cur) + '）' + (lockNote ? '；' + lockNote : ''))) + '。</div>' +
       (lastSave
         ? '<div class="lh-155">' + esc(lastSave) + '</div>'

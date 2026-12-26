@@ -6,10 +6,10 @@ import { activityLabel } from './system-activity.js';
 import { openConceptDocument } from './concept-document.js';
 import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
-import { listStateOf } from '../core/paged-list.js';
+import { listRoute, listStateOf } from '../core/paged-list.js';
 
 const kinds = { registry: '注册概念', systems: '系统与方案', events: '事件路由', plans: '变更记录' };
-const actions = { state: '切换系统状态', assist: '请求系统协助', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider' };
+const actions = { state: '切换系统状态', assist: '请求系统协助', sync: '反向同步文档', init: '初始化系统', import: '导入第三方服务', update: '修改声明', publish: '发布到 Git', delete: '确认删除', replace: '替换 Provider', rename: '重命名系统' };
 const stages = { document: '文档', bootstrap: '初始化', development: '开发', operations: '维护', deployment: '部署', verification: '验证', rebind: '迁移已验证的绑定' };
 const option = (v, title = v) => `<option value="${esc(v)}">${esc(title)}</option>`;
 const objectLink = (id, label = id) => `<a href="#/obj/${id.split('/').map(encodeURIComponent).join('/')}">${esc(label)}</a>`;
@@ -183,7 +183,8 @@ function controls(data) {
     <input class="inp" aria-label="目标" name="target" list="cg-targets" required placeholder="系统名或 Provider 引用">
     <datalist id="cg-targets">${opts([...systems, ...providers, '*'])}</datalist>
     <select class="inp" name="state" aria-label="目标状态" hidden></select>
-    <input class="inp" name="replacement" aria-label="替换为" list="cg-targets" placeholder="目标 Provider" hidden>
+    <label for="cg-replacement" data-replacement-label hidden>替换为</label>
+    <input class="inp" id="cg-replacement" name="replacement" aria-label="替换为" list="cg-targets" placeholder="目标 Provider" hidden>
     <input class="inp" name="repository" aria-label="已绑定的 Git 仓库" placeholder="仓库绑定名（同系统名）" hidden>
     <select class="inp" name="scheme" aria-label="变更方案" hidden>${option('', '自动匹配变更方案')}${opts((data.nodes || []).filter(n => n.kind === 'ChangeScheme').map(n => n.id))}</select>
     <div class="cg-cycle" data-cycle hidden>
@@ -192,7 +193,7 @@ function controls(data) {
       <textarea class="inp mono" id="cg-design-loop" name="cycle" rows="3" spellcheck="false" placeholder="checks: [login, order]&#10;redeploy: false"></textarea>
       <small>填写设计中的验收编号。返工后如需重新部署，另起一行写 redeploy: true。留空按普通同步处理。</small>
     </div>
-    <label><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
+    <label data-task-field><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
     <label data-refresh-only hidden><input type="checkbox" name="force"> 放弃在途运行（force）</label>
     <input class="inp" name="group" aria-label="系统子树" placeholder="限定系统子树作用域（目标填 * 时生效）" hidden>
     <button class="btn btn-primary" type="submit">生成计划</button>
@@ -217,7 +218,7 @@ export async function render(el, ctx) {
   }
   el.innerHTML = `<section class="view-inner cg"><header class="cg-bar"><h2>系统管理</h2>
     <span>${admin ? '' : '登录系统管理员账号可查看系统及变更记录。'}</span><button class="btn btn-secondary" data-refresh>刷新</button></header>
-    ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states, data.plans?.find(p=>p.receipt===current.stateReceipt)) + controls(data) :
+    ${!admin ? '' : current ? systemDetail(current, entry, data.lifecycle?.states, data.plans?.find(p=>p.receipt===current.stateReceipt), data.lifecycle?.operations) + controls(data) :
       directory(rows, entry, !!ctx.api.systemFacets && !facets?.ok)}
     ${current && entry.tab!=='plans' ? '<div data-plans></div>' : ''}
     <details class="sm-extra" ${!admin || entry.designLoop==='1' || entry.tab==='plans'&&!current ? 'open' : ''}>
@@ -236,6 +237,10 @@ export async function render(el, ctx) {
     form.elements.target.value = current.name;
     form.elements.target.readOnly = true;
     form.elements.operation.value = 'state';
+    if (entry.rename === '1' && [...form.elements.operation.options].some(o => o.value === 'rename')) {
+      form.elements.operation.value = 'rename';
+      root.querySelector('.cg-actions').open = true;
+    }
     void bindDetail(root, ctx.api, data, current, entry);
   }
   let tab, nodes, selected, zoom = 100, pending = false, preview;
@@ -293,9 +298,20 @@ export async function render(el, ctx) {
     preview = null;
     $('[data-preview]').replaceChildren();
     const f = form.elements, op = f.operation.value;
+    if (event?.target === f.operation) f.replacement.value = '';
     f.content.hidden = !['init', 'import', 'update'].includes(op);
     f.repository.hidden = f.content.hidden;
-    f.replacement.hidden = op !== 'replace';
+    f.replacement.hidden = !['replace', 'rename'].includes(op);
+    const replacementLabel = $('[data-replacement-label]');
+    replacementLabel.hidden = f.replacement.hidden;
+    replacementLabel.textContent = op === 'rename' ? '新的 metadata.name' : '替换为';
+    f.replacement.setAttribute('aria-label', replacementLabel.textContent);
+    f.replacement.placeholder = op === 'rename' ? '输入新的系统名称' : '目标 Provider';
+    f.replacement.removeAttribute('list');
+    if (op === 'replace') f.replacement.setAttribute('list', 'cg-targets');
+    f.replacement.required = !f.replacement.hidden;
+    $('[data-task-field]').hidden = op === 'rename';
+    if (op === 'rename') f.task.checked = false;
     f.state.hidden = op !== 'state';
     if (op === 'state' && (!event || [f.operation,f.target].includes(event.target))) {
       const sys = data.systems.find(s => s.name === f.target.value.trim());
@@ -318,7 +334,9 @@ export async function render(el, ctx) {
     $('[data-guide]').textContent = wantsCycle ? t('按系统子树匹配阶段工作流，使用当前系统的上下文和任务输入。跟踪任务只用于记录进度。') :
       op === 'refresh' ? '按当前输入重新规划并开启新一轮。目标填系统名或 *；限定系统子树时目标填 *。等待运行回执时需勾选 force。' :
       op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
-      op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
+      op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' :
+      op === 'rename' ? '修改 ServiceDesc 的 metadata.name，并同步迁移系统作用域和引用。请核对预览中的影响后确认。' :
+      op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
   }
   async function run(body) {
     if (pending) return;
@@ -328,14 +346,25 @@ export async function render(el, ctx) {
     for (const control of form.elements) control.disabled = true;
     try {
       const result = await ctx.api.lifecycle(body);
-      if (!result.ok) { out.textContent = result.data?.error || '操作失败，请重新预览'; return; }
-      const p = result.data;
-      if (body.confirm && body.operation === 'state') {
-        await ctx.refreshVisibility?.();
-        await reload('plans');
+      if (!result.ok) {
+        preview = null;
+        out.innerHTML = `<p role="alert">${esc(result.data?.error || '操作失败，请重新预览')}</p>` +
+          (result.data?.plan ? planHTML(result.data.plan) : '');
         return;
       }
-      preview = body.confirm || p.blockers?.length ? null : { ...body, confirm: p.digest };
+      const p = result.data;
+      if (body.confirm && ['state', 'rename'].includes(body.operation)) {
+        await ctx.refreshVisibility?.();
+        if (body.operation === 'rename') ctx.go?.(listRoute('concepts', {
+          scope:entry.scope === body.system ? body.replacement : entry.scope,
+          q:entry.q === body.system ? body.replacement : entry.q,
+          state:entry.state,
+          system:body.replacement,tab:entry.tab || 'overview',
+        }));
+        else await reload('plans');
+        return;
+      }
+      preview = body.confirm || p.blockers?.length || !p.digest ? null : { ...body, confirm: p.digest };
       out.innerHTML = (body.state==='disable' ? '<p>暂停将停止接收新任务，已派发的任务会继续回传结果。</p>' : '') + planHTML(p) + (preview ? '<button class="btn btn-primary" data-confirm>确认执行此计划</button>' : '');
     } finally {
       pending = false;
@@ -344,16 +373,23 @@ export async function render(el, ctx) {
   }
   if (form) {
     form.oninput = invalidate;
+    form.onchange = invalidate;
     if (fromDesignLoop) {
       $('.cg-actions').open = true;
       form.elements.operation.value = 'state';
     }
     invalidate();
+    if (current && entry.rename === '1' && form.elements.operation.value === 'rename') form.elements.replacement.focus();
     form.onsubmit = e => {
       e.preventDefault();
       const f = form.elements, target = f.target.value.trim();
-      const body = { operation: f.operation.value, task: f.task.checked, [target.startsWith('Provider/') ? 'provider' : 'system']: target };
+      const body = { operation: f.operation.value, [target.startsWith('Provider/') ? 'provider' : 'system']: target };
+      if (body.operation !== 'rename') body.task = f.task.checked;
       for (const key of ['replacement', 'content', 'repository', 'scheme', 'state']) if (!f[key].hidden && f[key].value.trim()) body[key] = f[key].value.trim();
+      if (body.operation === 'rename') {
+        if (!body.replacement) { $('[data-preview]').textContent = '请输入新的 metadata.name。'; return; }
+        if (body.replacement === target) { $('[data-preview]').textContent = '新名称需与当前系统名称不同。'; return; }
+      }
       if (body.operation === 'refresh') {
         if (f.force.checked) body.force = true;
         if (f.group.value.trim()) { body.group = f.group.value.trim(); if (target !== '*') delete body.system; }
@@ -385,6 +421,13 @@ export async function render(el, ctx) {
       f.operation.value = 'state';
       invalidate({target:f.operation});
       f.state.focus();
+    }
+    if (b.hasAttribute('data-rename-system') && current) {
+      $('.cg-actions').open = true;
+      const f = form.elements;
+      f.operation.value = 'rename';
+      invalidate({target:f.operation});
+      f.replacement.focus();
     }
     if (d.switch) {
       $('.cg-actions').open = true;

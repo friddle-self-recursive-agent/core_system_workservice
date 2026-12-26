@@ -217,11 +217,18 @@ func (r *SQLiteRepo) serve(req *writeReq) {
 	var rv int64
 	var action string
 	var err error
-	if req.del != nil {
+	if req.rename != nil {
+		err = r.applyRename(req)
+		action = "rename"
+	} else if req.del != nil {
 		rv, err = r.applyDelete(req)
 		action = "delete"
 	} else {
 		rv, action, err = r.applyWrite(req)
+	}
+	if req.rename != nil {
+		req.resp <- writeResp{rv: rv, action: action, err: err}
+		return
 	}
 	select {
 	case req.resp <- writeResp{rv: rv, action: action, err: err}:

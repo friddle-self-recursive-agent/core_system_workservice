@@ -2,28 +2,26 @@ import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { listRoute } from '../core/paged-list.js';
 import { designDocRoute, withDesignOrigin } from './design-navigation.js';
+import { docTypeLabel } from './design-status.js';
 
 const text = key => esc(tr(key));
 const link = (entry, filters) => '<a class="lk" href="#/' + esc(withDesignOrigin(designDocRoute(entry),filters)) +
   '" title="' + esc(entry.path) + '">' + esc(entry.title || entry.path) + '</a>';
 
 export function typeLabel(type) {
-  if (type === 'ReferenceDoc') return tr('参考资料');
-  if (type === 'Desc') return tr('功能文档');
-  return type;
+  return docTypeLabel(type);
 }
 
 export function hierarchyMeta(file,filters) {
   const parts = [];
   if (file.parent) parts.push(text('上级') + ' ' + link(file.parent,filters));
   if (file.childCount) parts.push(text('下级文档') + ' ' + Number(file.childCount));
-  if (file.referenceOnly) parts.push(text('不触发系统同步'));
   return parts.length ? '<span class="small faint">' + parts.join(' · ') + '</span>' : '';
 }
 
-export function referenceRoute(filters, parent) {
+export function referenceRoute(filters, parent, docType = 'ReferenceDoc') {
   const target = parent ? {ref:'DesignDoc/'+parent.repo+'/'+parent.path} : {system: filters.system || ''};
-  return listRoute('fork', {docType:'ReferenceDoc',...target});
+  return listRoute('fork', {docType,...target});
 }
 
 export function familyDisclosure() {

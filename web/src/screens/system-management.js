@@ -103,7 +103,7 @@ export function systemEnvironmentsHtml(environments) {
       `data-env="${esc(e.name)}" title="${esc((e.docs || []).join('、'))}"`)).join(' ') + '</p>';
 }
 
-export function systemDetail(s, entry, rules, plan) {
+export function systemDetail(s, entry, rules, plan, operations) {
   const next = rules?.find(r=>r.state===s.state)?.next || [];
   const route = tab => url({...filters(entry),system:s.name,tab});
   const tab = entry.tab || 'overview';
@@ -127,6 +127,7 @@ export function systemDetail(s, entry, rules, plan) {
     ${actionBar('system-actions', [
       {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},
       next.length && {label:'修改状态',attrs:'data-edit-state'},
+      operations?.some(o => o.name === 'rename') && {label:'重命名 metadata.name',attrs:'data-rename-system'},
       s.state==='outofsync' && next.includes('syncing') && {label:'重试同步',attrs:'data-system="'+esc(s.name)+'" data-switch="syncing"'},
       {label:'状态规则',route:'designdoc/cored-builtin/concepts%2Fsystem-lifecycle.md'},
       next.includes('disable') && {label:'暂停',more:true,attrs:'data-system="'+esc(s.name)+'" data-switch="disable"',title:t('暂停新任务，保留在途任务回执')},

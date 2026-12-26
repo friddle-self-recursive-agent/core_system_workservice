@@ -100,6 +100,13 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 		if d.Type == "" || d.Type == "DesignDoc" && expected != "" {
 			d.Type = expected
 		}
+		if req, ok := types[d.Type]; ok && req.EffectiveRole() != RoleRule {
+			// Reference and auxiliary documents stay untouched by alignment.
+			// Reserve the path and remove the blocked row from the plan.
+			d.Blocked = true
+			p.Documents = slices.Delete(p.Documents, len(p.Documents)-1, len(p.Documents))
+			continue
+		}
 		if d.Type != "" {
 			byType[d.Type] = append(byType[d.Type], d)
 		}
