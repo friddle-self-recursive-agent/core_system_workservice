@@ -182,8 +182,8 @@ func objectDerivedTags(kind string, spec *yaml.Node) []Tag {
 	}
 	switch kind {
 	case schemelib.KindProvider:
-		add("provider-kind", scalarOf(spec, "kind"))
-		if labels := mapGet(spec, "labels"); labels != nil && labels.Kind == yaml.MappingNode {
+		add("provider-kind", scalarOf(spec, schemelib.ProviderFieldKind))
+		if labels := mapGet(spec, schemelib.ProviderFieldLabels); labels != nil && labels.Kind == yaml.MappingNode {
 			for i := 0; i+1 < len(labels.Content); i += 2 {
 				key := labels.Content[i].Value
 				if objectKeySensitive(key) || labels.Content[i+1].Kind != yaml.ScalarNode {
@@ -192,13 +192,13 @@ func objectDerivedTags(kind string, spec *yaml.Node) []Tag {
 				add(key, labels.Content[i+1].Value)
 			}
 		}
-	case "Report":
-		add("report", scalarOf(spec, "type"))
-		add("system", scalarOf(spec, "system"))
-	case "SessionLog":
-		add("workflow", scalarOf(spec, "workflow"))
-		add("node", scalarOf(spec, "node"))
-		if st := scalarOf(spec, "status"); st != "" {
+	case schemelib.KindReport:
+		add("report", scalarOf(spec, schemelib.ReportFieldType))
+		add("system", scalarOf(spec, schemelib.ReportFieldSystem))
+	case schemelib.KindSessionLog:
+		add("workflow", scalarOf(spec, schemelib.SessionLogFieldWorkflow))
+		add("node", scalarOf(spec, schemelib.SessionLogFieldNode))
+		if st := scalarOf(spec, schemelib.SessionLogFieldStatus); st != "" {
 			add("status", st)
 		}
 	}

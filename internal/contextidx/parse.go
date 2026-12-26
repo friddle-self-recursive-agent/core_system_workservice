@@ -23,6 +23,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	ctxFieldTitle       = "title"
+	ctxFieldSummary     = "summary"
+	ctxFieldDescription = "description"
+	ctxFieldDesc        = "desc"
+)
+
 // ParseDoc 对象 → 索引条目（单对象 chunk）。不可解析=nil。
 func ParseDoc(o *repository.Object) *Doc {
 	if o == nil || len(o.Content) == 0 {
@@ -42,7 +49,7 @@ func ParseDoc(o *repository.Object) *Doc {
 	spec := mapGet(root, "spec")
 	d.Title = scalarIn(container, root, "title")
 	if d.Title == "" {
-		d.Title = scalarOf(spec, "title")
+		d.Title = scalarOf(spec, ctxFieldTitle)
 	}
 	if d.Title == "" {
 		d.Title = firstHeading(body)
@@ -66,19 +73,19 @@ func ParseDoc(o *repository.Object) *Doc {
 		d.Digest = scalarIn(container, root, "summary")
 	}
 	if d.Digest == "" {
-		d.Digest = scalarOf(spec, "summary")
+		d.Digest = scalarOf(spec, ctxFieldSummary)
 	}
 	if d.Digest == "" {
-		d.Digest = scalarOf(spec, "description")
+		d.Digest = scalarOf(spec, ctxFieldDescription)
 	}
 	if d.Digest == "" {
-		d.Digest = scalarOf(spec, "desc")
+		d.Digest = scalarOf(spec, ctxFieldDesc)
 	}
 	if d.Digest == "" && o.Kind == schemelib.KindProvider {
 		d.Digest = providerDigest(root)
 	}
-	if d.Title == "" && o.Kind == "Report" {
-		d.Title = scalarOf(spec, "type")
+	if d.Title == "" && o.Kind == schemelib.KindReport {
+		d.Title = scalarOf(spec, schemelib.ReportFieldType)
 	}
 	d.Trace = traceIn(container, root)
 	// bundle 入口五上游指针（R-TYPE-4 / concepts/scheme.md §5 规则 9）：仅 Scheme 对象解析
@@ -321,18 +328,18 @@ func objectTagsScoped(kind, scope string, root, container *yaml.Node) []Tag {
 // context.find. Never includes auth, secret refs, URL paths, queries or userinfo.
 func providerFields(root *yaml.Node) (spec, cfg *yaml.Node, kind, typ, group string) {
 	spec = mapGet(root, "spec")
-	cfg = mapGet(spec, "config")
-	kind = strings.ToLower(strings.TrimSpace(scalarOf(spec, "kind")))
+	cfg = mapGet(spec, schemelib.ProviderFieldConfig)
+	kind = strings.ToLower(strings.TrimSpace(scalarOf(spec, schemelib.ProviderFieldKind)))
 	if kind == "" {
 		kind = strings.ToLower(strings.TrimSpace(scalarOf(cfg, "kind")))
 	}
-	typ = strings.ToLower(strings.TrimSpace(scalarOf(spec, "type")))
+	typ = strings.ToLower(strings.TrimSpace(scalarOf(spec, schemelib.ProviderFieldType)))
 	if typ == "" {
 		typ = strings.ToLower(strings.TrimSpace(scalarOf(cfg, "type")))
 	}
 	group = strings.TrimSpace(scalarOf(cfg, "system"))
 	if group == "" {
-		group = strings.TrimSpace(scalarOf(spec, "system"))
+		group = strings.TrimSpace(scalarOf(spec, schemelib.ProviderFieldSystem))
 	}
 	return spec, cfg, kind, typ, group
 }
@@ -368,7 +375,7 @@ func providerTags(root *yaml.Node) []Tag {
 
 func providerDigest(root *yaml.Node) string {
 	spec, cfg, kind, typ, group := providerFields(root)
-	connector := strings.TrimSpace(scalarOf(spec, "connector"))
+	connector := strings.TrimSpace(scalarOf(spec, schemelib.ProviderFieldConnector))
 	model := strings.TrimSpace(scalarOf(cfg, "defaultModel"))
 	if model == "" {
 		model = strings.TrimSpace(scalarOf(cfg, "model"))
@@ -409,7 +416,7 @@ func providerDigest(root *yaml.Node) string {
 	if connector != "" {
 		parts = append(parts, "连接器 "+connector)
 	}
-	if labels := mapGet(spec, "labels"); labels != nil && labels.Kind == yaml.MappingNode {
+	if labels := mapGet(spec, schemelib.ProviderFieldLabels); labels != nil && labels.Kind == yaml.MappingNode {
 		var pairs []string
 		for i := 0; i+1 < len(labels.Content); i += 2 {
 			k := strings.TrimSpace(labels.Content[i].Value)

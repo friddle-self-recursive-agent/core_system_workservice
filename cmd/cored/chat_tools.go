@@ -250,13 +250,13 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 			p := d.Spec
 			public := providerPublicConfig(p.Config)
 			if p.Kind != "" {
-				if _, ok := public["kind"]; !ok {
-					public["kind"] = string(p.Kind)
+				if _, ok := public[schemelib.ProviderFieldKind]; !ok {
+					public[schemelib.ProviderFieldKind] = string(p.Kind)
 				}
 			}
 			if p.Type != "" {
-				if _, ok := public["type"]; !ok {
-					public["type"] = p.Type
+				if _, ok := public[schemelib.ProviderFieldType]; !ok {
+					public[schemelib.ProviderFieldType] = p.Type
 				}
 			}
 			host := providerHost(stringOf(p.Config[schemelib.CodeProviderConfigFieldWebBaseUrl]))

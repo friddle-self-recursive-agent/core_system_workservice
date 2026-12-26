@@ -74,7 +74,7 @@ func reportEventRef(e eventbus.Event) string {
 	switch kind {
 	case report.Kind:
 		return e.Involved
-	case "DesignDoc", "Doc":
+	case "DesignDoc", schemelib.KindDoc:
 		switch e.Action {
 		case "create", "update", "import", "":
 			if e.Revision != "" {

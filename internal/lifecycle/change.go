@@ -214,7 +214,7 @@ func (g *Graph) policy(p *Plan, requested string) {
 				continue
 			}
 			kind, _, _ := strings.Cut(p.Target, "/")
-			if p.Operation == "update" && kind != "Report" && !slices.Contains(kinds, kind) {
+			if p.Operation == "update" && kind != schemelib.KindReport && !slices.Contains(kinds, kind) {
 				continue
 			}
 		}

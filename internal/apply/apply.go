@@ -415,7 +415,7 @@ func (e *Engine) refreshScheme(ctx context.Context, o *repository.Object, action
 // 主体解析：Options.Subject 非 nil=请求级主体（空主体照判，匿名不享受 fallback）；
 // nil=引擎缺省 fallback（e.Subject 进程级本地信任，程序化调用）。
 func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object, opt Options) error {
-	if o.Kind == "Judge" || o.Kind == "Report" {
+	if o.Kind == "Judge" || o.Kind == schemelib.KindReport {
 		return fmt.Errorf("%w: 节点运行文档仅可由工作流引擎提交", ErrObject)
 	}
 	if repository.ScopedRuntimeObject(o.Kind, o.Scope) && !repository.DocumentAllowed(ctx, o.Scope, "write") {
