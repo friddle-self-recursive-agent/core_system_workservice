@@ -204,3 +204,30 @@ test('Design review requires readable original and stable versions, with complet
     assert.match(blocked.html, /draft end/);
   }
 });
+
+test('Approval full original and draft text use the Markdown display box without template frontmatter', async () => {
+  const { hydrateApprovalDetail } = await import('../src/screens/approvals.js');
+  const draft = { kind: 'DesignDoc', name: 'docs/acceptance.md', scope: 'global', updatedAt: 'v1',
+    content: '---\ntitle: 模板标题\nsystem: demo\n---\n# 验收报告\n\n**重点** 内容\n\n- 草稿项\n' };
+  const face = { ok: true, data: { sha: 'rev',
+    content: '---\ntitle: 旧标题\n---\n# 原验收\n\n- 原文项\n' } };
+  const api = {
+    async draft() { return { ok: true, data: draft }; },
+    async designDoc() { return face; },
+    async object() { return { ok: false, status: 404 }; },
+  };
+  const box = { innerHTML: '', querySelector: () => null };
+  const root = { querySelectorAll: () => [],
+    querySelector: selector => selector.startsWith('[data-apdiff') ? box : null };
+  hydrateApprovalDetail({ api }, { kind: 'draft', draft }, root);
+  await new Promise(resolve => setImmediate(resolve));
+  const html = box.innerHTML;
+  assert.match(html, /class="[^"]*ap-doc-body[^"]*"[^>]*data-md-render="1"/);
+  assert.match(html, /<h1[^>]*>验收报告<\/h1>/);
+  assert.match(html, /<strong>重点<\/strong>/);
+  assert.match(html, /<h1[^>]*>原验收<\/h1>/);
+  const fullTexts = [...html.matchAll(/<details data-approval-text[\s\S]*?<\/details>/g)].map(m => m[0]);
+  assert.equal(fullTexts.length, 2);
+  for (const part of fullTexts) assert.doesNotMatch(part, /模板标题|旧标题|system: demo/);
+  assert.doesNotMatch(html, /<pre class="pre-line">/);
+});

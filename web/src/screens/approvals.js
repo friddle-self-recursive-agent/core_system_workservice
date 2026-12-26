@@ -17,7 +17,7 @@ import { esc, trunc, relAge, stripHtml } from '../core/format.js';
 import { inboxDetailRoute, pendingCountOf } from '../core/pending-counts.js';
 import { invalidatePendingCounts, refreshPendingInbox } from '../core/pending-counts.js'; // #477 徽标同源强刷
 import { explicitSubjectJson } from '../core/api.js';
-import { renderMarkdown } from '../render/md.js';
+import { renderMarkdown, splitFrontmatter } from '../render/md.js';
 import { confirmModal, toast, htmlModal } from './modal.js';
 import { createDialog, showDialog } from '../library/dialog.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, docRoute, involvedRoute, objRoute, sessionTargetOf } from '../render/chips.js';
@@ -365,8 +365,7 @@ export async function openDraftFullModal(ctx, d) {
     if (isDeadDraftResult(r)) {
       bodyHtml = '<div class="small faint">' + esc(tr('这份草稿已处理或删除，不能用于审批。')) + '</div>';
     } else if (r && r.ok && r.data && typeof r.data.content === 'string' && r.data.content.trim()) {
-      bodyHtml = '<div class="ap-doc-body kx-border-1px-solid-var-border kx-border-radius-6px kx-padding-8px">' +
-        renderMarkdown(r.data.content) + '</div>';
+      bodyHtml = approvalMarkdownBox(r.data.content, { scroll: false });
     } else {
       bodyHtml = '<div class="small faint">' + esc(tr('草稿正文暂不可读（') + esc(String((r && (r.error || r.status)) || '?')) +
         tr('）——不作审批依据。')) + '</div>';
@@ -431,8 +430,7 @@ export async function hydrateRunDocs(ctx, key, info, root = document) {
       if (isDeadDraftResult(r)) {
         bodyHtml = '<div class="small faint">' + esc(tr('这份草稿已处理或删除，不能用于审批。')) + '</div>';
       } else if (r && r.ok && r.data && typeof r.data.content === 'string' && r.data.content.trim()) {
-        bodyHtml = '<div class="ap-doc-body kx-max-height-420px kx-overflow-auto kx-border-1px-solid-var-border kx-border-radius-6px kx-padding-8px kx-margin-top-6px">' +
-          renderMarkdown(r.data.content) + '</div>';
+        bodyHtml = approvalMarkdownBox(r.data.content, { marginTop: true });
       } else {
         bodyHtml = '<div class="small faint">' + esc(tr('草稿正文暂不可读（') + esc(String((r && (r.error || r.status)) || '?')) +
           tr('）——不作审批依据；重进即恢复。')) + '</div>';
@@ -1104,7 +1102,7 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
     const session = /^chat:([\w.-]+)$/.exec(String(dr.reasonRef || d.reasonRef || ''))?.[1];
     box.innerHTML = '<p role="status">' + esc(tr('这份草稿没有关联仓库文件，无法对比原文。需要先指定仓库和文件路径才能批准。')) + '</p>' +
       (session ? chipGo(tr('查看来源对话'), sessionTargetOf(session), 'acc') : '') +
-      approvalText(tr('草稿全文'), working, true);
+      approvalText(tr('草稿全文'), working, true, isDesign);
     return;
   }
   let base = tr('（对象尚未保存——批准即创建）');
@@ -1117,7 +1115,7 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
   } else if (isDesign) {
     box.innerHTML = '<p role="alert">' + esc(tr('原文暂不可读，无法核对差异')) + '</p>' +
       '<button type="button" class="btn btn-secondary sm">' + esc(tr('重试')) + '</button>';
-    box.innerHTML += approvalText(tr('草稿全文'), working, true);
+    box.innerHTML += approvalText(tr('草稿全文'), working, true, isDesign);
     box.querySelector('button').addEventListener('click', () => hydrateDiff(ctx, d, root, onGone), { once: true });
     return;
   } else if (faceR.status !== 404) {
@@ -1136,8 +1134,8 @@ async function hydrateDiff(ctx, d, root = document, onGone = null) {
   const saveNote = draftLastSaveNoteOf(d); // #357：复议留痕回读——谁/何时改的，摘要+来源
   const updAt = d.updatedAt || d.ts || '';
   box.innerHTML = renderDiff(lines, 26) +
-    (faceR.ok && typeof faceR.data?.content === 'string' ? approvalText(tr('原文全文'), base) : '') +
-    approvalText(tr('草稿全文'), working) +
+    (faceR.ok && typeof faceR.data?.content === 'string' ? approvalText(tr('原文全文'), base, false, isDesign) : '') +
+    approvalText(tr('草稿全文'), working, false, isDesign) +
     '<div class="small faint mt-1">' + esc(baseNote) + tr(' · 草稿 ') + working.length + tr('B vs 已保存值 ') + base.length + tr('B（现读，不缓存） · ') +
     '<span class="chip ok tiny">+' + stats.add + '</span> <span class="chip esc tiny">-' + stats.del + '</span></div>' +
     (saveNote ? '<div class="small faint mt-05 pre-line">' + esc(saveNote + (updAt ? tr(' · ') + String(updAt) : '')) + '</div>' : '') +
@@ -1236,9 +1234,19 @@ export function hydrateApprovalDetail(ctx, it, root = document, onGone = null) {
   }
 }
 
-function approvalText(title, text, open = false) {
+/** 审批全文的 Markdown 展示框（原文/草稿共用——frontmatter 属性不入正文，与提案预览同口径）。 */
+function approvalMarkdownBox(content, { scroll = true, marginTop = false } = {}) {
+  const cls = 'ap-doc-body' + (marginTop ? ' kx-margin-top-6px' : '') +
+    (scroll ? ' kx-max-height-420px kx-overflow-auto' : '') +
+    ' kx-border-1px-solid-var-border kx-border-radius-6px kx-padding-8px';
+  return '<div class="' + cls + '" data-md-render="1">' +
+    renderMarkdown(splitFrontmatter(String(content == null ? '' : content)).body) + '</div>';
+}
+
+function approvalText(title, text, open = false, markdown = false) {
+  const body = markdown ? approvalMarkdownBox(text) : '<pre class="pre-line">' + esc(text) + '</pre>';
   return '<details data-approval-text' + (open ? ' open' : '') + '><summary>' + esc(title) +
-    '</summary><pre class="pre-line">' + esc(text) + '</pre></details>';
+    '</summary>' + body + '</details>';
 }
 
 // Bind the reviewed file and draft versions to this card, never to another
