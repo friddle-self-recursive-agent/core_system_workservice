@@ -165,12 +165,12 @@ func sanitizeCards(raw any) []map[string]any {
 		}
 		kind := strings.ToLower(strings.TrimSpace(StringOf(m["kind"])))
 		switch kind {
-		case "doc", "service", "task", "run", "workflow", "object":
+		case "doc", "service", "task", "run", "workflow", "object", "surface":
 		default:
 			continue
 		}
 		card := map[string]any{"kind": kind}
-		for _, key := range []string{"title", "summary", "ref", "kindName", "scope", "name", "workflow"} {
+		for _, key := range []string{"title", "summary", "ref", "kindName", "scope", "name", "workflow", "state"} {
 			if v := strings.TrimSpace(StringOf(m[key])); v != "" && len(v) <= 512 {
 				card[key] = v
 			}

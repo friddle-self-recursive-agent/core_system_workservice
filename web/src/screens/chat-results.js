@@ -36,6 +36,10 @@ export function cardHref(c) {
     const parts = ref.split('/');
     if (parts.length === 3 && /^[A-Z]/.test(parts[0])) return '#/obj/' + enc(parts[0]) + '/' + enc(parts[1]) + '/' + enc(parts[2]);
   }
+  if (kind === 'surface') {
+    const id = String(c.surfaceId || c.ref || '').trim();
+    return /^srf_[A-Za-z0-9_-]{6,80}$/.test(id) ? '?surface=' + enc(id) : '';
+  }
   if (kind === 'run' || kind === 'workflow' || kind === 'task') {
     if (c.workflow && Number(c.run) > 0) return '#/wf/' + enc(c.workflow) + '/r/' + Number(c.run);
     if (kind === 'workflow' && (c.name || c.title)) return '#/wf/' + enc(c.name || c.title);
@@ -59,7 +63,7 @@ export function cardsHtml(cards) {
     const kind = String(c.kind || 'object');
     const title = String(c.title || c.name || c.ref || c.workflow || kind);
     const sub = [c.summary, c.workflow && c.run ? c.workflow + ' #' + c.run : ''].filter(Boolean).join(' · ');
-    const kindLabel = { doc: '文档', service: '服务', task: '任务', run: '运行', workflow: '工作流', object: '对象' }[kind] || kind;
+    const kindLabel = { doc: '文档', service: '服务', task: '任务', run: '运行', workflow: '工作流', object: '对象', surface: '界面' }[kind] || kind;
     const inner = '<span class="chat-card-kind">' + esc(tr(kindLabel)) + '</span>' +
       '<span class="chat-card-title">' + esc(title) + '</span>' +
       (sub ? '<span class="chat-card-sub">' + esc(sub) + '</span>' : '');

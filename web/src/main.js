@@ -43,6 +43,7 @@ import { BRAND } from './core/brand.js';
 import { ATTENTION_OBJECT_ROUTE, objectBrowseRoute, tagRoute } from './core/object-browse-route.js';
 import { SETTINGS_SECTIONS, settingsSectionOf, settingsGroupOf } from './core/settings-sections.js';
 import { parseAgentTerminalLocation } from './core/agent-terminal-route.js';
+import { parseSurfaceLocation } from './core/surface-route.js';
 import { wireChatEditEntry } from './core/chat-edit-entry.js';
 import { versionInfo, normalizeVersionPayload, mergeVersion, versionDrift, versionLabel, fullVersionString } from './core/build-version.js';
 
@@ -708,7 +709,16 @@ export function mount(root, opts = {}) {
   bindActionBars(root);
   wireChatEditEntry(root); // 「编辑」=chat 对话编辑（R-UX-18 全局委托——任意屏注入的钮都接）
   root.classList.add('cc-app');
-  const terminalRoute = parseAgentTerminalLocation((opts.location || root.ownerDocument.defaultView?.location)?.search);
+  const search = (opts.location || root.ownerDocument.defaultView?.location)?.search;
+  const surfaceRoute = parseSurfaceLocation(search);
+  if (surfaceRoute) {
+    root.textContent = tr('正在打开远程界面…');
+    void import('./screens/surface-host.js')
+      .then(({ mountSurfaceHost }) => mountSurfaceHost(root, surfaceRoute.id))
+      .catch(() => { root.textContent = tr('远程界面加载失败'); });
+    return null;
+  }
+  const terminalRoute = parseAgentTerminalLocation(search);
   if (terminalRoute) {
     root.textContent = tr('正在连接 Agent 终端…');
     void import('./screens/agent-terminal.js')

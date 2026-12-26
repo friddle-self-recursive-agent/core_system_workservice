@@ -148,7 +148,8 @@ func (v *consoleVisibility) allowRoute(path string) bool {
 		return v.scopes["devops"]
 	case strings.HasPrefix(path, "/v1/agent-terminal/"), strings.HasPrefix(path, "/v1/agents/"),
 		strings.HasPrefix(path, "/v1/agent-questions"), path == "/v1/workflows/agent-cli-spawns",
-		strings.HasPrefix(path, "/v1/chat/sessions"), strings.HasPrefix(path, "/v1/sessions"):
+		strings.HasPrefix(path, "/v1/chat/sessions"), strings.HasPrefix(path, "/v1/sessions"),
+		strings.HasPrefix(path, "/v1/surfaces"):
 		return v.scopes["core"]
 	}
 	return true

@@ -179,6 +179,15 @@ func authRequired(r *http.Request) bool {
 	return true
 }
 
+// surfaceHostRequest 宿主/连接器面请求：由路由自身校验机械 host token（不是用户
+// 会话 Cookie），不走用户登录闸，避免 worker 在无交互场景被 401 拦死。
+func surfaceHostRequest(r *http.Request) bool {
+	if strings.HasPrefix(r.URL.Path, "/v1/surface-hosts/") {
+		return true
+	}
+	return r.Method == http.MethodPost && r.URL.Path == "/v1/surfaces/requests"
+}
+
 // withTokenAuth builtin env-token 鉴权中间件（token=="" = 鉴权关闭，原样透传零翻转）。
 // 页面 GET ?token= 命中时在响应里 Set-Cookie（HttpOnly+SameSite=Lax+path=/）——浏览器
 // 落 cookie 后续免带 token；API 调用方走 Bearer 头则零副作用。
@@ -216,8 +225,8 @@ func withAuthGate(next http.Handler, token string, ledger *usersys.Ledger, certA
 				setTokenCookie(w, token)
 			}
 		}
-		// 豁免路径与登录受理口直通（免查动态 auth 源，零开销防死锁）。
-		if !authRequired(r) {
+		// 豁免路径、登录受理口与宿主机械凭据面直通（免查动态 auth 源，零开销防死锁）。
+		if !authRequired(r) || surfaceHostRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

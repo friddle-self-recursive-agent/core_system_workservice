@@ -41,6 +41,8 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/setup"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfacebridge"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfaces"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usageplugin"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/usersys"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
@@ -299,6 +301,10 @@ type options struct {
 	agentQuestionsToken    string
 	agentQuestionsSink     AgentQuestionSink
 	agentQuestionsAnswerer AnswerPostFunc
+	// 远程界面（Surface）控制面/数据面：nil=面未装配（路由不注册，诚实 404）。
+	surfaceMgr       *surfaces.Manager
+	surfaceBridge    *surfacebridge.Bridge
+	surfaceHostToken string
 	// skills #261 控制台 global Skill 面（--skills-dir 装配；nil=面 503 诚实缺席）。
 	skills SkillFace
 	// T-SEC-01：builtin env-token 鉴权（空=鉴权关闭——内网裸奔模式，stderr 喊话一次）；
@@ -671,6 +677,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerRenderRoutes(d, mux)         // #394 渲染面（/v1/render/adapters、/v1/render/{kind}/…、/v1/assets）
 	registerServiceHealthRoutes(d, mux)  // #392 服务实例现实面健康读面（GET /v1/service/health）
 	registerAgentTerminal(d, mux)
+	registerSurfaceRoutes(d, mux)
 	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）
