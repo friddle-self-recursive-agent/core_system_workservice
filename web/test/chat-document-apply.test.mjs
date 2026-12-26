@@ -68,14 +68,14 @@ test('malformed destinations, read-only originals and invalid receipts never ena
 });
 
 test('read-only and mode-restricted sessions cannot start an Apply', () => {
-  const mode = { name: 'doc-edit', enabled: true, capabilities: { 'doc-edit': true }, tools: ['document.edit'] };
+  const mode = { name: 'chat-edit', enabled: true, capabilities: { 'doc-edit': true } };
   const session = { sessionId: 'a', state: { chatMode: { modes: [mode] } } };
   assert.equal(editablePreview(session), true);
   assert.equal(editablePreview({ ...session, readOnly: true }), false);
-  session.state.chatMode.fixed = 'talk';
-  assert.equal(editablePreview(session), false);
-  session.state.chatMode.fixed = '';
-  mode.tools = [];
+  assert.equal(editablePreview({ ...session, state: { chatMode: { fixed: 'chat', modes: [mode] } } }), false);
+  assert.equal(editablePreview({ ...session, state: { chatMode: { fixed: 'chat-edit', modes: [mode] } } }), true);
+  assert.equal(editablePreview({ ...session, state: { chatMode: { modes: [mode, { name: 'doc-edit', enabled: true, capabilities: { 'doc-edit': true } }] } } }), true);
+  mode.capabilities = { 'doc-edit': false };
   assert.equal(editablePreview(session), false);
 });
 

@@ -78,8 +78,9 @@ export function editablePreview(session) {
   const route = session.state?.chatMode;
   if (!session.sessionId || session.readOnly || session.state?.archived) return false;
   if (!route?.modes) return true; // State may still be loading. Both POSTs recheck the session.
-  return Array.isArray(route.modes) && (!route.fixed || route.fixed === 'doc-edit') && route.modes.some(m =>
-    m.name === 'doc-edit' && m.enabled && m.capabilities?.['doc-edit'] && m.tools?.includes('document.edit'));
+  const fixed = route.fixed === 'doc-edit' ? 'chat-edit' : route.fixed;
+  return Array.isArray(route.modes) && (!fixed || fixed === 'chat-edit') && route.modes.some(m =>
+    (m.name === 'chat-edit' || m.name === 'doc-edit') && m.enabled && m.capabilities?.['doc-edit'] === true);
 }
 
 export function docHeader(source) {
