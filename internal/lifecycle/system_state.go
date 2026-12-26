@@ -119,25 +119,7 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 	}
 }
 func Statuses(ctx context.Context, r Reader) (map[string]SystemStatus, error) {
-	rows, err := r.List(ctx, schemelib.KindChangePlan, "")
-	if err != nil {
-		return nil, err
-	}
-	m := map[string]SystemStatus{}
-	for _, o := range rows {
-		if o == nil {
-			continue
-		}
-		p, e := ReadPlan(o)
-		if e != nil || p.Loop == nil {
-			continue
-		}
-		name := p.Loop.System
-		s := m[name]
-		s.Observe(name, p)
-		m[name] = s
-	}
-	return m, nil
+	return statusesCached(ctx, r)
 }
 
 func (g *Graph) HasPolicy(sys System) bool {
