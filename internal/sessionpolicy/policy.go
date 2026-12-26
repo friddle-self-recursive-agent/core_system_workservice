@@ -383,7 +383,7 @@ func Validator(src Reader, kind string) func([]byte) error {
 			if doc.Metadata.Name == docalign.Name {
 				return errors.New("缺少 docValidate 文档规则")
 			}
-			if v.IncludeDocumentDiffs == nil && len(v.DocumentDiffRefs)+len(v.RefRules)+len(v.DeniedTools)+len(v.RequiredInputs)+len(v.RequiredOutputs) == 0 {
+			if v.IncludeDocumentDiffs == nil && v.SyncFlow == nil && len(v.DocumentDiffRefs)+len(v.RefRules)+len(v.DeniedTools)+len(v.RequiredInputs)+len(v.RequiredOutputs) == 0 {
 				return errors.New("规则不能为空")
 			}
 		case *Plan:

@@ -105,7 +105,11 @@ func (s *Set) applyBuiltin(req ApplyRequest, docType string) (*Result, error) {
 		return nil, err
 	}
 	at, _ := time.Parse(time.RFC3339Nano, next.At)
-	res, err := s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev, docType, docstatus.Effective(docType, ""), "")
+	fm := docstatus.ParseFrontmatter(req.Content)
+	if strings.TrimSpace(docType) == "" {
+		docType = fm.DocType
+	}
+	res, err := s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev, docType, docstatus.Effective(docType, ""), fm.DocScope, fm.Environments)
 	if err == nil && res != nil {
 		res.PreviousSha = v.Sha
 		res.PreviousContent = []byte(v.Content)

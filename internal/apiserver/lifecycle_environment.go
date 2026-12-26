@@ -11,7 +11,11 @@ import (
 )
 
 // environmentDocs scans design-repository documents for environment metadata
-// (including reference/devops-scope docs) and groups them by owning system.
+// (including reference/devops-scope docs and shared system_group documents)
+// and groups them by owning system. All documents are indexed by ref so an
+// explicit SystemScheme environment declaration can resolve a document stored
+// in another system's directory; environment association still requires
+// environment metadata (or a declaration).
 func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.EnvironmentDoc {
 	out := map[string][]lc.EnvironmentDoc{}
 	if l.o == nil || l.o.designDocs == nil {
@@ -36,21 +40,11 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 			side = string(row.Sidecar)
 		}
 		meta, _ := repository.ReadSidecarMetadata(side)
-		envs := append([]string(nil), desc.Environments...)
-		for _, e := range meta.Environments {
-			if !containsString(envs, e) {
-				envs = append(envs, e)
-			}
-		}
-		docScope := meta.DocScope
-		if docScope == "" {
-			docScope = desc.DocScope
-		}
+		// Sidecar metadata takes precedence over frontmatter declarations.
+		envs := docstatus.MergeEnvironments(meta.Environments, desc.Environments)
+		docScope := docstatus.MergeScope(meta.DocScope, desc.DocScope)
 		if len(envs) == 0 && strings.EqualFold(docScope, "devops") {
 			envs = []string{"devops"}
-		}
-		if len(envs) == 0 {
-			continue
 		}
 		system := strings.TrimSpace(desc.System)
 		if system == "" {
@@ -59,12 +53,22 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 				system = parts[1]
 			}
 		}
-		if system == "" {
-			continue
+		group := strings.TrimSpace(desc.DeclaredSystemGroup)
+		if group == "" {
+			group = strings.TrimSpace(desc.SystemGroup)
+		}
+		key := system
+		if key == "" && group != "" {
+			key = "group:" + group
+		}
+		if key == "" {
+			// Keep unowned documents in the scan index so explicit
+			// SystemScheme environment declarations can still resolve them.
+			key = "global"
 		}
 		status := docstatus.Effective(desc.DocType, side)
-		out[system] = append(out[system], lc.EnvironmentDoc{
-			Ref: "DesignDoc/" + f.Repo + "/" + f.Path, System: system,
+		out[key] = append(out[key], lc.EnvironmentDoc{
+			Ref: "DesignDoc/" + f.Repo + "/" + f.Path, System: system, SystemGroup: group,
 			Environments: envs, DocScope: docScope, Status: status,
 		})
 	}
