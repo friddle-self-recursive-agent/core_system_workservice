@@ -386,6 +386,7 @@ type writeReq struct {
 	ctx    context.Context
 	resp   chan writeResp
 	del    *deleteReq // 非空=删除请求（ObjectDeleter——串行队列同通道复用；sqlite 后端消费）
+	rename *renameReq // 系统更名整批事务；仅数据库后端实现
 }
 
 // deleteReq 删除请求载荷（键+乐观锁期望——经同一串行队列与写事务边界）。

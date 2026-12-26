@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,8 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sysref"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
@@ -201,6 +204,22 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 	}
+	// A committed rename removes the old ServiceDesc, so look up its atomic
+	// receipt before attempting a new graph preview on a retried confirmation.
+	if q.Operation == "rename" && len(q.Confirm) == 64 {
+		if repo, ok := l.objects.(repository.Repository); ok {
+			name := "change-" + q.Confirm[:24]
+			if rec, err := repo.Get(ctx, schemelib.KindChangePlan, q.System, name); err == nil {
+				prior, err := lc.ReadPlan(rec)
+				if err != nil || prior.Digest != q.Confirm || prior.Operation != "rename" || prior.Phase != schemelib.ChangePhaseCompleted || prior.Replacement != q.Replacement || prior.Target != schemelib.KindServiceDesc+"/"+q.System+"/"+q.System {
+					return prior, errors.New("更名回执与请求不匹配")
+				}
+				return prior, nil
+			} else if !errors.Is(err, repository.ErrNotFound) {
+				return zero, errors.New("无法核查历史回执")
+			}
+		}
+	}
 	g, err := l.graph(ctx)
 	if err != nil {
 		return zero, errors.New("对象读取失败，未执行")
@@ -213,6 +232,9 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	p, err := g.Plan(ctx, q, l.o.lifecycleRepos)
 	if err != nil {
 		return zero, err
+	}
+	if q.Operation == "rename" {
+		return l.runRename(ctx, q, p, sub.ID())
 	}
 	if q.DesignLoop != nil {
 		if err := l.enrollCycle(ctx, &p, q); err != nil {
@@ -396,6 +418,158 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	}
 	if _, _, err = repo.Write(ctx, p.Record(scope, rv), "lifecycle:"+sub.ID(), p.Digest); err != nil {
 		return p, errors.New("操作已落地，计划回执写入失败")
+	}
+	return p, nil
+}
+
+// runRename uses one object-store transaction for every current object and
+// the completed ChangePlan receipt. A failed transaction leaves no partial
+// rename or Executing receipt; the same preview can be confirmed again.
+func (l *systemLifecycle) runRename(ctx context.Context, q lc.Request, p lc.Plan, actor string) (lc.Plan, error) {
+	if l.applier == nil {
+		p.Blockers = append(p.Blockers, "当前实例为只读")
+	}
+	renamer, ok := l.objects.(repository.SystemRenamer)
+	if !ok || !renamer.RenameSupported() {
+		p.Blockers = append(p.Blockers, "当前对象仓不支持原子系统更名")
+	}
+	if q.Task || q.DesignLoop != nil || q.Repository != "" || q.Scheme != "" {
+		p.Blockers = append(p.Blockers, "更名操作不支持附加任务、设计循环或其他变更方案")
+	}
+	p.Blockers = append(p.Blockers, l.sch.RenameDeclarationBlockers(q.System, q.Replacement)...)
+	if d, exists := l.sch.LookupScope(q.Replacement); exists && d.Name != q.System {
+		p.Blockers = append(p.Blockers, "新系统名与已登记作用域冲突")
+	}
+	if l.o != nil {
+		if path := l.o.lifecycleRepos[q.System]; path != "" {
+			p.Blockers = append(p.Blockers, "旧系统仍有代码仓绑定，请先将 --code-repo 配置迁移到新系统名")
+		}
+		if l.o.secrets != nil {
+			infos, err := l.o.secrets.List()
+			if err != nil {
+				p.Blockers = append(p.Blockers, "无法核查系统凭据归属")
+			} else {
+				for _, info := range infos {
+					if info.System == q.System {
+						p.Blockers = append(p.Blockers, "秘密 "+info.Name+" 仍归属旧系统，请先迁移凭据归属")
+					}
+				}
+			}
+		}
+	}
+	if configStore, ok := l.objects.(repository.SessionConfigStore); ok {
+		cfg, err := configStore.GetSessionConfig(ctx)
+		if err != nil {
+			p.Blockers = append(p.Blockers, "无法核查会话方案配置")
+		} else {
+			p.Blockers = append(p.Blockers, repository.SessionConfigRenameBlockers(cfg, q.System)...)
+		}
+	}
+	if l.drafts != nil {
+		for _, pending := range l.drafts.List() {
+			if pending == nil {
+				continue
+			}
+			if pending.Scope == q.System || strings.HasPrefix(pending.Scope, q.System+"/") {
+				p.Blockers = append(p.Blockers, "旧系统仍有未处理草稿 "+pending.Kind+"/"+pending.Scope+"/"+pending.Name)
+				continue
+			}
+			if refs, err := sysref.StaleRenameDeclarations(pending.Content, q.System); err == nil && len(refs) > 0 {
+				p.Blockers = append(p.Blockers, "草稿仍声明旧系统引用 "+pending.Kind+"/"+pending.Scope+"/"+pending.Name)
+			}
+		}
+	}
+	planned := map[string]bool{}
+	for _, change := range p.RenameChanges() {
+		planned[lc.ID(&change.From)] = true
+	}
+	for _, kind := range l.sch.ListKinds() {
+		if sysref.Historical(kind.Name) {
+			continue
+		}
+		rows, err := l.objects.List(ctx, kind.Name, "")
+		if err != nil {
+			p.Blockers = append(p.Blockers, "无法完整核查 "+kind.Name+" 的旧系统对象")
+			continue
+		}
+		for _, obj := range rows {
+			if obj == nil {
+				continue
+			}
+			if planned[lc.ID(obj)] {
+				continue
+			}
+			if obj.Scope == q.System || strings.HasPrefix(obj.Scope, q.System+"/") ||
+				obj.Kind == schemelib.KindScope && obj.Name == q.System {
+				p.Blockers = append(p.Blockers, "旧系统对象未纳入更名计划 "+lc.ID(obj))
+			}
+			refs, err := sysref.StaleRenameDeclarations(obj.Content, q.System)
+			if err != nil {
+				p.Blockers = append(p.Blockers, "无法核查更名引用 "+lc.ID(obj))
+			} else if len(refs) > 0 {
+				p.Blockers = append(p.Blockers, "旧系统引用未纳入更名计划 "+lc.ID(obj))
+			}
+		}
+	}
+	if l.o != nil && l.o.designDocs != nil {
+		files, err := l.o.designDocs.List()
+		if err != nil {
+			p.Blockers = append(p.Blockers, "无法核查设计仓文档路径")
+		} else {
+			for _, file := range files {
+				if strings.Contains("/"+file.Path, "/systems/"+q.System+"/") {
+					p.Blockers = append(p.Blockers, "设计仓仍有旧系统路径 "+file.Repo+"/"+file.Path)
+				}
+			}
+		}
+	}
+	if l.runs != nil {
+		for _, run := range l.runs.State().Runs {
+			if run.Status != workflow.RunTriggered && run.Status != workflow.RunRunning && run.Status != workflow.RunSuspended {
+				continue
+			}
+			if run.WorkflowScope == q.System || run.RunRequest != nil && run.RunRequest.System == q.System ||
+				strings.Contains(run.Workflow, "/"+q.System+"/") || strings.HasPrefix(run.Involved, "ServiceDesc/"+q.System+"/") {
+				p.Blockers = append(p.Blockers, fmt.Sprintf("旧系统仍有在途运行 #%d", run.Run))
+			}
+		}
+	}
+	if len(p.Blockers) > 0 {
+		p.Phase = schemelib.ChangePhaseBlocked
+	}
+	sort.Strings(p.Blockers)
+	p.Digest = lc.Hash([]any{p.Digest, p.Blockers})
+	if q.Confirm == "" {
+		return p, nil
+	}
+	if p.Digest != q.Confirm || p.Phase == schemelib.ChangePhaseBlocked {
+		return p, errors.New("计划已变化或存在阻塞项，请重新预览")
+	}
+	repo, ok := l.objects.(repository.Repository)
+	if !ok {
+		return p, errors.New("对象库不可写")
+	}
+	p.Phase = schemelib.ChangePhaseCompleted
+	if p.Loop != nil {
+		p.Loop.Actor = actor
+	}
+	rec := p.Record(q.System, 0)
+	p.Receipt = lc.ID(rec)
+	if existing, err := repo.Get(ctx, rec.Kind, rec.Scope, rec.Name); err == nil {
+		prior, readErr := lc.ReadPlan(existing)
+		if readErr != nil || prior.Digest != q.Confirm || prior.Operation != "rename" || prior.Phase != schemelib.ChangePhaseCompleted || prior.Replacement != q.Replacement || prior.Target != p.Target {
+			return p, errors.New("更名回执与请求不匹配")
+		}
+		return prior, nil
+	} else if !errors.Is(err, repository.ErrNotFound) {
+		return p, errors.New("无法核查历史回执")
+	}
+	if err := renamer.RenameSystem(ctx, q.System, q.Replacement, p.RenameChanges(), *rec, "lifecycle:"+actor); err != nil {
+		return p, fmt.Errorf("系统更名未提交: %w", err)
+	}
+	l.sch.RenameRuntimeSystem(q.System, q.Replacement)
+	if err := l.emit(p.Event, p.Receipt, p.Digest); err != nil {
+		p.Warnings = append(p.Warnings, err.Error())
 	}
 	return p, nil
 }

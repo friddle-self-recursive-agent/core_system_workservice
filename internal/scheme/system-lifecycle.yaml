@@ -76,6 +76,7 @@ spec:
     - {name: init, label: 初始化系统, handler: declaration}
     - {name: import, label: 导入第三方服务, handler: declaration}
     - {name: update, label: 修改声明, handler: change}
+    - {name: rename, label: 更名系统, handler: change}
     - {name: sync, label: 反向同步文档, handler: documents}
     - {name: refresh, label: 按当前输入重新规划, handler: change}
     - {name: publish, label: 发布声明到 Git, handler: git}

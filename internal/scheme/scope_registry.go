@@ -391,6 +391,58 @@ func (s *Scheme) RegisterStorageSystem(name string) {
 	s.storageSystems[name] = struct{}{}
 }
 
+// RenameRuntimeSystem publishes a committed system identity migration to the
+// in-memory scope registry. The object store transaction remains the authority;
+// this method is called only after that transaction succeeds.
+func (s *Scheme) RenameRuntimeSystem(old, next string) {
+	if s == nil || old == "" || next == "" || old == next {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.storageSystems == nil {
+		s.storageSystems = map[string]struct{}{}
+	}
+	delete(s.storageSystems, old)
+	s.storageSystems[next] = struct{}{}
+	if d, ok := s.dynamicScopes[old]; ok {
+		delete(s.dynamicScopes, old)
+		d.Name = next
+		s.dynamicScopes[next] = d
+	}
+	for name, d := range s.dynamicScopes {
+		if d.System == old || d.System == "System/"+old {
+			d.System = next
+		}
+		if d.Parent == old {
+			d.Parent = next
+		}
+		s.dynamicScopes[name] = d
+	}
+	s.generation.Add(1)
+}
+
+// RenameDeclarationBlockers identifies root Scheme declarations that cannot be
+// changed atomically with system objects. An operator must update the Scheme
+// authority first; runtime bindings alone must never hide a stale declaration.
+func (s *Scheme) RenameDeclarationBlockers(old, next string) []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var blockers []string
+	for _, d := range s.Spec.Scopes {
+		if normalizeScopeName(d.Name) == old || normalizeScopeName(d.Parent) == old || d.System == old || d.System == "System/"+old {
+			blockers = append(blockers, "根 Scheme 仍声明旧系统作用域 "+d.Name)
+		}
+		if normalizeScopeName(d.Name) == next {
+			blockers = append(blockers, "新系统名与根 Scheme 作用域冲突 "+d.Name)
+		}
+	}
+	return blockers
+}
+
 // ScopeSystem returns the registered owner of a scope or its instance namespace.
 func (s *Scheme) ScopeSystem(scope string) (string, bool) {
 	decl, ok := s.LookupScope(scope)

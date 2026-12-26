@@ -2191,6 +2191,8 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
       { label: '出厂 Scheme', route: 'designdoc/cored-builtin/configuration%2Fdefault-scheme.md' },
     viewing && (/^[A-Za-z]+Scheme$/.test(o.kind) || o.kind === 'Workflow') &&
       { label: 'Fork', route: listRoute('fork', { ref: [o.kind, o.scope, o.name].join('/') }) },
+    o.kind === 'ServiceDesc' && edit.editable &&
+      { label: '重命名 metadata.name', route: listRoute('concepts', { system: o.name, rename: '1' }) },
     (viewing ? o.builtin : edit.editable) && extraAction,
   ]);
   const body = (design ? designSection() : '') + (scheme
