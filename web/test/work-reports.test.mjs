@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import yaml from 'js-yaml';
 import { consoleDom } from './helpers/console-dom.mjs';
 import { manualProposal } from '../src/screens/new-proposal.js';
-import { proposalWork } from '../src/screens/work-ui.js';
+import { proposalWork, workFilters } from '../src/screens/work-ui.js';
 import { reportRow } from '../src/screens/work-traces.js';
 import { versionPayload } from '../src/screens/builtins.js';
 import { saveProject } from '../src/screens/doc-alignment-actions.js';
@@ -89,4 +89,13 @@ test('workspace run pages respect server ordering and do not merge out-of-scope 
   await turn();
   assert.equal(queries.at(-1).page,2);
   assert.equal(queries.at(-1).scope,'global');
+});
+
+test('work traces system filter uses the system tree hierarchy', async () => {
+  const html = workFilters({ systems: { parent: '', child: 'parent' } }, { system: { parent: 2, child: 1 } }, ['system']);
+  assert.match(html, /<input[^>]+name="system"[^>]+list="work-system"/);
+  const parentAt = html.indexOf('<option value="parent"');
+  const childAt = html.indexOf('<option value="child"');
+  assert.ok(parentAt >= 0 && childAt > parentAt);
+  assert.match(html.slice(childAt), /　child/);
 });

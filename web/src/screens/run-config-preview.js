@@ -22,6 +22,22 @@ export function runConfigEditorLink(target, label = tr('在对象编辑器打开
     ' sm" data-run-config-editor href="#/' + esc(route) + '">' + esc(label) + '</a>';
 }
 
+// Declarations arrive either as YAML or as compact JSON strings. Display the
+// parsed structure vertically so callers can read it instead of a single
+// horizontally clipped line.
+export function formatDeclaration(value) {
+  const raw = String(value ?? '');
+  if (!raw.trim()) return raw;
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch { /* Not JSON; try YAML below. */ }
+  const parsed = loadYaml(raw);
+  if (parsed && typeof parsed === 'object') {
+    try { return dumpYaml(parsed).trimEnd(); } catch { /* Keep source text. */ }
+  }
+  return raw;
+}
+
 function yamlBlock(title, value, { open = false, editor = '' } = {}) {
   return '<details class="run-config-source" name="run-config-source"' + (open ? ' open' : '') + '>' +
     '<summary><span>' + esc(tr(title)) + '</span><span class="run-config-lines">' +
@@ -92,7 +108,7 @@ export async function openRunConfigPreview(ctx, trigger, run) {
     '<div class="run-config-sources">' +
     (monitoring ? yamlBlock('当前日志监听 Scheme', dumpYaml(monitoring),
       { open: true, editor: runConfigEditorLink(scheme, tr('编辑监听 Scheme')) }) : '') +
-    (body ? yamlBlock('当前对象声明', body, { open: !monitoring }) : '<p class="small faint">' + esc(tr('对象声明暂不可读')) + '</p>') +
+    (body ? yamlBlock('当前对象声明', formatDeclaration(body), { open: !monitoring }) : '<p class="small faint">' + esc(tr('对象声明暂不可读')) + '</p>') +
     (contract?.data?.content ? yamlBlock('ConnectorScheme', contract.data.content,
       { editor: runConfigEditorLink(contractTarget, tr('编辑 ConnectorScheme')) }) : '') +
     (facet?.data?.design?.template ? yamlBlock('Scheme 字段模板', dumpYaml(facet.data.design.template)) : '') +

@@ -66,17 +66,19 @@ export async function render(el,ctx) {
   const host=el.querySelector('[data-work-traces]');
   const current=()=>host.isConnected&&!ctx.signal?.aborted;
   const path=listQuery('v1/work-reports',filters);
+  const systemFacets=ctx.api.systemFacets?Promise.resolve(ctx.api.systemFacets()).catch(()=>null):Promise.resolve(null);
   let generation=0;
   async function load(message='') {
     const request=++generation;
-    let response;
-    try {response=await ctx.api.request(path,{signal:ctx.signal});}catch { /* Retry below. */ }
+    let response, facetResponse;
+    try {[response,facetResponse]=await Promise.all([ctx.api.request(path,{signal:ctx.signal}),systemFacets]);}catch { /* Retry below. */ }
     if(!current()||request!==generation)return;
     const data=response?.data||{},rows=data.items||[];
+    const systemTree=facetResponse?.ok?(facetResponse.data?.systems||null):null;
     const incomplete=!response?.ok||data.partial;
     const types=[...new Set([...Object.keys(data.kindCounts||{}),filters.kind].filter(Boolean))].sort();
     const options=types.map(k=>`<option value="${esc(k)}" ${k===filters.kind?'selected':''}>${esc(k)}</option>`).join('');
-    host.innerHTML=`<form class="work-filters">${workFilters(filters,data.facets)}
+    host.innerHTML=`<form class="work-filters">${workFilters({...filters,systems:systemTree},data.facets)}
       <label>${t('类型')}<select class="inp" data-trace-kind name="kind"><option value="">${t('全部类型')}</option>${options}</select></label>
       <label>${t('搜索')}<input class="inp" type="search" name="q" value="${esc(filters.q||'')}"></label>
       <button class="btn btn-secondary sm">${t('筛选')}</button>
