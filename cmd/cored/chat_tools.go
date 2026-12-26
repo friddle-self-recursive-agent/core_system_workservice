@@ -67,7 +67,7 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 	}
 	switch name {
 	case "context.find":
-		return t.contextFindAllowed(args, sessionchat.SearchGrants(ctx)), nil
+		return t.contextFindAllowed(ctx, args, sessionchat.SearchGrants(ctx)), nil
 	case "run.read":
 		return t.readRuns(ctx, args, false)
 	case "log.read":
@@ -100,10 +100,10 @@ func chatArgInt(args map[string]any, key string, def int) int {
 }
 
 func (t *coredChatTools) contextFind(args map[string]any) string {
-	return t.contextFindAllowed(args, nil)
+	return t.contextFindAllowed(context.Background(), args, nil)
 }
 
-func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[string]bool) string {
+func (t *coredChatTools) contextFindAllowed(ctx context.Context, args map[string]any, allowed map[string]bool) string {
 	q, _ := args["q"].(string)
 	if strings.TrimSpace(q) == "" {
 		return `{"error":"缺少 q 检索词"}`
@@ -124,6 +124,7 @@ func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[str
 	// select material that uses different wording.
 	hits := t.index.Find(contextidx.FindQuery{
 		Q: q, Tags: tags, K: k, Allowed: allowed, RequireContentMatch: len(tags) == 0, PreferSystemMatch: true,
+		Visible: func(d contextidx.Doc) bool { return chatDocVisible(ctx, d) },
 	})
 	rows := make([]map[string]any, 0, len(hits))
 	for _, h := range hits {
@@ -132,18 +133,59 @@ func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[str
 		if h.Doc.Title != "" {
 			row["title"] = chatText(h.Doc.Title)
 		}
+		if len(h.Doc.Tags) > 0 {
+			tags := make([]string, 0, min(len(h.Doc.Tags), 12))
+			for i, tag := range h.Doc.Tags {
+				if i >= 12 {
+					break
+				}
+				tags = append(tags, tag.Key())
+			}
+			row["tags"] = tags
+		}
+		if len(h.Doc.Related) > 0 {
+			related := h.Doc.Related
+			if len(related) > 8 {
+				related = related[:8]
+			}
+			row["related"] = related
+		}
+		if digest := strings.TrimSpace(h.Doc.Digest); digest != "" {
+			row["summary"] = chatText(digest)
+		} else if h.Doc.Summary != "" {
+			row["summary"] = chatText(h.Doc.Summary)
+		}
 		if repo, ok := strings.CutPrefix(h.Doc.Scope, "design/"); ok && h.Doc.Kind == schemelib.KindDoc {
 			row["ref"] = "DesignDoc/" + repo + "/" + h.Doc.Name
 			if h.Doc.System != "" {
 				row["system"] = h.Doc.System
 			}
-			if h.Doc.Summary != "" {
-				row["summary"] = chatText(h.Doc.Summary)
-			}
 		}
 		rows = append(rows, row)
 	}
 	return chatRows("hits", rows, nil)
+}
+
+// chatDocVisible 会话工具检索的可见性：对话会话按创建者与文档作用域过滤；
+// 作用域对象按当前主体文档读权限过滤（设计文档走既有 SearchGrants 白名单）。
+func chatDocVisible(ctx context.Context, d contextidx.Doc) bool {
+	actor := repository.DocumentActor(ctx)
+	if d.Kind == sessionchat.ChatSessionKind {
+		if d.Owner != "" && d.Owner != actor {
+			return false
+		}
+		if d.AccessScope != "" && !repository.DocumentAllowed(ctx, d.AccessScope, "read") {
+			return false
+		}
+		return true
+	}
+	if d.Kind == schemelib.KindDoc && strings.HasPrefix(d.Scope, "design/") {
+		return true
+	}
+	if actor != "" && repository.ScopedRuntimeObject(d.Kind, d.Scope) && !repository.DocumentAllowed(ctx, d.Scope, "read") {
+		return false
+	}
+	return true
 }
 
 // The catalog exposes the web host only. Never copy URL credentials, paths,

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,6 +38,21 @@ func mariadbDSN(explicit, envName, targetDB string) (string, error) {
 		return "", fmt.Errorf("mariadb 后端需 DSN：%s 给 mariadb:<dsn> 或环境变量 %s（尾段 database 由部署预建，cored 按 %s 一库一名派生）", explicit, envName, targetDB)
 	}
 	return sqlcompat.PerDatabase(base, targetDB)
+}
+
+// contextIndexReader 装配上下文索引的读源：索引建立是对全量对象的结构化派生，
+// 不受单次请求文档权限过滤（SQLite 的 Doc/Report/scoped Provider 列表默认按
+// DocumentAccess 过滤）；各读面在输出前按请求主体做可见性过滤。
+type contextIndexReader struct{ repo repository.Repository }
+
+func (r contextIndexReader) List(ctx context.Context, kind, scope string) ([]*repository.Object, error) {
+	ctx = repository.WithDocumentAccess(ctx, "context-index", func(_, _ string) bool { return true })
+	return r.repo.List(ctx, kind, scope)
+}
+
+func (r contextIndexReader) Get(ctx context.Context, kind, scope, name string) (*repository.Object, error) {
+	ctx = repository.WithDocumentAccess(ctx, "context-index", func(_, _ string) bool { return true })
+	return r.repo.Get(ctx, kind, scope, name)
 }
 
 // coredStores 存储开装产物桶（run() 后续装配的依赖实体；Closer 链随 run() defer 语义保持）。
@@ -146,7 +162,9 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 		sch.EnableDocuments()
 		sessionpolicy.Register(sch)
 		repoOpts.OnObjectCommit = func(obj repository.Object) {
-			if ctxIndex != nil && !repository.ScopedRuntimeObject(obj.Kind, obj.Scope) {
+			// 索引是只读派生面：所有对象（含 Doc/Report/系统级 Provider 等权限作用域对象）
+			// 写入即增量入索引；读面（contextDocs/会话搜索授权）再按主体权限过滤。
+			if ctxIndex != nil {
 				ctxIndex.UpdateObject(&obj)
 			}
 		}
@@ -195,7 +213,7 @@ func openStores(fl *coredFlags, sch *scheme.Scheme) (*coredStores, error) {
 
 	// Build after the persisted Scheme is loaded in run().
 	if repo != nil {
-		ctxIndex = contextidx.New(repo, func() []string {
+		ctxIndex = contextidx.New(contextIndexReader{repo: repo}, func() []string {
 			kinds, docTypes := sch.ListKinds(), sch.ListDocTypes()
 			seen := make(map[string]bool, len(kinds))
 			out := make([]string, 0, len(kinds)+len(docTypes))

@@ -130,7 +130,7 @@ func TestChatEvidenceDesign(t *testing.T) {
 			t.Error(got)
 		}
 	}
-	got := tools.contextFindAllowed(map[string]any{"q": "shop-ui"}, map[string]bool{})
+	got := tools.contextFindAllowed(context.Background(), map[string]any{"q": "shop-ui"}, map[string]bool{})
 	if !strings.Contains(got, `"count":0`) {
 		t.Fatal(got)
 	}

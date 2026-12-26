@@ -74,7 +74,12 @@ type Doc struct {
 	Tags           []Tag    `json:"tags,omitempty"`
 	Keywords       []string `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
 	Digest         string   `json:"digest,omitempty"`
-	Trace          Trace    `json:"-"`
+	// Related 显式对象键引用（[Kind]/scope/name、trace 上下游等）——find 结果/投影携带。
+	Related []string `json:"related,omitempty"`
+	// Owner/AccessScope 会话条目的可见性来源（仅内存索引使用，不随投影外投）。
+	Owner       string `json:"-"`
+	AccessScope string `json:"-"`
+	Trace       Trace  `json:"-"`
 	// bundle 上游链（R-TYPE-4 / scheme v2.1 P1）：仅 kind=Scheme 条目携带——五指针 role→
 	// 声明原文（core://|self:// 形态，判定归 scheme.DocChain）+ spec.kinds[].kind 名清单
 	// （DocChain(kind) 定位声明该 kind 的 bundle）。缺席=零值=链未声明（≠断裂）。
@@ -486,6 +491,7 @@ func splitInvolved(involved string) (kind, scope, name string, ok bool) {
 type FindQuery struct {
 	Favored             map[string]bool `json:"-"`
 	Allowed             map[string]bool `json:"-"` // nil = unrestricted, empty = no documents
+	Visible             func(Doc) bool  `json:"-"` // optional per-entry visibility filter (scoped docs/sessions)
 	Q                   string
 	Tags                []string
 	K                   int
@@ -534,6 +540,9 @@ func (ix *Index) Find(q FindQuery) []Hit {
 	all := make([]*Doc, 0, len(ix.docs))
 	for key, d := range ix.docs {
 		if q.Allowed != nil && !q.Allowed[key] {
+			continue
+		}
+		if q.Visible != nil && !q.Visible(*d) {
 			continue
 		}
 		copy := *d
@@ -715,6 +724,9 @@ type DocView struct {
 	HumanScore     *int     `json:"humanScore,omitempty"`     // ？0–100 人工锚定分（nil=未评分，与 0 分区分）
 	EmpiricalDelta float64  `json:"empiricalDelta,omitempty"` // Δ_emp（w_div 折扣后的经验项；0=未挂载/无归因）
 	Tags           []string `json:"tags"`
+	Related        []string `json:"related,omitempty"`
+	Owner          string   `json:"-"`
+	AccessScope    string   `json:"-"`
 	Stale          bool     `json:"stale,omitempty"` // trace 派生（下游设计 rv 推进→上游实现 stale——R-DOC-9）
 }
 
@@ -735,7 +747,8 @@ func (ix *Index) Project(scope, tagType string) []DocView {
 		view := DocView{
 			DesignOwner: d.DesignOwner,
 			Kind:        d.Kind, Scope: d.Scope, Name: d.Name, Title: d.Title, Importance: d.Importance,
-			HumanScore: d.HumanScore, Tags: tagKeys(d.Tags), RV: d.RV,
+			HumanScore: d.HumanScore, Tags: tagKeys(d.Tags), Related: append([]string(nil), d.Related...),
+			Owner: d.Owner, AccessScope: d.AccessScope, RV: d.RV,
 		}
 		if evo := ix.Evolution(); evo != nil {
 			view.EmpiricalDelta = Round1(evo.Delta(d.Key()))

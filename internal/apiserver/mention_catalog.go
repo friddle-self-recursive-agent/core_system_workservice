@@ -362,6 +362,9 @@ func (ms *mentionSearch) resolve(r *http.Request, sel sessionchat.Selection, ref
 				out.Allowed = append(out.Allowed, m.indexKey())
 			}
 		}
+		// 对话会话（ChatSession/chat/<id>）按创建者 + 文档作用域加入可检索白名单，
+		// 使 context.find 能检索当前主体可见的历史对话，同时不暴露他人会话。
+		out.Allowed = append(out.Allowed, d.o.chat.VisibleSessionRefs(ctx)...)
 	}
 
 	view := &mentionView{ctx: ctx, f: f}

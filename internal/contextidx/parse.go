@@ -39,7 +39,11 @@ func ParseDoc(o *repository.Object) *Doc {
 		meta = root
 	}
 	d := &Doc{Kind: o.Kind, Scope: o.Scope, Name: o.Name, RV: o.ResourceVersion}
+	spec := mapGet(root, "spec")
 	d.Title = scalarIn(container, root, "title")
+	if d.Title == "" {
+		d.Title = scalarOf(spec, "title")
+	}
 	if d.Title == "" {
 		d.Title = firstHeading(body)
 	}
@@ -56,10 +60,22 @@ func ParseDoc(o *repository.Object) *Doc {
 		d.HumanScore = &v
 	}
 	d.Importance = SynthesizeImportance(d.Importance, d.Level, d.HumanScore)
-	d.Tags = objectTags(o.Kind, root, container)
+	d.Tags = objectTagsScoped(o.Kind, o.Scope, root, container)
 	d.Digest = scalarIn(container, root, "digest")
 	if d.Digest == "" {
 		d.Digest = scalarIn(container, root, "summary")
+	}
+	if d.Digest == "" {
+		d.Digest = scalarOf(spec, "summary")
+	}
+	if d.Digest == "" {
+		d.Digest = scalarOf(spec, "description")
+	}
+	if d.Digest == "" {
+		d.Digest = scalarOf(spec, "desc")
+	}
+	if d.Title == "" && o.Kind == "Report" {
+		d.Title = scalarOf(spec, "type")
 	}
 	d.Trace = traceIn(container, root)
 	// bundle 入口五上游指针（R-TYPE-4 / concepts/scheme.md §5 规则 9）：仅 Scheme 对象解析
@@ -69,6 +85,12 @@ func ParseDoc(o *repository.Object) *Doc {
 	d.BundleKinds = bundleKindsIn(root)
 	// 关键词=标题+摘要+name（索引期一次切好——find 零正文扫描红线）。
 	kwText := d.Title + " " + d.Digest + " " + d.Name + " " + strings.Join(tagNames(d.Tags), " ")
+	if text := objectSpecText(spec); text != "" {
+		kwText += " " + text
+	}
+	if labels := labelsText(root); labels != "" {
+		kwText += " " + labels
+	}
 	// Only explicit code anchors are searchable. Do not index external URLs
 	// or arbitrary frontmatter, and never resolve a code ref at lookup time.
 	if refs := mapGet(meta, "refs"); refs != nil && refs.Kind == yaml.SequenceNode {
@@ -81,6 +103,10 @@ func ParseDoc(o *repository.Object) *Doc {
 				kwText += " " + strings.TrimPrefix(id, "code:") + " " + scalarOf(item, schemelib.FrontmatterRefFieldSummary)
 			}
 		}
+	}
+	d.Related = relatedFromContent(o.Content, d.Trace, o.Kind+"/"+o.Scope+"/"+o.Name)
+	if len(d.Related) > 0 {
+		kwText += " " + strings.Join(d.Related, " ")
 	}
 	d.Keywords = Tokenize(kwText)
 	if d.Title == "" {
@@ -251,15 +277,21 @@ func ObjectTagKeys(kind string, content []byte) []string {
 	if !ok {
 		return nil
 	}
-	return tagKeys(objectTags(kind, root, container))
+	return tagKeys(objectTagsScoped(kind, "", root, container))
 }
 
+// objectTags 兼容旧调用形态（不区分设计文档 scope 的 kind 兜底标签）。
 func objectTags(kind string, root, container *yaml.Node) []Tag {
+	return objectTagsScoped(kind, "", root, container)
+}
+
+func objectTagsScoped(kind, scope string, root, container *yaml.Node) []Tag {
 	spec := mapGet(root, "spec")
 	var declared []Tag
 	for _, node := range []*yaml.Node{container, root, mapGet(root, "metadata"), mapGet(spec, schemelib.CatalogFieldMetadata), spec} {
 		declared = append(declared, tagsOf(node)...)
 	}
+	userDeclared := len(declared)
 	if kind == schemelib.KindDocumentDiff {
 		declared = append(declared, Tag{Tag: schemelib.KindDocumentDiff, TagType: schemelib.EnvelopeFieldKind})
 		if target := strings.Split(scalarOf(spec, schemelib.DocumentDiffFieldTarget), "/"); len(target) >= 3 && target[0] != "" {
@@ -268,13 +300,13 @@ func objectTags(kind string, root, container *yaml.Node) []Tag {
 		if agent := scalarOf(spec, schemelib.DocumentDiffFieldAgent); agent != "" && len(agent) <= 100 && !strings.ContainsAny(agent, "\r\n") {
 			declared = append(declared, Tag{Tag: agent[strings.LastIndex(agent, "/")+1:], TagType: "agent"})
 		}
-	} else if len(declared) == 0 {
-		switch kind {
-		case schemelib.KindWorkflow, schemelib.KindWorkflowPlan, schemelib.KindAgent, schemelib.KindServiceDesc, schemelib.KindConnectorOps, schemelib.KindProvider,
-			schemelib.KindWorkService, schemelib.KindChatMode, schemelib.KindNodeExecuteOps, schemelib.KindTask, "PlanDoc", schemelib.KindVerifyReport:
-			declared = append(declared, Tag{Tag: kind, TagType: "kind"})
-		}
+	} else if userDeclared == 0 && !(kind == schemelib.KindDoc && strings.HasPrefix(scope, "design/")) {
+		// 无显式标签的对象同样携带 kind 标签（覆盖 Provider/Report/SessionLog 等全部形态）。
+		declared = append(declared, Tag{Tag: kind, TagType: "kind"})
 	}
+	// 结构化属性派生标签：Provider（provider-kind/labels）、Report（report/type/system）、
+	// SessionLog（workflow/node/status）等，供 find 的 tag 因子与其他对象同口径计分。
+	declared = append(declared, objectDerivedTags(kind, spec)...)
 	return uniqueTags(declared)
 }
 
