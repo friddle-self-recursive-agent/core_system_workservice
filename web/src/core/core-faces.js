@@ -88,7 +88,7 @@ export function coreFaces() {
     send: (sid, text) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages', 'POST', { text: String(text || '') }),
     sendInteractive: (sid, text, options) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/messages?async=1', 'POST', { ...options, text: String(text || '') }),
     stop: (sid) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/stop', 'POST', {}),
-    switchMode: (sid, mode, reason) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/mode', 'POST', { mode: String(mode || ''), reason: String(reason || '') }),
+    switchMode: (sid, mode, reason, doc) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/mode', 'POST', { mode: String(mode || ''), reason: String(reason || ''), ...(doc?.ref ? { ref: String(doc.ref) } : {}) }),
     suggestDocument,
     documentSession: ({ repo, path }) => request('/v1/chat/document-session?repo=' + enc(repo) + '&path=' + enc(path)),
     reviseDocument: (sid, body) => request('/v1/chat/sessions/' + enc(String(sid || '')) + '/document-revisions?async=1', 'POST', body),

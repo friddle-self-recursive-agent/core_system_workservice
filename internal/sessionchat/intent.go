@@ -10,8 +10,22 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
+
+// parseDesignDocRef validates DesignDoc/<repo>/<path> and returns repo/path.
+func parseDesignDocRef(raw string) (repo, path string, ok bool) {
+	rest, found := strings.CutPrefix(strings.TrimSpace(raw), "DesignDoc/")
+	if !found {
+		return "", "", false
+	}
+	repo, path, found = strings.Cut(rest, "/")
+	if !found || repo == "" || strings.ContainsAny(repo, "/\\\r\n") || docrepo.ValidateDocPath(path) != nil {
+		return "", "", false
+	}
+	return repo, path, true
+}
 
 // 一次用户发言独立选模式。追问续行保留当时的模式，下一次用户发言重新从 talk 开始。
 // route 是本轮允许的全集，不能让模型把自己的选择变成会话固定模式。
@@ -36,7 +50,7 @@ func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {
 }
 
 const intentGuidance = `
-本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变意图时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。撰写文档用 doc-edit，准备执行工作流用 task。用户要求查证或统计后生成文档或报告时，先完成查证，再用 present_document 交付一份完整正文，不在聊天里重复粘贴。资料不足时说明缺口，不编造统计结果。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。修改已有文档时先检索，使用 ref 指定主文档，同批其他文档放在 related。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
+本轮从对话开始，以当前用户的请求为准。普通讨论和查证直接答复。需要改变界面预设时单独调用 switch_chat_mode，按返回的模式继续，可再次切换。切到 chat-edit 时如目标文档明确，请在同一个 switch_chat_mode 调用里带上目标设计文档 ref（DesignDoc/<repo>/<path>）；文档编辑界面会打开该文档。撰写或修改文档用 chat-edit，准备执行工作流用 task。用户要求查证或统计后生成文档或报告时，先完成查证，再用 present_document 交付一份完整正文，不在聊天里重复粘贴。资料不足时说明缺口，不编造统计结果。讨论某个功能不等于要求执行。用户要打开已有文档时，先用 context_find 检索再用 open_document 选择命中项。修改已有文档时先检索，使用 ref 指定主文档，同批其他文档放在 related。文档正文齐备才调用 present_document，不能声称已保存。propose_workflow 只建议命令，不能启动运行。只使用当前实际提供的工具，不能声称未发生的操作已完成。`
 
 const documentSchema = `{"type":"function","function":{"name":"present_document","description":"将完整 Markdown 草稿交给文档编辑器，等待用户校验和确认，不写入。仅在用户请求出稿且有正文时单独调用。","parameters":{"type":"object","additionalProperties":false,"required":["title","content"],"properties":{"docType":{"type":"string","description":"用户明确指定的设计文档类型，如 Rule。未指定时省略","maxLength":64},"title":{"type":"string","maxLength":160},"content":{"type":"string","description":"完整正文，不加外层代码围栏"},"ref":{"type":"string","description":"改写已有文档时填写本轮 context_find 命中的 DesignDoc/<repo>/<path>。新建文档省略"},"baseSha":{"type":"string","description":"原文的 Git 版本，已知时提供","pattern":"^[a-fA-F0-9]{7,64}$"},"related":{"type":"array","description":"同批改写的其他同仓文档，每项提供独立的完整正文。只在已填写主文档 ref 时使用","maxItems":19,"items":{"type":"object","additionalProperties":false,"required":["ref","content"],"properties":{"ref":{"type":"string"},"content":{"type":"string","description":"完整正文，不加外层代码围栏"},"baseSha":{"type":"string","description":"原文的 Git 版本，已知时提供","pattern":"^[a-fA-F0-9]{7,64}$"}}}}}}}}`
 const workflowSchema = `{"type":"function","function":{"name":"propose_workflow","description":"用户希望运行某个已知名称的工作流，向用户展示待确认的运行命令，绝不执行。","parameters":{"type":"object","additionalProperties":false,"required":["workflow"],"properties":{"workflow":{"type":"string"}}}}}`
@@ -63,7 +77,7 @@ func (i *turnIntent) offer() []json.RawMessage {
 	var schemas []json.RawMessage
 	if names := i.available(); len(names) > 0 {
 		raw, _ := json.Marshal(names)
-		schemas = append(schemas, json.RawMessage(fmt.Sprintf(`{"type":"function","function":{"name":"switch_chat_mode","description":"根据当前用户意图切换本轮对话模式，不修改对象或派发任务。","parameters":{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":%s}}}}}`, raw)))
+		schemas = append(schemas, json.RawMessage(fmt.Sprintf(`{"type":"function","function":{"name":"switch_chat_mode","description":"根据当前用户意图切换界面预设，不修改对象或派发任务。切到 chat-edit 时如果目标设计文档已明确，同时传 ref（DesignDoc/<repo>/<path>），文档编辑界面将打开该文档。","parameters":{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":%s},"ref":{"type":"string","description":"可选。切到 chat-edit 时的目标设计文档完整引用 DesignDoc/<repo>/<path>"},"reason":{"type":"string","description":"可选。切换原因"}}}}}`, raw)))
 	}
 	if len(i.documents) > 0 {
 		refs := make([]string, 0, len(i.documents))
@@ -113,7 +127,7 @@ func intentCall(choice completionChoice, round int) (chatToolCallRequest, bool) 
 // changeIntent records a mode-switch request as an ask card. The active mode
 // only changes after the user clicks the card in the console.
 func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round int, i *turnIntent, call chatToolCallRequest, model string) (string, error) {
-	var args struct{ Mode, Reason string }
+	var args struct{ Mode, Reason, Ref string }
 	if json.Unmarshal([]byte(call.Arguments), &args) != nil || i.route.Fixed != "" {
 		return "", errUnexecutedCall
 	}
@@ -125,6 +139,12 @@ func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round i
 	if !ok {
 		return "", errUnexecutedCall
 	}
+	var doc map[string]any
+	if target == ModeChatEdit && strings.TrimSpace(args.Ref) != "" {
+		if repo, path, valid := parseDesignDocRef(args.Ref); valid {
+			doc = map[string]any{"repo": repo, "path": path, "ref": docrepo.ObjectKey(repo, path)}
+		}
+	}
 	sources, err := s.turnSources(ctx, i.route)
 	if err != nil {
 		return "", err
@@ -134,11 +154,21 @@ func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round i
 		refs = append(refs, WorkflowSource{Ref: source.Ref, Revision: source.Revision})
 	}
 	id := fmt.Sprintf("mode-%s-%d-%d", sess.ID, turn, round)
-	argument, _ := json.Marshal(map[string]string{"mode": next.Name})
+	argMap := map[string]string{"mode": next.Name}
+	if doc != nil {
+		argMap["ref"] = doc["ref"].(string)
+	}
+	argument, _ := json.Marshal(argMap)
 	notice := fmt.Sprintf("已向用户展示「%s」模式切换卡片；用户点击后才会切换。当前仍为 %s 模式，请继续按当前模式回答，不要重复请求切换。", next.Title, i.current.Name)
+	if doc != nil {
+		notice = fmt.Sprintf("已向用户展示「%s」模式切换卡片（目标文档 %s）；用户点击后才会打开文档编辑界面。当前仍为 %s 模式，请继续按当前模式回答，不要重复请求切换。", next.Title, doc["ref"], i.current.Name)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i.proposal = map[string]any{"mode": next.Name, "title": next.Title, "from": i.current.Name, "reason": strings.TrimSpace(args.Reason), "model": model}
+	if doc != nil {
+		i.proposal["doc"] = doc
+	}
 	s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "arguments": string(argument)})
 	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "from": i.current.Name, "sources": refs, "content": string(argument), "modeProposal": i.proposal})
 	s.save(sess)

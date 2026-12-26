@@ -237,8 +237,9 @@ export function openDocChat(opts) {
   let readError = '';
   const reviewModal = mounted && !!o.draftDoc;
   const key = o.refKey || '';
-  const lookup = o.draftDoc && typeof f?.documentSession === 'function';
-  let sessionId = lookup ? '' : SESSIONS.get(key) || '';
+  const presetSession = typeof o.sessionId === 'string' ? o.sessionId.trim() : '';
+  const lookup = !presetSession && o.draftDoc && typeof f?.documentSession === 'function';
+  let sessionId = presetSession || (lookup ? '' : SESSIONS.get(key) || '');
   let baseSha = o.baseSha || '';
   let previousBase = baseSha;
   const ctrl = { node, stop, sessionId: () => sessionId };
@@ -402,7 +403,7 @@ export function openDocChat(opts) {
       readOnlyHistory = restoring = false;
       // Opening an existing transcript is a read, not a new draft write.
       stagedSeq = Number(state.rows.findLast((row) => row.kind === 'assistant')?.seq) || 0;
-      if (previousBase !== baseSha) baselineSeq = stagedSeq;
+      if (presetSession || previousBase !== baseSha) baselineSeq = stagedSeq;
     }
     if (pending && state.rows.some((row) => row.kind === 'user' && row.seq > pending.after)) pending = null;
     const batch = sentSet && rows.find(row => row.documentSet && row.seq > sentSet.after);

@@ -124,8 +124,9 @@ function expandTitle(side, on) {
 }
 
 /** 整屏骨架（纯函数）。 */
-export function shellHtml(repo, path, focus, draftSession) {
+export function shellHtml(repo, path, focus, draftSession, chatSession) {
   const back = withDesignOrigin('designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path));
+  const returnSession = draftSession || chatSession;
   const btn = (side) => {
     const on = focus === side;
     const tip = expandTitle(side, on);
@@ -134,7 +135,7 @@ export function shellHtml(repo, path, focus, draftSession) {
   };
   return '<div class="view-inner workspace-page ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
-      (draftSession ? btnGo(tr('返回会话'), 'session/' + encodeURIComponent(draftSession), { variant: 'ghost' }) : '') +
+      (returnSession ? btnGo(tr('返回会话'), 'session/' + encodeURIComponent(returnSession), { variant: 'ghost' }) : '') +
       btnGo(tr('← 返回设计文档'), back, { variant: 'ghost', attrs: 'data-dde-back' })) +
     '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
@@ -222,13 +223,14 @@ export function render(el, ctx) {
   }
   const query = new URLSearchParams(globalThis.location?.hash.split('?')[1]);
   const draftSession = query.get('draftSession');
+  const chatSession = String(query.get('session') || '').trim();
   const handoff = draftSession ? async () => {
     const { node } = await readPreview(ctx, draftSession, query.get('draftSeq'));
     return previewFiles(node.documentPreview);
   } : null;
   if (handoff) LAST.paramKey = '';
   view.focus = handoff ? '' : readFocus() || view.focus;
-  el.innerHTML = shellHtml(repo, path, view.focus, draftSession);
+  el.innerHTML = shellHtml(repo, path, view.focus, draftSession, chatSession);
 
   // 展开按钮：只切 class，不重绘中栏（chat 会话与轮询保真）；⤢ 图标 + tooltip，展开侧记在 localStorage。
   el.querySelectorAll('[data-dde-expand]').forEach((b) => {
@@ -304,7 +306,8 @@ export function render(el, ctx) {
       group,
       mount: mid,
       title: tr('修改文档 · ') + repo + '/' + path,
-      refKey: 'designdoc|' + repo + '|' + path,
+      refKey: 'designdoc|' + repo + '|' + path + (chatSession ? '|session:' + chatSession : ''),
+      sessionId: chatSession || undefined,
       ref: { kind: 'DesignDoc', scope: repo, name: path },
       // #12 草稿锚：助手出稿自动落 Draft（doc-edits 通路，回退 design-docs/draft），
       // Apply 走 fromDraft——草稿人审闭环不再断裂（旧链路 LLM 出稿后草稿从未入库）。

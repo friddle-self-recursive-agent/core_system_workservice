@@ -41,7 +41,7 @@ func TestIntentConversation(t *testing.T) {
 		switch index {
 		case 1:
 			msg = map[string]any{"tool_calls": []any{map[string]any{"type": "function", "id": "switch-1",
-				"function": map[string]string{"name": "switch_chat_mode", "arguments": `{"mode":"chat-edit","reason":"需要完整编辑文档"}`}}}}
+				"function": map[string]string{"name": "switch_chat_mode", "arguments": `{"mode":"chat-edit","reason":"需要完整编辑文档","ref":"DesignDoc/friddle/systems/drama-framework/docs/viewer-style.md"}`}}}}
 		case 2:
 			// The switch request became a card; the mode must not have changed yet.
 			msg = map[string]any{"content": "建议切换到文档编辑模式，请点击卡片确认。"}
@@ -89,14 +89,23 @@ func TestIntentConversation(t *testing.T) {
 	if proposal == nil || proposal["mode"] != ModeChatEdit {
 		t.Fatalf("missing mode switch proposal: %v", events)
 	}
+	proposedDoc, _ := proposal["doc"].(map[string]any)
+	if proposedDoc["repo"] != "friddle" || proposedDoc["path"] != "systems/drama-framework/docs/viewer-style.md" ||
+		proposedDoc["ref"] != "DesignDoc/friddle/systems/drama-framework/docs/viewer-style.md" {
+		t.Fatalf("mode proposal lost target document: %v", proposal)
+	}
 	if activity := storedActiveMode(sess); activity != ModeChat {
 		t.Fatalf("mode changed before user click: %q", activity)
 	}
-	// Clicking the card switches the session mode and records it.
+	// Clicking the card switches the session mode and records the target document.
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/sessions/conversation/mode", strings.NewReader(`{"mode":"chat-edit"}`)))
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/sessions/conversation/mode",
+		strings.NewReader(`{"mode":"chat-edit","ref":"DesignDoc/friddle/systems/drama-framework/docs/viewer-style.md"}`)))
 	if rec.Code != 200 || sess.Mode != ModeChatEdit {
 		t.Fatalf("mode switch failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"doc"`) || sess.EditorRef != "DesignDoc/friddle/systems/drama-framework/docs/viewer-style.md" {
+		t.Fatalf("mode switch did not preserve target document: %s editor=%q", rec.Body.String(), sess.EditorRef)
 	}
 	send("把正文改成检查日志")
 	doc, _ := sess.Events[len(sess.Events)-2].Data["documentPreview"].(map[string]string)

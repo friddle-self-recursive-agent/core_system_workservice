@@ -12,11 +12,7 @@ export const MODE_TITLES = {
 export const modeTitleOf = (mode) => tr(Object.hasOwn(MODE_TITLES, String(mode || '')) ? MODE_TITLES[String(mode)] : String(mode || ''));
 
 export function modePanelHtml(mode) {
-  if (mode === 'chat-edit') {
-    return '<section class="chat-mode-panel chat-mode-edit"><div class="chat-mode-head"><strong>' +
-      esc(tr('完整文档编辑模式')) + '</strong><span class="small faint">' +
-      esc(tr('修改先形成草稿并显示差异，确认后才写入；仍可使用沙箱工具查证资料。')) + '</span></div></section>';
-  }
+  if (mode === 'chat-edit') return '';
   if (mode === 'chat-install-system') {
     return '<section class="chat-mode-panel chat-mode-install"><div class="chat-mode-head"><strong>' +
       esc(tr('安装组件')) + '</strong><span class="small faint">' + esc(tr('选择组件后可让 Agent 开始安装；凭据只通过专用输入框提交。')) +

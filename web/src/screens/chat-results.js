@@ -72,11 +72,15 @@ export function cardsHtml(cards) {
 function modeProposalHtml(p) {
   const target = String(p.mode || '');
   const title = modeName(target);
+  const doc = p.doc && typeof p.doc === 'object' ? p.doc : null;
+  const docRef = doc && (doc.ref || (doc.repo && doc.path ? 'DesignDoc/' + doc.repo + '/' + doc.path : '')) || '';
   return '<section class="chat-receipt chat-mode-ask"><div><span>' + esc(tr('建议切换模式')) +
     '</span><strong dir="auto">' + esc(title) + '</strong>' +
+    (docRef ? '<div class="small faint" data-cc-mode-doc-label>' + esc(String(doc.path || docRef)) + '</div>' : '') +
     (p.reason ? '<div class="small faint">' + esc(String(p.reason)) + '</div>' : '') + '</div>' +
     '<button type="button" class="btn btn-primary sm" data-cc-mode-switch="' + esc(target) +
-    '" data-cc-mode-reason="' + esc(String(p.reason || '')) + '">' + esc(tr('切换到')) + ' ' + esc(title) + '</button></section>';
+    '" data-cc-mode-reason="' + esc(String(p.reason || '')) + '"' +
+    (docRef ? ' data-cc-mode-doc="' + esc(docRef) + '"' : '') + '>' + esc(tr('切换到')) + ' ' + esc(title) + '</button></section>';
 }
 
 export function receiptHtml(n) {

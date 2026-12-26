@@ -595,6 +595,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 		var target *Target
 		var decision *ModeDecision
 		var storedMode string
+		var editorRef string
 		var running bool
 		var queueDepth int
 		var currentTool string
@@ -604,6 +605,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			schemeRef = sess.ChatSchemeRef
 			agentRef, provider, selection = sess.AgentRef, sess.AgentProvider, sess.Selection
 			id, scope, target = sess.ID, sess.Scope, sess.Target
+			editorRef = sess.EditorRef
 			decision = sess.ModeDecision
 			storedMode = sess.Mode
 			workflowAuthoring = sess.Workflow != nil
@@ -635,6 +637,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		if len(queued) > 0 {
 			out["queued"] = queued
+		}
+		if editorRef != "" {
+			out["editorRef"] = editorRef
 		}
 		writeJSON(w, http.StatusOK, out)
 	})

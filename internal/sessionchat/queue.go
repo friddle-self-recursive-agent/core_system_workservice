@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
@@ -262,6 +263,7 @@ func (s *Service) switchMode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Mode   string `json:"mode"`
 		Reason string `json:"reason,omitempty"`
+		Ref    string `json:"ref,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求体不是合法 JSON"})
@@ -271,6 +273,12 @@ func (s *Service) switchMode(w http.ResponseWriter, r *http.Request) {
 	if next == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "未知对话模式"})
 		return
+	}
+	var doc map[string]string
+	if next == ModeChatEdit && strings.TrimSpace(req.Ref) != "" {
+		if repo, path, ok := parseDesignDocRef(req.Ref); ok {
+			doc = map[string]string{"repo": repo, "path": path, "ref": docrepo.ObjectKey(repo, path)}
+		}
 	}
 	s.mu.Lock()
 	sess := s.sessionForRequest(r)
@@ -316,15 +324,28 @@ func (s *Service) switchMode(w http.ResponseWriter, r *http.Request) {
 	}
 	sess.Mode = next
 	sess.ModeDecision = &ModeDecision{Mode: next, Source: "user-switch"}
+	if doc != nil {
+		if ref := doc["ref"]; ref != "" && sess.EditorRef != ref {
+			sess.EditorRef, sess.EditorBase = ref, ""
+		}
+	}
+	switchEvent := map[string]any{"mode": next, "from": prev, "title": title, "reason": strings.TrimSpace(req.Reason)}
+	if doc != nil {
+		switchEvent["doc"] = doc
+	}
 	s.appendEvent(sess, schemelib.ChatEventTypeAssistantObject, map[string]any{
-		"modeSwitch": map[string]any{"mode": next, "from": prev, "title": title, "reason": strings.TrimSpace(req.Reason)},
+		"modeSwitch": switchEvent,
 		"content":    []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: "已切换到「" + title + "」模式。"}},
 		"model":      "core-mode-channel", "provider": "intake",
 	})
 	s.save(sess)
 	seq := sess.Seq
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "mode": next, "title": title, "from": prev, "seq": seq})
+	out := map[string]any{"ok": true, "mode": next, "title": title, "from": prev, "seq": seq}
+	if doc != nil {
+		out["doc"] = doc
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func sessionActiveModeStored(sess *Session) string {
