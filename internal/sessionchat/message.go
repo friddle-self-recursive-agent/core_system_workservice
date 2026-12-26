@@ -599,11 +599,12 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	if suggestion || t.revision != nil {
 		ask = nil
 	}
-	// 只读工具环：模式声明 ∩ 执行面支持才下发（ask 问句照旧随行；建议/改稿回合不进环）。
+	// 统一工具环：文档修订同样可调用只读查询/沙箱/卡片等工具，最后再回报完整文档；
+	// 建议回合保持纯文本，文档修订仍不走意图卡片（旧编辑器只按完整文档代码块确认）。
 	tools := s.declaredChatTools(activeMode(mode, t.decision))
-	if suggestion || t.revision != nil {
+	if suggestion {
 		tools = nil
-	} else {
+	} else if t.revision == nil {
 		t.intent = newTurnIntent(mode, t.decision)
 	}
 	text = t.references.prompt(text, sess.Selection)
