@@ -31,23 +31,30 @@ const reply = () => [
   {type:'turn/end',data:{reason:'completed'}},
 ];
 
-test('explicit automatic approval submits one complete note through the normal decision path', async t => {
+test('blank approval confirm automatically generates the note and submits approval once', async t => {
   const d = await dialog(t,'approve',reply);
   assert.equal(d.prompts.length,0);
-  assert.equal(d.auto.textContent,'审批通过[自动调用llm]');
-  d.auto.click();
-  d.auto.click();
+  assert.equal(d.auto, null, '批准弹窗不再有独立 LLM 按钮');
+  d.manual.click();
   d.manual.click();
   assert.deepEqual(await d.result,{ok:true,note:'review note'});
   assert.equal(d.prompts.length,1);
   assert.match(d.prompts[0], /fixture-review/);
 });
 
+test('written approval note submits directly without calling the LLM', async t => {
+  const d = await dialog(t,'approve',reply);
+  d.input.value='  手写理由  ';
+  d.manual.click();
+  assert.deepEqual(await d.result,{ok:true,note:'手写理由'});
+  assert.equal(d.prompts.length,0);
+});
+
 test('cancel wins over a later generated approval', async t => {
   let release;
   const pending = new Promise(r => { release = r; });
   const d = await dialog(t,'approve',() => pending);
-  d.auto.click();
+  d.manual.click();
   await tick();
   d.cancel.click();
   release(reply());
@@ -57,13 +64,12 @@ test('cancel wins over a later generated approval', async t => {
 
 test('failed generation cannot approve and preserves the manual path', async t => {
   const d = await dialog(t,'approve',() => [...reply().slice(0,1),{type:'turn/end',data:{reason:'error'}}]);
-  d.auto.click();
+  d.manual.click();
   await tick();
   assert.match(d.hint.textContent,/未提交/);
   assert.equal(d.input.readOnly,false);
   d.input.value='written note';
   d.input.dispatchEvent(new Event('input'));
-  assert.equal(d.auto.disabled,true);
   d.manual.click();
   assert.deepEqual(await d.result,{ok:true,note:'written note'});
 });

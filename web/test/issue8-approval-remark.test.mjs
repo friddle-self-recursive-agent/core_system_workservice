@@ -1,6 +1,6 @@
 /* issue8-approval-remark.test.mjs —— #8 审批批注面验收：
- * ① 批注必填判定（驳回恒必填；批准默认必填、豁免配置才放行）；② 批注块 UI 锚
- * （textarea+LLM 生成按钮+内联提示）；③ LLM 生成提示词/助手文本提取纯函数；
+ * ① 批注必填判定（驳回恒必填；批准留空自动生成批注，不要求手写）；② 批注块 UI 锚
+ * （textarea+驳回草稿按钮+内联提示）；③ LLM 生成提示词/助手文本提取纯函数；
  * ④ 批注落审批账：run 闸载荷 note、草稿 Apply reasonRef 批注携带、组判定批注同源；
  * ⑤ auto 档后端留痕锚（workflow:auto / 无草稿放行）。纯函数+源码锚直测。 */
 import { test } from 'node:test';
@@ -17,10 +17,10 @@ const approvalsSrc = readFileSync(new URL('../src/screens/approvals.js', import.
 const advanceSrc = readFileSync(new URL('../../internal/workflow/advance.go', import.meta.url), 'utf8');
 const runSrc = readFileSync(new URL('../../internal/workflow/start_run.go', import.meta.url), 'utf8');
 
-test('#8 批注必填判定：驳回恒必填；批准默认必填、豁免配置在场才放行', () => {
+test('#8 批注必填判定：驳回恒必填；批准留空走自动生成，不要求手写', () => {
   assert.equal(remarkRequired('reject', true), true, '驳回不受豁免影响');
-  assert.equal(remarkRequired('approve', false), true, '批准默认必填');
-  assert.equal(remarkRequired('approve', true), false, '批准可配置豁免');
+  assert.equal(remarkRequired('approve', false), false, '批准留空自动生成批注');
+  assert.equal(remarkRequired('approve', true), false, '批准不要求手写');
   assert.equal(remarkRequired('', false), true, '未知决策=按必填收敛');
 });
 
@@ -31,13 +31,18 @@ test('#8 批注规整：trim + 500 字上限；空=无效', () => {
   assert.equal(remarkValid('x'), true);
 });
 
-test('#8 批注块 UI 锚：textarea + LLM 生成按钮 + 必填星标 + 内联提示槽', () => {
+test('#8 批注块 UI 锚：textarea + 驳回草稿按钮/批准无 LLM 按钮 + 内联提示槽', () => {
   const html = remarkBlockHtml('reject', '上下文');
   assert.match(html, /data-ap-remark/, '批注输入锚');
-  assert.match(html, /data-ap-remark-llm/, 'LLM 生成按钮锚');
+  assert.match(html, /data-ap-remark-llm/, '驳回草稿按钮锚');
   assert.match(html, /data-ap-remark-hint/, '内联提示槽');
   assert.match(html, /data-ap-remark-ctx="上下文"/, '判定上下文随输入框携带（LLM 生成用）');
-  assert.match(html, /\*/, '必填星标');
+  assert.match(html, /\*/, '驳回必填星标');
+  const approve = remarkBlockHtml('approve', '上下文');
+  assert.match(approve, /data-ap-remark/, '批准批注输入锚');
+  assert.doesNotMatch(approve, /data-ap-remark-llm/, '批准不再渲染独立 LLM 按钮');
+  assert.doesNotMatch(approve, /kx-color-var-danger/, '批准无必填星标');
+  assert.match(approve, /留空将自动生成批注并提交批准/, '留空自动生成提示在场');
 });
 
 test('#8 LLM 生成：提示词含判定词与上下文；助手文本提取取末条 assistant/message', () => {
