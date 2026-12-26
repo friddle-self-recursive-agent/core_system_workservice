@@ -46,6 +46,8 @@
 
 - `docScope`（侧车或文件头，例如 `docScope: devops`）与版本、状态正交，用于标识文档范围。`devops` 范围的文档可作为 reference 提供给有权限的系统与对话，但只按参考资料处理：不触发同步、不作为需求/验收依据；上下文与对话读取会对凭据形式脱敏，报告与回执不携带正文密钥。
 - `environment` / `environments`（单个或列表，文件头或侧车均可）标识环境文档（如 dev/test/prod 环境说明、测试环境与账号密码等 devops 参考资料）。系统方案可声明环境列表；ChangePlan 会引用相关环境文档，并在系统状态上附带各环境状态。环境状态与文档一致（存在匹配的有效或参考文档）即视为该环境同步完成，不需要额外的环境状态机；一个系统仍然只有一个状态。
+- 共享环境文档可在文件头声明 `system_group`（例如 `system_group: short-drama`）：该环境文档计入同组所有 ServiceDesc 系统的环境文档集合，即使文档位于另一个系统目录（如 `systems/friddle/docs/...`）。`SystemScheme.environments` 显式声明的 `docs`/`docRef` 也可引用位于其他系统目录的已扫描文档，只要文档未停用即按有效或参考文档匹配；停用文档不计入环境同步。
+- apply 事件的文档分类（`docType`、`docStatus`、`docScope`、`docEnvironments`）同时读取正文 frontmatter（`docType`、`docScope`、`environment`/`environments`）与侧车；两者冲突时以侧车为准。`docScope: devops` 或 `docType: ReferenceDoc`（无侧车显式 active 覆盖时）只作参考，不触发 ChangePlan。
 
 ## 功能文档、参考资料与上下级
 

@@ -556,8 +556,11 @@ type Result struct {
 	Event      *eventbus.Event
 	// Sidecar 生命周期面：动作执行时该文档是否带元数据侧车（删除预览/回执用）。
 	Sidecar bool
-	// DocStatus is the effective status carried by the emitted event.
-	DocStatus string
+	// DocStatus/DocScope/DocEnvironments are the effective classification
+	// carried by the emitted event.
+	DocStatus       string
+	DocScope        string
+	DocEnvironments []string
 	// PreviousSha/PreviousContent/NewContent 供调用方生成 runtime DiffReport。
 	PreviousSha     string
 	PreviousContent []byte
@@ -652,6 +655,21 @@ func (s *Set) applyLocked(ctx context.Context, req ApplyRequest, validate func(r
 	if err != nil {
 		return nil, err
 	}
+	// Frontmatter metadata is the fallback when the sidecar does not declare
+	// docScope/docType/environments. For sidecar writes, read the owning
+	// document's body so the event retains the document's classification.
+	frontContent := req.Content
+	if ownerPath, isSidecar := strings.CutSuffix(req.Path, ".metadatainfo"); isSidecar {
+		if r0, ok := s.repo(req.Repo); ok {
+			if _, ownerBody, oerr := s.headFile(r0, ownerPath); oerr == nil && len(ownerBody) > 0 {
+				frontContent = ownerBody
+			}
+		}
+	}
+	fm := docstatus.ParseFrontmatter(frontContent)
+	if strings.TrimSpace(docType) == "" {
+		docType = fm.DocType
+	}
 	if builtin {
 		return s.applyBuiltin(req, docType)
 	}
@@ -734,8 +752,12 @@ func (s *Set) applyLocked(ctx context.Context, req ApplyRequest, validate func(r
 		statusSidecar = req.Content
 	}
 	docStatus := docstatus.Effective(docType, string(statusSidecar))
-	docScope := repository.SidecarDocScope(string(statusSidecar))
-	res, err := s.committed(req, action, newSha, commit, 0, docType, docStatus, docScope)
+	sideScope := repository.SidecarDocScope(string(statusSidecar))
+	sideEnvs := repository.SidecarEnvironments(string(statusSidecar))
+	// Sidecar values win; frontmatter supplies the fallback classification.
+	docScope := docstatus.MergeScope(sideScope, fm.DocScope)
+	docEnvs := docstatus.MergeEnvironments(sideEnvs, fm.Environments)
+	res, err := s.committed(req, action, newSha, commit, 0, docType, docStatus, docScope, docEnvs)
 	if err == nil && res != nil {
 		res.PreviousSha, res.PreviousContent, res.NewContent = curSha, curContent, req.Content
 		if w := SelfStatusWarning(req.Content); w != "" {
@@ -744,14 +766,14 @@ func (s *Set) applyLocked(ctx context.Context, req ApplyRequest, validate func(r
 	}
 	return res, err
 }
-func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64, docType, docStatus, docScope string) (*Result, error) {
+func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64, docType, docStatus, docScope string, docEnvs []string) (*Result, error) {
 	dep := s.deps
 	s.audit(dep, req, rv, "ok", "", req.Subject)
-	res := &Result{Action: action, Sha: newSha, Commit: commit, DocStatus: docStatus}
+	res := &Result{Action: action, Sha: newSha, Commit: commit, DocStatus: docStatus, DocScope: docScope, DocEnvironments: docEnvs}
 	// SystemChannel 必发（apply.md rule 1 同语义；事件主干零旁路——三段 involved=DesignDoc/<repo>/<path>）。
 	if dep.Bus != nil {
 		res.Event = &eventbus.Event{
-			DocType: docType, DocStatus: docStatus, DocScope: docScope,
+			DocType: docType, DocStatus: docStatus, DocScope: docScope, DocEnvironments: docEnvs,
 			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("apply:%s:%s", ObjectKey(req.Repo, req.Path), newSha),
 			Level:    "info", DeferPlan: req.DeferPlan,

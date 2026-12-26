@@ -23,9 +23,13 @@ type Event struct {
 	// DocStatus is the committed document status (active|reference|disabled).
 	// Reference/disabled documents keep their event, index and version but do
 	// not create or enqueue a system ChangePlan.
-	DocStatus  string `json:"docStatus,omitempty"`
-	DocScope   string `json:"docScope,omitempty"`
-	ChangePlan string `json:"changePlan,omitempty"`
+	DocStatus string `json:"docStatus,omitempty"`
+	DocScope  string `json:"docScope,omitempty"`
+	// DocEnvironments is the committed environment association metadata
+	// (sidecar overrides frontmatter), kept on the event for deterministic
+	// environment synchronization and reference matching.
+	DocEnvironments []string `json:"docEnvironments,omitempty"`
+	ChangePlan      string   `json:"changePlan,omitempty"`
 	// DeferPlan marks a member of an explicit batch: the event still updates
 	// indexes, but the lifecycle planner groups the batch into one plan.
 	DeferPlan bool `json:"-"`

@@ -13,6 +13,7 @@ type DesignDescription struct {
 	StorageSystem                                                            string
 	Title, Summary, Scope, System, SystemGroup, DocType, ParentRef, DocScope string
 	Environments                                                             []string
+	DeclaredSystemGroup                                                      string
 	Tags                                                                     []Tag
 }
 
@@ -28,6 +29,7 @@ func DescribeDesignDoc(path string, content []byte) DesignDescription {
 		desc.Scope = scalarIn(meta, root, "scope")
 		desc.System = scalarIn(meta, root, "system")
 		desc.SystemGroup = scalarIn(meta, root, "system_group")
+		desc.DeclaredSystemGroup = desc.SystemGroup
 		desc.DocType = scalarIn(meta, root, "docType")
 		desc.ParentRef = scalarIn(meta, root, "parentRef")
 		desc.DocScope = scalarIn(meta, root, "docScope")

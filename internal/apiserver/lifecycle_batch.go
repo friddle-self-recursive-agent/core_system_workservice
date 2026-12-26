@@ -43,7 +43,11 @@ func (l *systemLifecycle) batchPlan(ctx context.Context, events []eventbus.Event
 		if kind != "DesignDoc" && kind != schemelib.KindDoc {
 			continue
 		}
-		if e.DocStatus == docstatus.Reference || e.DocStatus == docstatus.Disabled || scheme.IsReferenceDoc(e.DocType) {
+		status := e.DocStatus
+		if status == "" && scheme.IsReferenceDoc(e.DocType) {
+			status = docstatus.Reference
+		}
+		if status == docstatus.Reference || status == docstatus.Disabled || e.DocScope == "devops" {
 			continue
 		}
 		key := g.ResolveSystem(lc.SystemOf(e.Involved), l.sch)

@@ -93,7 +93,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 200, lc.Graph{Kinds: d.sch.ListKinds(), Events: d.sch.EventTypeNames()})
 			return
 		}
-		g, e := lc.Snapshot(l.context(r), d.objects, d.sch)
+		g, e := l.graph(l.context(r))
 		if e != nil {
 			writeJSON(w, 503, lc.Map{"error": "无法读取依赖关系"})
 			return
@@ -457,7 +457,12 @@ func (l *systemLifecycle) channel(e eventbus.Event) string {
 	// documents never trigger a system ChangePlan; switching back to active
 	// emits another event that does trigger one.
 	if kind == "DesignDoc" || kind == schemelib.KindDoc {
-		if e.DocStatus == docstatus.Reference || e.DocStatus == docstatus.Disabled || e.DocScope == "devops" || scheme.IsReferenceDoc(e.DocType) {
+		status := e.DocStatus
+		if status == "" && scheme.IsReferenceDoc(e.DocType) {
+			// Legacy events without committed classification fall back to docType.
+			status = docstatus.Reference
+		}
+		if status == docstatus.Reference || status == docstatus.Disabled || e.DocScope == "devops" {
 			return ""
 		}
 	}

@@ -21,6 +21,9 @@ func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
 		return nil, err
 	}
 	g.EnvironmentDocs = l.environmentDocs(ctx)
+	if l.o != nil && l.o.designDocs != nil {
+		g.RefreshSystemEnvironments()
+	}
 	if l.o.deliveryWorkflow == nil {
 		return g, nil
 	}

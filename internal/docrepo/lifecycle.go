@@ -240,7 +240,10 @@ func (s *Set) flagLocked(ctx context.Context, r *Repo, req LifecycleRequest, aud
 	docType, _, _ := yamldoc.DocumentClass(body)
 	status := repository.SidecarStatus(next)
 	effective := docstatus.EffectiveWithDisabled(docType, status, nowDisabled)
-	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, repository.SidecarDocScope(next))
+	fm := docstatus.ParseFrontmatter(body)
+	scope := docstatus.MergeScope(repository.SidecarDocScope(next), fm.DocScope)
+	envs := docstatus.MergeEnvironments(repository.SidecarEnvironments(next), fm.Environments)
+	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, scope, envs)
 }
 
 // statusLocked 切换文档状态（reference/active）落盘：侧车 status 行置位后与 Apply 同款
@@ -271,7 +274,10 @@ func (s *Set) statusLocked(ctx context.Context, r *Repo, req LifecycleRequest, a
 	}
 	nowDisabled := repository.SidecarDisabled(next)
 	effective := docstatus.EffectiveWithDisabled(docType, status, nowDisabled)
-	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, repository.SidecarDocScope(next))
+	fm := docstatus.ParseFrontmatter(body)
+	scope := docstatus.MergeScope(repository.SidecarDocScope(next), fm.DocScope)
+	envs := docstatus.MergeEnvironments(repository.SidecarEnvironments(next), fm.Environments)
+	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, scope, envs)
 }
 
 // removeLocked 物理删除：正文与侧车在同一提交里移除（git rm → git commit -- paths）。
@@ -288,7 +294,8 @@ func (s *Set) removeLocked(ctx context.Context, r *Repo, req LifecycleRequest, a
 	if err != nil {
 		return nil, err
 	}
-	return s.lifecycleResult(req, auditReq, ActionDelete, docSha, commit, body, hasSidecar, docstatus.Deleted, "")
+	fm := docstatus.ParseFrontmatter(body)
+	return s.lifecycleResult(req, auditReq, ActionDelete, docSha, commit, body, hasSidecar, docstatus.Deleted, fm.DocScope, fm.Environments)
 }
 
 // headCommit 最近一次提交投影（调用方持 applyMu——HEAD 即本面刚落的提交）。
@@ -310,14 +317,14 @@ func (s *Set) headCommit(ctx context.Context, r *Repo) (*Commit, error) {
 // lifecycleResult 审计行（ok；判定摘要列记动作词——apply_log 无动作列）+ SystemChannel 事件。
 // 事件 involved=正文而非侧车：索引跟随路据此重读或摘除该文档。dedupKey 带提交 sha——同一文档
 // 「停用→恢复→停用」的第二次停用不得被聚合窗口当作重复吞掉。
-func (s *Set) lifecycleResult(req LifecycleRequest, auditReq ApplyRequest, action, docSha string, commit *Commit, body []byte, sidecar bool, status, docScope string) (*Result, error) {
+func (s *Set) lifecycleResult(req LifecycleRequest, auditReq ApplyRequest, action, docSha string, commit *Commit, body []byte, sidecar bool, status, docScope string, docEnvs []string) (*Result, error) {
 	dep := s.deps
 	s.audit(dep, auditReq, 0, "ok", action, req.Subject)
-	res := &Result{Action: action, Sha: docSha, Commit: commit, Sidecar: sidecar, DocStatus: status}
+	res := &Result{Action: action, Sha: docSha, Commit: commit, Sidecar: sidecar, DocStatus: status, DocScope: docScope, DocEnvironments: docEnvs}
 	if dep.Bus != nil {
 		docType, _, _ := yamldoc.DocumentClass(body)
 		res.Event = &eventbus.Event{
-			DocType: docType, DocStatus: status, DocScope: docScope,
+			DocType: docType, DocStatus: status, DocScope: docScope, DocEnvironments: docEnvs,
 			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: docSha, Action: action,
 			Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("%s:%s:%s", action, ObjectKey(req.Repo, req.Path), commit.Sha),
