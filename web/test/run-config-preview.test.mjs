@@ -16,5 +16,8 @@ test('compact object declarations are formatted vertically', () => {
   assert.match(formatted, /"apiVersion": "core\/v1"/);
   assert.match(formatted, /"enabled": true/);
   assert.equal(formatDeclaration('kind: ConnectorOps\nmetadata: {name: release}').includes('\n'), true);
+  const mixed = formatDeclaration('{"apiVersion":"core/v1","kind":"ConnectorOps","metadata":{"scope":"global","name":"release", resourceVersion: 2}}');
+  assert.ok(mixed.split('\n').length > 3);
+  assert.match(mixed, /resourceVersion: 2/);
   assert.equal(formatDeclaration('plain text'), 'plain text');
 });
