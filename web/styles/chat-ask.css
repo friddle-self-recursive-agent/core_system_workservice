@@ -30,3 +30,30 @@
 @media (max-width: 360px) {
   .cc-app .chat-ask footer { gap: var(--sp-1); padding-inline: var(--sp-2); }
 }
+
+/* 内联 ask 卡片：直接显示在对话输入位置，不弹出模态框。 */
+.cc-app .chat-ask.chat-ask-inline {
+  display: block;
+  margin: var(--sp-2) 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--rad);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.cc-app .chat-ask.chat-ask-inline .chat-ask-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4) 0;
+}
+.cc-app .chat-ask.chat-ask-inline .chat-ask-fields {
+  max-height: 42dvh;
+  padding: var(--sp-3) var(--sp-4);
+}
+.cc-app .chat-ask.chat-ask-inline footer { padding: .75rem var(--sp-4); }
+.cc-app .chat-ask.chat-ask-inline [role=alert] { padding: 0 var(--sp-4) .5rem; }
+.cc-app .chat-ask.chat-ask-inline.answered { opacity: .68; }
+.cc-app .chat-ask.chat-ask-inline.answered button,
+.cc-app .chat-ask.chat-ask-inline.answered input { pointer-events: none; }

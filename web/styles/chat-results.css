@@ -109,3 +109,36 @@
   .cc-app .chat-preview-actions:has(button + button) span { flex-basis: 100%; }
   .cc-app .chat-preview-editor .chat-preview-actions { padding: var(--sp-2); }
 }
+
+/* 可点击的文档/服务/任务卡片与模式预设面板。 */
+.cc-app .chat-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--sp-2);
+  margin: var(--sp-2) 0;
+}
+.cc-app .chat-card {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--rad-sm);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+}
+.cc-app a.chat-card:hover { border-color: var(--accent); background: var(--panel-2); }
+.cc-app .chat-card-kind { color: var(--accent); font-size: var(--fs-small); }
+.cc-app .chat-card-title { font-weight: 600; overflow-wrap: anywhere; }
+.cc-app .chat-card-sub { color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.cc-app .chat-mode-slot { margin: var(--sp-2) 0; }
+.cc-app .chat-mode-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--rad);
+  background: var(--panel);
+  padding: var(--sp-3) var(--sp-4);
+}
+.cc-app .chat-mode-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); }
+.cc-app .chat-mode-body { margin-top: var(--sp-2); }
+.cc-app .chat-mode-ask { border-color: var(--accent); }
+.cc-app .chat-mode-note { color: var(--text-2); margin: var(--sp-1) 0; }
