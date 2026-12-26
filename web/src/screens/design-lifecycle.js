@@ -34,7 +34,7 @@ export function designDisabledNoteHtml() {
 export function designReferenceNoteHtml() {
   return '<div class="design-doc-reference" role="status" data-dd-reference-note>' +
     docStatusBadge({ status: 'reference' }) +
-    '<span>' + esc(tr('参考资料：仅作参考，不是需求或验收依据，不触发系统同步。')) + '</span>' +
+    '<span>' + esc(tr('参考资料：默认显示为参考，仅作参考，不是需求或验收依据。')) + '</span>' +
     '<button type="button" class="btn btn-secondary sm" data-dd-set-status="active">' + esc(tr('设为生效')) + '</button></div>';
 }
 
@@ -98,7 +98,7 @@ export const appDialogs = {
   setStatus: (status) => confirmModal({
     title: status === 'reference' ? tr('设为参考') : tr('设为生效'), confirmText: status === 'reference' ? tr('设为参考') : tr('设为生效'),
     body: '<div class="lh-17">' + esc(status === 'reference'
-      ? tr('设为参考后不触发系统同步，仅作参考资料；正文与版本保留。')
+      ? tr('设为参考后默认显示为参考，仅作参考资料，不触发系统同步；正文与版本保留。')
       : tr('设为生效后参与系统同步与需求/验收依据。')) + '</div>',
   }),
   discardDraft: () => confirmModal({

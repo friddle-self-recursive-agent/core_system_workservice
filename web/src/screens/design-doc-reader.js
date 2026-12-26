@@ -23,7 +23,8 @@ import { designFilters, designListRoute, designOrigin, withDesignOrigin, designD
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
 import { bindCatalogueTree, bindFamily, familyDisclosure, referenceRoute, typeLabel } from './design-hierarchy.js';
 import { designCatalogueHtml } from './design-catalogue.js';
-import { docStatusBadge, docVersionBadge, docScopeBadge, docStatusOf, docBaseStatusOf, docEnvironmentBadges, draftVersionBadge } from './design-status.js';
+import { docStatusChips, docStatusOf, docBaseStatusOf } from './design-status.js';
+import { designCatalogueActionsHtml } from './design-catalogue.js';
 
 const dd = { cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 
@@ -41,20 +42,23 @@ export function designDocActionsHtml(sel) {
   const lifecycle = !readOnly && repo !== 'cored-builtin';
   return actionBar('doc-actions', [
     !readOnly && { label:'修改文档', variant:'primary', attrs:'data-dd-chatfix', title:tr('打开三栏修改页：左原文件 / 中对话 / 右元信息与相关性') },
-    { label:'查看历史', attrs:'data-dd-history' },
-    { label:'导出 PDF', attrs:'data-dd-export-pdf' },
-    { label:'新增下级资料', route:referenceRoute({},sel) },
-    { label:'Fork', route:listRoute('fork',{ref}) },
-    system && repo !== 'cored-builtin' && { label:'文档对齐修复', route:listRoute('document-alignment',{system,repo}) },
+    { label:'查看历史', attrs:'data-dd-history', title:tr('查看文档版本历史与差异') },
+    { label:'导出 PDF', attrs:'data-dd-export-pdf', title:tr('按当前版本导出 PDF') },
+    { heading:'关联与副本' },
+    { label:'新增下级资料', route:referenceRoute({},sel), title:tr('在当前文档下创建参考资料') },
+    { label:'Fork 副本', route:listRoute('fork',{ref}), title:tr('以当前文档为源创建副本或新文档') },
+    system && repo !== 'cored-builtin' && { label:'文档对齐修复', route:listRoute('document-alignment',{system,repo}), title:tr('检查本系统文档需求、类型与对齐差异') },
     !readOnly && { label:'功能巡检', route:withDesignOrigin('designdoc-inspection/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path)),
       title:tr('异常/优化/失效 分 scope 核对，结论以建议写入') },
-    repo === 'cored-builtin' && !readOnly && { label:'编辑、版本与还原', route:listRoute('builtins',{ref}) },
+    repo === 'cored-builtin' && !readOnly && { label:'编辑、版本与还原', route:listRoute('builtins',{ref}), title:tr('编辑内置文档版本或恢复历史版本') },
+    lifecycle && { heading:'状态与可见性' },
     lifecycle && { label:docBaseStatusOf(sel) === 'reference' ? '设为生效' : '设为参考',
       attrs:'data-dd-set-status="' + (docBaseStatusOf(sel) === 'reference' ? 'active' : 'reference') + '"',
       title:tr('切换文档状态（参考不触发系统同步；生效参与同步）') },
     lifecycle && sel.draft && { label:'丢弃草稿', attrs:'data-dd-discard-draft', title:tr('丢弃待生效草稿，恢复为线上生效版本') },
     lifecycle && { label:sel.disabled || docStatusOf(sel) === 'disabled' ? '恢复文档' : '停用文档', attrs:'data-dd-toggle-disabled',
       title:tr(sel.disabled || docStatusOf(sel) === 'disabled' ? '让文档重新出现在搜索与目录中' : '停用后不再出现在搜索与目录中，直链仍可读') },
+    lifecycle && { heading:'危险操作' },
     lifecycle && { label:'删除文档', variant:'danger', attrs:'data-dd-delete',
       title:tr('物理删除正文与元数据（需输入文档名确认，不可恢复）') },
   ]) + '<span class="small" role="status" data-dd-export-status></span>';
@@ -107,7 +111,7 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
     { reload: () => void hydrateDesignDoc(el, ctx, repo, path), deleted: () => ctx.go(designListRoute(designOrigin())) });
   const heading = el.querySelector('[data-dd-heading] h1');
   const detail = el.querySelector('[data-dd-ref]');
-  if (detail) detail.insertAdjacentHTML('beforeend', docStatusBadge(data) + ' ' + docVersionBadge(data) + ' ' + (docStatusOf(data) === 'draft' ? draftVersionBadge(data) : '') + (data.docScope ? ' ' + docScopeBadge(data) : '') + (data.environments?.length ? ' ' + docEnvironmentBadges(data) : ''));
+  if (detail) detail.insertAdjacentHTML('beforeend', docStatusChips(data));
   if (detail && data.readOnly) {
     detail.insertAdjacentHTML('beforeend', '<span class="chip tiny mute">' + esc(tr(data.source === 'builtin' || repo === 'cored-builtin' ? '内置文档 · 只读' : '只读')) + '</span>');
   }
@@ -166,11 +170,7 @@ export function designDocScreen(el, ctx) {
   }
   const filters = designFilters();
   el.innerHTML = '<div class="view-inner workspace-page">' + workspaceHeading(tr('设计文档'),
-    actionBar('catalogue-actions', [
-      { label: '新建参考资料', route: referenceRoute(filters) },
-      { label: '文档对齐修复', route: listRoute('document-alignment', { system: filters.system }), more: true },
-      { label: 'cored 内置文档', route: designDocRoute({ repo: 'cored-builtin', path: 'README.md' }), more: true },
-    ])) +
+    designCatalogueActionsHtml(filters)) +
     '<div data-dd-tree><p class="small faint" role="status">' + esc(tr('正在读取设计文档…')) + '</p></div></div>';
   const treeBox = el.querySelector('[data-dd-tree]');
   const showListError = (result) => {

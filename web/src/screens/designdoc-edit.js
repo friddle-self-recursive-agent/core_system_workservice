@@ -24,7 +24,7 @@ import { documentRefs, referenceRowsHtml } from './design-relations.js';
 import { bindReferencePreviews } from './reference-preview.js';
 export { refsOfDoc } from './design-relations.js';
 import { withDesignOrigin } from './design-navigation.js';
-import { docStatusBadge, docVersionBadge, docScopeBadge, docEnvironmentBadges } from './design-status.js';
+import { docStatusChips } from './design-status.js';
 
 const view = { focus: '' }; // left | chat | ''（视图态，非业务状态）
 const FOCUS_KEY = 'ddedit-focus';
@@ -132,18 +132,19 @@ export function shellHtml(repo, path, focus, draftSession, chatSession) {
     const on = focus === side;
     const tip = expandTitle(side, on);
     return '<button type="button" class="btn btn-ghost sm ddedit-expand" data-dde-expand="' + side +
-      '" aria-label="' + esc(tip) + '" title="' + esc(tip) + '" aria-pressed="' + (on ? 'true' : 'false') + '">⤢</button>';
+      '" aria-label="' + esc(tip) + '" title="' + esc(tip) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+      '<span class="ddedit-expand-icon" aria-hidden="true">' + (on ? '⤡' : '⤢') + '</span>' + esc(tip) + '</button>';
   };
   return '<div class="view-inner workspace-page ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
       (returnSession ? btnGo(tr('返回会话'), 'session/' + encodeURIComponent(returnSession), { variant: 'ghost' }) : '') +
       btnGo(tr('← 返回设计文档'), back, { variant: 'ghost', attrs: 'data-dde-back' })) +
     '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
-      '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
-        '<span class="ddedit-status" data-dde-status></span>' +
+      '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><div class="ddedit-pane-title"><b>' + esc(tr('原文件')) + '</b>' +
+        '<span class="ddedit-status" data-dde-status></span></div>' +
         '<div class="ddedit-actions">' +
-        '<button type="button" class="btn btn-secondary sm" data-dde-edit disabled>' + esc(tr('手动修改')) + '</button>' +
-        '<button type="button" class="btn btn-ghost sm" data-dde-history disabled>' + esc(tr('查看历史')) + '</button>' +
+        '<button type="button" class="btn btn-secondary sm" data-dde-edit disabled title="' + esc(tr('在原文件栏直接编辑全文')) + '">' + esc(tr('手动修改')) + '</button>' +
+        '<button type="button" class="btn btn-ghost sm" data-dde-history disabled title="' + esc(tr('查看版本历史与差异')) + '">' + esc(tr('查看历史')) + '</button>' +
         btn('left') + '</div></header>' + documentSetHtml() +
         '<div class="ddedit-body ddedit-left-wrap"><div class="ddedit-left-scroll" data-dde-left>' +
           '<div class="small faint">' + esc(tr('正在读取原文…')) + '</div></div>' +
@@ -174,7 +175,7 @@ function paintSides(el, ctx, repo, path, data) {
   const content = String((data && data.content) || '');
   const sha = String((data && data.sha) || '');
   const statusSlot = el.querySelector('[data-dde-status]');
-  if (statusSlot) statusSlot.innerHTML = docStatusBadge(data || {}) + ' ' + docVersionBadge(data || {}) + (data?.docScope ? ' ' + docScopeBadge(data) : '') + (data?.environments?.length ? ' ' + docEnvironmentBadges(data) : '');
+  if (statusSlot) statusSlot.innerHTML = docStatusChips(data || {});
   const left = el.querySelector('[data-dde-left]');
   if (left) {
     left.innerHTML = originalHtml(content, sha);
@@ -251,6 +252,7 @@ export function render(el, ctx) {
         x.setAttribute('aria-pressed', on ? 'true' : 'false');
         x.setAttribute('aria-label', tip);
         x.title = tip;
+        x.innerHTML = '<span class="ddedit-expand-icon" aria-hidden="true">' + (on ? '⤡' : '⤢') + '</span>' + esc(tip);
       });
     });
   });

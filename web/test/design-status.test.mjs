@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Window } from 'happy-dom';
-import { docStatusOf, docEffectiveStatusOf, docStatusBadge, docVersionBadge, docStatusChips } from '../src/screens/design-status.js';
+import { docStatusOf, docEffectiveStatusOf, docStatusBadge, docVersionBadge, docStatusChips, docTypeBadge, docRoleBadge, docTypeLabel, docRoleLabel } from '../src/screens/design-status.js';
 import { designCatalogueHtml, designDocActionsHtml } from '../src/screens/misc.js';
 import { bindDesignLifecycle, designReferenceNoteHtml, designDraftNoteHtml, lifecycleFieldManager } from '../src/screens/design-lifecycle.js';
 import { systemEnvironmentsHtml } from '../src/screens/system-management.js';
@@ -33,13 +33,16 @@ test('后端状态模型映射为共享 chip 徽标（active/draft/reference/dis
   assert.match(draft, /class="chip warn tiny"/);
   assert.match(draft, />草稿</);
   assert.match(ref, /class="chip acc tiny"/);
-  assert.match(ref, /参考 · 不触发同步/);
+  assert.match(ref, /data-dd-status="reference"[^>]*>参考</);
+  assert.match(ref, /title="参考：仅作参考，不触发系统同步"/);
   assert.match(dis, /class="chip mute tiny"/);
   assert.match(dis, />已停用</);
   assert.match(docVersionBadge({ version: '0123456789abcdef' }), /v01234567/);
   assert.equal(docVersionBadge({}), '');
-  const chips = docStatusChips({ status: 'reference', version: 'abcdef012345', docScope: 'devops', environments: ['test'] });
+  const chips = docStatusChips({ status: 'reference', docType: 'EnvironmentDoc', version: 'abcdef012345', docScope: 'devops', environments: ['test'] });
   assert.match(chips, /data-dd-status="reference"/);
+  assert.match(chips, /data-dd-doctype="EnvironmentDoc"[^>]*>环境文档</);
+  assert.match(chips, /data-dd-doctype-id="EnvironmentDoc"/);
   assert.match(chips, /data-dd-version/);
   assert.match(chips, /data-dd-docscope/);
   assert.match(chips, /环境 test/);
@@ -136,4 +139,23 @@ test('系统详情展示 waiting 的波次/队列/合并修订与环境状态', 
   assert.match(html, /合并修订.*3/);
   assert.match(html, /rev-12345678/);
   assert.match(html, /data-env="dev"[^>]*>dev · synced</);
+});
+
+test('文档类型与约束级别徽标：各类型展示自己的文档类型和类型标识', () => {
+  assert.equal(docTypeLabel('SkillDoc'), '技巧文档');
+  assert.equal(docTypeLabel('EnvironmentDoc'), '环境文档');
+  assert.equal(docTypeLabel('NotesDoc'), '注意事项');
+  assert.equal(docTypeLabel('DevDetailsDoc'), '开发细节');
+  assert.equal(docTypeLabel('UnknownType'), 'UnknownType');
+  assert.equal(docRoleLabel('rule'), '规则必须');
+  assert.equal(docRoleLabel('auxiliary'), '辅助');
+  assert.match(docTypeBadge({ docType: 'SkillDoc' }), /data-dd-doctype="SkillDoc"[^>]*>技巧文档</);
+  assert.match(docTypeBadge({ docType: 'SkillDoc' }), /data-dd-doctype-id="SkillDoc"[^>]*>SkillDoc</);
+  // 参考文档的状态徽标已表达「参考」，不再重复角色徽标
+  assert.equal(docRoleBadge({ docType: 'SkillDoc', docRole: 'reference', status: 'reference' }), '');
+  // 规则与辅助文档展示自身约束级别
+  assert.match(docRoleBadge({ docType: 'Desc', docRole: 'rule', status: 'active' }), /data-dd-role="rule"[^>]*>规则必须</);
+  assert.match(docRoleBadge({ docType: 'NotesDoc', docRole: 'auxiliary', status: 'reference' }), /data-dd-role="auxiliary"[^>]*>辅助</);
+  // 旧服务端缺少 docRole 时按类型回退识别
+  assert.match(docRoleBadge({ docType: 'DevDetailsDoc', status: 'reference' }), /data-dd-role="auxiliary"/);
 });

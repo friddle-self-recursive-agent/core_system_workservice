@@ -505,7 +505,7 @@ func registerDesignDocRoutesWithBatch(mux *http.ServeMux, designDocs DesignDocs,
 		snap := designSnapshotOfWithEnv(drafts, repo, path, desc.DocType, sidecarContent, d.Sha, desc.Environments)
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
-			"docType": desc.DocType, "referenceOnly": snap.ReferenceOnly, "system": desc.System, "system_group": desc.SystemGroup,
+			"docType": desc.DocType, "docRole": sch.DocTypeRole(desc.DocType), "referenceOnly": snap.ReferenceOnly, "system": desc.System, "system_group": desc.SystemGroup,
 			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
 			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}

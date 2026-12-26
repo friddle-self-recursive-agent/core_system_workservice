@@ -476,6 +476,18 @@ func (s *Scheme) ReadAdmitted(word string) bool {
 	return ok
 }
 
+// DocTypeRole returns the declared constraint role for a registered docType.
+// Unknown or undeclared types return an empty string without guessing.
+func (s *Scheme) DocTypeRole(name string) string {
+	if s == nil || name == "" {
+		return ""
+	}
+	if d, ok := s.LookupDocType(name); ok {
+		return d.EffectiveRole()
+	}
+	return ""
+}
+
 // ListDocTypes 返回全部已注册文档类型（只读清单——#350 注册面核漏测试/前端形态投影用）。
 func (s *Scheme) ListDocTypes() []DocType {
 	s.mu.RLock()

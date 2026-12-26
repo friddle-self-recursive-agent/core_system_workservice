@@ -20,7 +20,7 @@ test('group filter, hierarchy and reference labels survive direct and filtered n
   assert.match(other,/system_group=west/);
   assert.doesNotMatch(other,/system=shop/);
   const child=host.querySelector('[data-dd-level="1"]');
-  assert.match(child.textContent,/不触发系统同步/);
+  assert.match(child.textContent,/参考资料/);
   assert.equal(child.querySelector('.small a').textContent,'Shop <design>');
   assert.match(child.querySelector('.small a').getAttribute('href'),/shop.md.*system_group=east/);
   assert.equal(designOrigin({...filters,from:'catalog'}).system_group,'east');
@@ -88,4 +88,12 @@ test('catalogue opens each branch, restores expansion and keeps filtered matches
   draw({q:'checks'},[leaf]);
   assert.equal(branches().length,0);
   assert.equal(host.querySelector('.workspace-row-title').textContent,'Checks');
+});
+
+test('new reference/aux document types use their own docType header', () => {
+  const skill = referenceTemplate({system:'shop', docType:'SkillDoc'});
+  assert.equal(yaml.load(skill.split('---')[1]).docType, 'SkillDoc');
+  assert.equal(yaml.load(referenceTemplate({docType:'EnvironmentDoc'}).split('---')[1]).docType, 'EnvironmentDoc');
+  assert.equal(yaml.load(referenceTemplate({docType:'NotesDoc'}).split('---')[1]).docType, 'NotesDoc');
+  assert.equal(yaml.load(referenceTemplate({docType:'DevDetailsDoc'}).split('---')[1]).docType, 'DevDetailsDoc');
 });

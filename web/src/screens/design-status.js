@@ -37,9 +37,18 @@ export function docEffectiveStatusOf(doc) {
 export function docStatusLabel(status) {
   switch (status) {
     case 'draft': return tr('草稿');
-    case 'reference': return tr('参考 · 不触发同步');
+    case 'reference': return tr('参考');
     case 'disabled': return tr('已停用');
     default: return tr('生效');
+  }
+}
+
+export function docStatusTitle(status) {
+  switch (status) {
+    case 'draft': return tr('草稿：存在待生效的唯一候选版本');
+    case 'reference': return tr('参考：仅作参考，不触发系统同步');
+    case 'disabled': return tr('已停用：不进入搜索与目录，直链仍可读');
+    default: return tr('生效：参与系统同步与验收依据');
   }
 }
 
@@ -57,7 +66,72 @@ export function docStatusBadge(doc) {
   const status = docStatusOf(doc);
   const label = docStatusLabel(status);
   const cls = docStatusClass(status);
-  return chip(label, cls, true, 'data-dd-status="' + esc(status) + '" title="' + esc(label) + '"');
+  return chip(label, cls, true, 'data-dd-status="' + esc(status) + '" title="' + esc(docStatusTitle(status)) + '"');
+}
+
+const DOC_TYPE_LABELS = {
+  Goal: '系统目标', Desc: '功能文档', Rule: '规则', WorkflowDesign: '工作流设计',
+  Metrics: '指标设计', DataDesign: '数据设计', DataMetrics: '数据指标', Auth: '授权设计',
+  DeployDesign: '部署规范', CodeDesign: '架构设计', ImplDoc: '实现文档', VerifyDoc: '验证文档',
+  InternalAcceptance: '功能验收（内）', ExternalAcceptance: '功能验收（外）', UIAcceptance: '界面验收',
+  ReferenceDoc: '参考资料', SkillDoc: '技巧文档', EnvironmentDoc: '环境文档', NotesDoc: '注意事项',
+  DevDetailsDoc: '开发细节', Runbook: '运维手册', Requirements: '需求归档', Memory: '记忆条目',
+  StateModel: '状态模型', Finance: '财务设计', DesignDoc: '设计文档', OpsProtocol: '接口协议',
+  AttentionReport: '关注报告', DriftReport: '偏差报告', DocumentDiff: '文档差异', WorkflowPlan: '工作计划',
+  PlanDoc: '计划文档', SessionLog: '会话日志', BugDoc: '缺陷文档', BugReport: '缺陷报告',
+  CodeDiffReport: '代码差异报告', VerifyReport: '验证报告', AcceptanceDoc: '验收报告',
+};
+
+const REFERENCE_DOC_TYPES = new Set(['ReferenceDoc', 'SkillDoc', 'EnvironmentDoc', 'Runbook']);
+const AUXILIARY_DOC_TYPES = new Set([
+  'NotesDoc', 'DevDetailsDoc', 'Memory', 'AttentionReport', 'DriftReport', 'DocumentDiff', 'WorkflowPlan',
+  'PlanDoc', 'SessionLog', 'BugDoc', 'BugReport', 'CodeDiffReport', 'VerifyReport', 'AcceptanceDoc',
+]);
+
+export function docTypeLabel(type) {
+  const key = String(type || '').trim();
+  if (!key) return '';
+  return DOC_TYPE_LABELS[key] || key;
+}
+
+/** 文档类型徽标：人话名称 + 原始类型名（未知类型回退原名，不编造）。 */
+export function docTypeBadge(doc) {
+  const type = String(typeof doc === 'string' ? doc : doc?.docType || '').trim();
+  if (!type) return '';
+  const label = docTypeLabel(type);
+  const attrs = 'data-dd-doctype="' + esc(type) + '" title="' + esc(tr('文档类型') + ' ' + type) + '"';
+  if (label === type) return chip(type, 'mute', true, attrs);
+  return chip(label, 'mute', true, attrs) +
+    '<span class="chip mute tiny mono doc-type-id" data-dd-doctype-id="' + esc(type) + '" title="' + esc(type) + '">' + esc(type) + '</span>';
+}
+
+export function docRoleOf(doc) {
+  const explicit = String(doc?.docRole || doc?.role || '').toLowerCase();
+  if (['rule', 'reference', 'auxiliary'].includes(explicit)) return explicit;
+  const type = String(doc?.docType || '');
+  if (!type) return '';
+  if (REFERENCE_DOC_TYPES.has(type)) return 'reference';
+  if (AUXILIARY_DOC_TYPES.has(type)) return 'auxiliary';
+  return 'rule';
+}
+
+export function docRoleLabel(role) {
+  switch (role) {
+    case 'rule': return tr('规则必须');
+    case 'auxiliary': return tr('辅助');
+    case 'reference': return tr('参考');
+    default: return '';
+  }
+}
+
+/** 类型约束徽标：规则必须 / 参考 / 辅助。参考状态已由状态徽标表达时不再重复。 */
+export function docRoleBadge(doc) {
+  const role = docRoleOf(doc);
+  if (!role) return '';
+  if (role === 'reference' && docStatusOf(doc) === 'reference') return '';
+  const label = docRoleLabel(role);
+  const cls = role === 'rule' ? 'ok' : 'mute';
+  return chip(label, cls, true, 'data-dd-role="' + esc(role) + '" title="' + esc(tr('文档类型约束') + ' ' + label) + '"');
 }
 
 /** 版本徽标（HEAD blob / 生效版本；无版本时诚实缺席）。 */
@@ -95,6 +169,14 @@ export function docScopeBadge(doc) {
 
 /** 一行组合徽标（列表/详情/编辑器共用）。 */
 export function docStatusChips(doc) {
-  return docStatusBadge(doc) + (docStatusOf(doc) === 'draft' ? draftVersionBadge(doc) : '') +
-    docVersionBadge(doc) + (doc.docScope ? docScopeBadge(doc) : '') + (doc.environments?.length ? ' ' + docEnvironmentBadges(doc) : '');
+  const chips = [
+    docStatusBadge(doc),
+    docTypeBadge(doc),
+    docRoleBadge(doc),
+    docStatusOf(doc) === 'draft' ? draftVersionBadge(doc) : '',
+    docVersionBadge(doc),
+    doc.docScope ? docScopeBadge(doc) : '',
+    doc.environments?.length ? docEnvironmentBadges(doc) : '',
+  ].filter(Boolean);
+  return chips.join(' ');
 }
