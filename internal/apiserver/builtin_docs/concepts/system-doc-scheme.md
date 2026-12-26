@@ -10,15 +10,21 @@
 
 展开「方案原文」可直接编辑结构化声明。正文和声明一起预检、保存和回读。`spec.docValidate.types` 为每类文档声明类型、默认文件、标题、职责边界、检查要点、标签及关联类型。项目可将任一类型改为可选，或在 YAML 中增补类型。已经标注的 `docType` 优先，旧文档可通过约定文件名识别。一个文件只承担一种主类型。其他专题资料保留，参与跨文档检查。
 
-| 类型 | 默认文件 | 要回答的问题 |
-| --- | --- | --- |
-| Goal | goal.md | 系统服务谁，要达成什么结果，哪些需求在范围外 |
-| Desc | design.md | 使用者怎样完成功能，权限、异常和状态怎样变化 |
-| CodeDesign | architecture.md | 模块和数据由谁负责，接口如何协作 |
-| DeployDesign | deployment.md | 如何配置、部署、验证健康并回滚 |
-| InternalAcceptance | acceptance.md | 在本系统边界内如何重现并验证功能 |
-| ExternalAcceptance | integration-acceptance.md | 哪些真实参与方用同一事务核对跨系统结果 |
-| UIAcceptance | ui-acceptance.md | 各端的页面、状态、交互与可访问性如何验收 |
+| 类型 | 默认文件 | 约束 | 要回答的问题 |
+| --- | --- | --- | --- |
+| Goal | goal.md | 规则必须（rule） | 系统服务谁，要达成什么结果，哪些需求在范围外 |
+| Desc | design.md | 规则必须（rule） | 使用者怎样完成功能，权限、异常和状态怎样变化 |
+| CodeDesign | architecture.md | 规则必须（rule） | 模块和数据由谁负责，接口如何协作 |
+| DeployDesign | deployment.md | 规则必须（rule） | 如何配置、部署、验证健康并回滚 |
+| InternalAcceptance | acceptance.md | 规则必须（rule） | 在本系统边界内如何重现并验证功能 |
+| ExternalAcceptance | integration-acceptance.md | 规则必须（rule） | 哪些真实参与方用同一事务核对跨系统结果 |
+| UIAcceptance | ui-acceptance.md | 规则必须（rule） | 各端的页面、状态、交互与可访问性如何验收 |
+| SkillDoc | skills.md | 参考（reference） | 可复用的技巧、排查顺序与工具经验（skill 概念）；可用 `providerRef` 引 Provider |
+| EnvironmentDoc | environment.md | 参考（reference） | 环境依赖、接入地址、域名与资源约定；可带 environment/environments 元数据 |
+| NotesDoc | notes.md | 辅助（auxiliary） | 易错点、限制条件与操作禁忌 |
+| DevDetailsDoc | dev-details.md | 辅助（auxiliary） | 构建、测试、迁移和本地运行细节 |
+
+每类文档可用 `role` 声明约束级别：`rule`（规则必须，默认 active，作为需求与验收依据，改动触发系统同步）、`reference`（参考）与 `auxiliary`（辅助）。后两类默认 reference 状态，可读可搜可被上下文引用，但不触发同步，也不作为需求或验收依据；文档对齐不会自动改写它们。
 
 每种类型可用 `sources` 声明补充依据的文件名。例如界面验收读取 `ui.md` 的页面章节。补齐文档时用 `coverage` 中的 `{topic}` 引用实际章节，逐项生成检查条件。只读取同系统内可用的依据，缺少项目事实时明确提示需要补充。只有通用检查要点的文档在保存后仍提示待补充。后续新增了业务依据，再次对齐可补入项目核对项。自动生成的检查清单不能互相充当项目事实。
 
@@ -51,7 +57,7 @@
 
 ## 功能文档、参考资料与上下级
 
-功能文档沿用 `docType: Desc`，描述系统要实现的行为。设计参考、Skill 使用技巧、示例和经验整理使用可选的 `ReferenceDoc`，可单独存放，也可挂在功能文档或其他参考资料下。它们在设计文档目录中管理，可按类型、标签和系统查找，保留编辑、版本、引用和导出能力。资料中的操作示例不自动注册为可执行 Skill。
+功能文档沿用 `docType: Desc`，描述系统要实现的行为。设计参考、技巧、环境说明、注意事项和开发细节分别使用可选的 `ReferenceDoc`、`SkillDoc`、`EnvironmentDoc`、`NotesDoc`、`DevDetailsDoc`，可单独存放，也可挂在功能文档或其他参考资料下。它们在设计文档目录中管理，可按类型、标签和系统查找，保留编辑、版本、引用和导出能力。资料中的操作示例不自动注册为可执行 Skill。`*Report` 文档类型（如 DriftReport / VerifyReport）恒为运行时文档；`kind: Report` 的运行时报告不是文档，何时与如何处理由 ChangePlan 决定，处理步骤由 agent 工作流执行。
 
 在下级文档的 Markdown 文件头填写一个 `parentRef`。可使用当前设计仓内的路径，也可填写完整的 `DesignDoc/<仓库>/<路径>`。以下是挂在功能设计下的参考资料。
 
@@ -66,7 +72,7 @@ tags: [topic:import, skill]
 
 目录从下级声明反查子文档，上级无需维护列表。每份文档至多有一个上级，可以有多个下级。层级仅组织阅读。上下级各自保留类型、版本、标签、权限和同步规则。普通关联继续用 Ref。缺失或不可见的上级不影响下级单独展示。请勿自引或循环挂载。
 
-参考资料可以有多份，不计入七类必需文档，不参与自动对齐改写或生成验收依据。将已确认的内容写入正式功能或设计文档后，按该文档所属系统的状态执行同步规则。仅修改上级关系不会改变文档类型。
+参考资料（`reference` / `auxiliary` 类型）可以有多份，不计入七类必需文档，不参与自动对齐改写或生成验收依据。将已确认的内容写入正式功能或设计文档后，按该文档所属系统的状态执行同步规则。仅修改上级关系不会改变文档类型。
 
 ### 挂在系统组或系统下
 

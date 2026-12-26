@@ -110,6 +110,7 @@ DocTypeRegistration:
   presentation: '?string'
   mandatory: '!string'
   category: '?string'
+  role: '?string'
   exportDefault: '?bool'
   sections: '?[]string'
   writers: '?[]string'

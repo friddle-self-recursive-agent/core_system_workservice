@@ -210,3 +210,51 @@ func TestSystemDocWaitsForProjectSources(t *testing.T) {
 		t.Fatal(again.Findings)
 	}
 }
+
+func TestRoleTaxonomyAndReferenceTypesStayUntouched(t *testing.T) {
+	s := defaults(t)
+	if len(s.Types) != 11 {
+		t.Fatalf("types = %d", len(s.Types))
+	}
+	roles := map[string]string{}
+	for _, typ := range s.Types {
+		roles[typ.Type] = typ.EffectiveRole()
+	}
+	for _, name := range []string{"Goal", "Desc", "CodeDesign", "DeployDesign", "InternalAcceptance", "ExternalAcceptance", "UIAcceptance"} {
+		if roles[name] != "rule" {
+			t.Errorf("%s role = %q, want rule", name, roles[name])
+		}
+	}
+	for name, want := range map[string]string{"SkillDoc": "reference", "EnvironmentDoc": "reference", "NotesDoc": "auxiliary", "DevDetailsDoc": "auxiliary"} {
+		if roles[name] != want {
+			t.Errorf("%s role = %q, want %s", name, roles[name], want)
+		}
+	}
+	update := defaults(t)
+	update.Types[6].Role = "reference"
+	if err := update.Validate("global"); err == nil {
+		t.Fatal("reference type declared required was accepted")
+	}
+	bad := defaults(t)
+	bad.Types[7].Role = "unknown"
+	if err := bad.Validate("global"); err == nil {
+		t.Fatal("unknown role accepted")
+	}
+	srcs := []docalign.Source{
+		src("skills.md", "---\ndocType: SkillDoc\nproviderRef: Provider/global/demo\n---\n# 技巧\n只作参考。"),
+		src("environment.md", "---\ndocType: EnvironmentDoc\nenvironments: [dev]\n---\n# 环境\n只作参考。"),
+		src("notes.md", "---\ndocType: NotesDoc\n---\n# 注意事项\n只作辅助。"),
+		src("dev-details.md", "---\ndocType: DevDetailsDoc\n---\n# 开发细节\n只作辅助。"),
+	}
+	p := s.Plan("shop", srcs)
+	if len(p.Documents) != 7 {
+		t.Fatalf("non-rule docs entered alignment: %+v", p.Documents)
+	}
+	for _, d := range p.Documents {
+		for _, path := range []string{"skills.md", "environment.md", "notes.md", "dev-details.md"} {
+			if d.Path == root+path {
+				t.Fatalf("non-rule source rewritten: %s", path)
+			}
+		}
+	}
+}

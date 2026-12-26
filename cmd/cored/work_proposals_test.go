@@ -97,12 +97,14 @@ func TestWorkS3ProviderDocumentSecretsProposals(t *testing.T) {
 			"documentProposals":[{
 				"repo":"public",
 				"path":"systems/demo/docs/providers.md",
-				"docType":"ReferenceDoc",
+				"docType":"SkillDoc",
 				"title":"Provider 接入说明",
 				"summary":"Authentik 连接与密钥引用",
 				"body":"## 接入\n使用 Provider/global/demo-authentik，凭据引用 secret:demo-authentik-client-secret。",
 				"reason":"记录自建 Authentik 的接入方式",
-				"tags":["topic:auth","topic:provider"]
+				"tags":["topic:auth","topic:provider"],
+				"providerRefs":["Provider/global/demo-authentik"],
+				"environments":["dev"]
 			}]
 		}
 	}`
@@ -143,7 +145,7 @@ func TestWorkS3ProviderDocumentSecretsProposals(t *testing.T) {
 		t.Fatalf("document creation draft missing: %v", err)
 	}
 	docText := string(docDraft.Content)
-	for _, want := range []string{"docType: ReferenceDoc", "title: Provider 接入说明", "system: demo", "topic:auth", "## 接入", "Provider/global/demo-authentik"} {
+	for _, want := range []string{"docType: SkillDoc", "providerRef: Provider/global/demo-authentik", "environments:", "- dev", "title: Provider 接入说明", "system: demo", "topic:auth", "## 接入", "Provider/global/demo-authentik"} {
 		if !strings.Contains(docText, want) {
 			t.Fatalf("document draft missing %q:\n%s", want, docText)
 		}

@@ -40,7 +40,7 @@ func TestSystemDocumentRuleScope(t *testing.T) {
 		src[scope] = &repository.Object{Content: raw, ResourceVersion: rv}
 	}
 	p := read("alpha")
-	if len(p.Rule.DocValidate.Types) != 7 || p.ProjectRevision != 0 || !slices.Equal(p.Rule.DocValidate.Rules, docalign.Rules) {
+	if len(p.Rule.DocValidate.Types) != 11 || p.ProjectRevision != 0 || !slices.Equal(p.Rule.DocValidate.Rules, docalign.Rules) {
 		t.Fatal(p)
 	}
 	save("global", p.Rule, 4)

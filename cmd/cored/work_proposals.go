@@ -30,15 +30,18 @@ import (
 // are still edited with documentIssues; keeping creation separate avoids
 // silently overwriting a document that appeared after the worker read it.
 type documentProposal struct {
-	Repo    string   `json:"repo,omitempty"`
-	Path    string   `json:"path"`
-	DocType string   `json:"docType"`
-	Title   string   `json:"title"`
-	Summary string   `json:"summary,omitempty"`
-	Body    string   `json:"body,omitempty"`
-	Content string   `json:"content,omitempty"`
-	Reason  string   `json:"reason"`
-	Tags    []string `json:"tags,omitempty"`
+	Repo         string   `json:"repo,omitempty"`
+	Path         string   `json:"path"`
+	DocType      string   `json:"docType"`
+	Title        string   `json:"title"`
+	Summary      string   `json:"summary,omitempty"`
+	Body         string   `json:"body,omitempty"`
+	Content      string   `json:"content,omitempty"`
+	Reason       string   `json:"reason"`
+	Tags         []string `json:"tags,omitempty"`
+	ProviderRef  string   `json:"providerRef,omitempty"`
+	ProviderRefs []string `json:"providerRefs,omitempty"`
+	Environments []string `json:"environments,omitempty"`
 }
 
 // providerProposal requests a Provider object create or update. The worker
@@ -74,6 +77,7 @@ var (
 	workSecretName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 	workDocType      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 	workProposalTag  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$`)
+	workEnvironment  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$`)
 )
 
 // sanitizeWorkFeedbackSecrets removes plaintext secret proposal values from a
@@ -282,6 +286,27 @@ func cleanProposalText(s string, maxLen int) (string, error) {
 	return s, nil
 }
 
+// validateProviderRefs keeps document references typed: only registered
+// Provider object addresses are accepted from S3 proposals.
+func validateProviderRefs(refs, secretValues []string) ([]string, error) {
+	out := []string{}
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		parts := strings.Split(ref, "/")
+		if len(parts) != 3 || parts[0] != schemelib.KindProvider || parts[1] == "" || parts[2] == "" ||
+			strings.ContainsAny(ref, " \t\r\n\x00") || workflow.RedactSecrets(ref) != ref || containsAnySecretValue(ref, secretValues) {
+			return nil, errors.New("providerRef 必须为 Provider/<scope>/<name>")
+		}
+		if !slices.Contains(out, ref) {
+			out = append(out, ref)
+		}
+	}
+	return out, nil
+}
+
 func validateProposalTags(tags []string) ([]string, error) {
 	if len(tags) > 12 {
 		return nil, errors.New("标签过多")
@@ -345,6 +370,21 @@ func (r *connectorAgentRuntime) proposeDocument(run workflow.RunRecord, p *workc
 	if err != nil {
 		return err
 	}
+	providerRefs := append([]string{strings.TrimSpace(issue.ProviderRef)}, issue.ProviderRefs...)
+	providerRefs, err = validateProviderRefs(providerRefs, secretValues)
+	if err != nil {
+		return err
+	}
+	environments := make([]string, 0, len(issue.Environments))
+	for _, env := range issue.Environments {
+		env = strings.ToLower(strings.TrimSpace(env))
+		if !workEnvironment.MatchString(env) {
+			return errors.New("环境标识无效")
+		}
+		if !slices.Contains(environments, env) {
+			environments = append(environments, env)
+		}
+	}
 	if r.workDocs == nil || r.workDocs.Load() == nil {
 		return errors.New("设计文档读面不可用")
 	}
@@ -365,6 +405,14 @@ func (r *connectorAgentRuntime) proposeDocument(run workflow.RunRecord, p *workc
 	}
 	if len(tags) > 0 {
 		front["metadata"] = map[string]any{"tags": tags}
+	}
+	if len(providerRefs) == 1 {
+		front["providerRef"] = providerRefs[0]
+	} else if len(providerRefs) > 1 {
+		front["providerRef"] = providerRefs
+	}
+	if len(environments) > 0 {
+		front["environments"] = environments
 	}
 	rawFront, err := yaml.Marshal(front)
 	if err != nil {
