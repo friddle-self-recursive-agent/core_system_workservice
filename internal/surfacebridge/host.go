@@ -3,7 +3,10 @@ package surfacebridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -34,12 +37,13 @@ type Host struct {
 }
 
 type hostSurface struct {
-	id      string
-	kind    string
-	adapter AdapterInfo
-	runtime HostSurface
-	streams map[uint16]*hostStream
-	pump    sync.Once
+	id         string
+	kind       string
+	adapter    AdapterInfo
+	runtime    HostSurface
+	streams    map[uint16]*hostStream
+	pump       sync.Once
+	screenPump sync.Once
 }
 
 type hostStream struct {
@@ -47,6 +51,7 @@ type hostStream struct {
 	surfaceID string
 	profile   string
 	bodyW     *io.PipeWriter
+	ws        io.ReadWriteCloser
 }
 
 // NewHost builds a Host Bridge core.
@@ -165,6 +170,12 @@ func (h *Host) handleControl(f Frame) {
 		h.closeStream(sid)
 	case "http.req":
 		h.handleHTTPRequest(sid, msg)
+	case "input":
+		h.handleInput(msg)
+	case "ws.open":
+		h.handleWSRequest(sid, msg)
+	case "artifact.req":
+		h.handleArtifactRequest(sid, msg)
 	case "resize":
 		h.resize(msg, sid)
 	case "ping":
@@ -260,27 +271,36 @@ func (h *Host) openStream(streamID uint16, msg ControlMessage) {
 			Code: "busy", Message: "宿主流数量已达上限"})
 		return
 	}
-	supportPTY := false
+	profile := ""
+	want := strings.TrimSpace(msg.Profile)
 	for _, p := range hs.adapter.Profiles {
-		if p == "pty" && (msg.Profile == "" || msg.Profile == "pty") {
-			supportPTY = true
+		if want == "" || p == want {
+			if p == "pty" || p == "frames" {
+				profile = p
+				break
+			}
 		}
 	}
-	if !supportPTY {
+	if profile == "" {
 		h.mu.Unlock()
 		h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
 			Code: "unsupported_profile", Message: "该界面不支持该流协议"})
 		return
 	}
-	st := &hostStream{id: streamID, surfaceID: msg.SurfaceID, profile: "pty"}
+	st := &hostStream{id: streamID, surfaceID: msg.SurfaceID, profile: profile}
 	hs.streams[streamID] = st
 	h.streams[streamID] = st
 	h.mu.Unlock()
-	if msg.Cols > 0 && msg.Rows > 0 {
-		_ = hs.runtime.Resize(msg.Cols, msg.Rows)
+	if profile == "pty" {
+		if msg.Cols > 0 && msg.Rows > 0 {
+			_ = hs.runtime.Resize(msg.Cols, msg.Rows)
+		}
+		h.sendControl(streamID, ControlMessage{Type: "stream.opened", Stream: streamID, SurfaceID: msg.SurfaceID, Profile: "pty"})
+		hs.pump.Do(func() { go h.pumpPTY(hs) })
+		return
 	}
-	h.sendControl(streamID, ControlMessage{Type: "stream.opened", Stream: streamID, SurfaceID: msg.SurfaceID, Profile: "pty"})
-	hs.pump.Do(func() { go h.pumpPTY(hs) })
+	h.sendControl(streamID, ControlMessage{Type: "stream.opened", Stream: streamID, SurfaceID: msg.SurfaceID, Profile: "frames"})
+	hs.screenPump.Do(func() { go h.pumpScreen(hs) })
 }
 
 func (h *Host) pumpPTY(hs *hostSurface) {
@@ -315,6 +335,42 @@ func (h *Host) pumpPTY(hs *hostSurface) {
 			}
 			h.sendControl(0, ControlMessage{Type: "surface.event", SurfaceID: hs.id, Name: "process-exited"})
 			return
+		}
+	}
+}
+
+func (h *Host) pumpScreen(hs *hostSurface) {
+	ctx := h.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	for {
+		frame, err := hs.runtime.NextFrame(ctx)
+		if err != nil {
+			h.mu.Lock()
+			ids := make([]uint16, 0, len(hs.streams))
+			for id := range hs.streams {
+				ids = append(ids, id)
+			}
+			for id := range hs.streams {
+				delete(h.streams, id)
+			}
+			hs.streams = map[uint16]*hostStream{}
+			h.mu.Unlock()
+			for _, id := range ids {
+				_ = h.send(endFrame(id, "screen_stopped", "屏幕采集结束"))
+			}
+			h.sendControl(0, ControlMessage{Type: "surface.event", SurfaceID: hs.id, Name: "screen-stopped"})
+			return
+		}
+		h.mu.Lock()
+		ids := make([]uint16, 0, len(hs.streams))
+		for id := range hs.streams {
+			ids = append(ids, id)
+		}
+		h.mu.Unlock()
+		for _, id := range ids {
+			_ = h.send(dataFrame(id, frame))
 		}
 	}
 }
@@ -383,16 +439,138 @@ func (h *Host) handleHTTPRequest(streamID uint16, msg ControlMessage) {
 	}()
 }
 
+func (h *Host) handleInput(msg ControlMessage) {
+	h.mu.Lock()
+	hs := h.surfaces[msg.SurfaceID]
+	h.mu.Unlock()
+	if hs == nil || len(msg.Events) == 0 {
+		return
+	}
+	_ = hs.runtime.Input(msg.Events)
+}
+
+func (h *Host) handleWSRequest(streamID uint16, msg ControlMessage) {
+	if streamID == 0 {
+		streamID = msg.Stream
+	}
+	h.mu.Lock()
+	hs := h.surfaces[msg.SurfaceID]
+	if hs == nil {
+		h.mu.Unlock()
+		h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
+			Code: "not_found", Message: "界面未打开"})
+		return
+	}
+	supported := false
+	for _, p := range hs.adapter.Profiles {
+		if p == "http" || p == "ws" {
+			supported = true
+		}
+	}
+	if !supported {
+		h.mu.Unlock()
+		h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
+			Code: "unsupported_profile", Message: "该界面不支持 WebSocket 代理"})
+		return
+	}
+	h.mu.Unlock()
+	up, err := hs.runtime.WS(h.ctx, HTTPRequest{Method: http.MethodGet, Path: msg.Path, Headers: HeaderFromList(msg.Headers)})
+	if err != nil {
+		h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
+			Code: "adapter_failed", Message: err.Error()})
+		return
+	}
+	h.sendControl(streamID, ControlMessage{Type: "ws.opened", Stream: streamID, SurfaceID: msg.SurfaceID,
+		Status: up.Status, Headers: HeaderList(up.Headers)})
+	if up.Status != http.StatusSwitchingProtocols || up.Conn == nil {
+		if up.Conn != nil {
+			_ = up.Conn.Close()
+		}
+		return
+	}
+	st := &hostStream{id: streamID, surfaceID: msg.SurfaceID, profile: "ws", ws: up.Conn}
+	h.mu.Lock()
+	h.streams[streamID] = st
+	h.mu.Unlock()
+	go func() {
+		buf := make([]byte, 32*1024)
+		for {
+			n, rerr := up.Conn.Read(buf)
+			if n > 0 {
+				_ = h.send(dataFrame(streamID, append([]byte(nil), buf[:n]...)))
+			}
+			if rerr != nil {
+				_ = h.send(endFrame(streamID, "eof", ""))
+				h.finishStream(streamID)
+				return
+			}
+		}
+	}()
+}
+
+func (h *Host) handleArtifactRequest(streamID uint16, msg ControlMessage) {
+	if streamID == 0 {
+		streamID = msg.Stream
+	}
+	h.mu.Lock()
+	hs := h.surfaces[msg.SurfaceID]
+	h.mu.Unlock()
+	if hs == nil {
+		h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
+			Code: "not_found", Message: "界面未打开"})
+		return
+	}
+	go func() {
+		body, ct, size, err := hs.runtime.Artifact(msg.Path)
+		if err != nil {
+			h.sendControl(streamID, ControlMessage{Type: "stream.rejected", Stream: streamID, SurfaceID: msg.SurfaceID,
+				Code: "adapter_failed", Message: err.Error()})
+			return
+		}
+		defer body.Close()
+		headers := map[string][]string{}
+		if ct != "" {
+			headers["Content-Type"] = []string{ct}
+		}
+		if size > 0 {
+			headers["Content-Length"] = []string{fmt.Sprintf("%d", size)}
+		}
+		h.sendControl(streamID, ControlMessage{Type: "artifact.resp", Stream: streamID, SurfaceID: msg.SurfaceID,
+			Status: 200, Headers: headers})
+		buf := make([]byte, 32*1024)
+		for {
+			n, rerr := body.Read(buf)
+			if n > 0 {
+				_ = h.send(dataFrame(streamID, append([]byte(nil), buf[:n]...)))
+			}
+			if rerr != nil {
+				if rerr == io.EOF {
+					_ = h.send(endFrame(streamID, "eof", ""))
+				} else {
+					_ = h.send(endFrame(streamID, "stream_error", rerr.Error()))
+				}
+				return
+			}
+		}
+	}()
+}
+
 func (h *Host) finishStream(streamID uint16) {
 	h.mu.Lock()
-	if st := h.streams[streamID]; st != nil && st.bodyW != nil {
-		_ = st.bodyW.Close()
-	}
+	st := h.streams[streamID]
 	delete(h.streams, streamID)
 	for _, s := range h.surfaces {
 		delete(s.streams, streamID)
 	}
 	h.mu.Unlock()
+	if st != nil {
+		if st.bodyW != nil {
+			_ = st.bodyW.Close()
+		}
+		if st.ws != nil {
+			_ = st.ws.Close()
+		}
+	}
 }
 
 func (h *Host) resize(msg ControlMessage, streamID uint16) {
@@ -410,16 +588,7 @@ func (h *Host) resize(msg ControlMessage, streamID uint16) {
 }
 
 func (h *Host) closeStream(streamID uint16) {
-	h.mu.Lock()
-	st := h.streams[streamID]
-	if st != nil && st.bodyW != nil {
-		_ = st.bodyW.Close()
-	}
-	delete(h.streams, streamID)
-	for _, s := range h.surfaces {
-		delete(s.streams, streamID)
-	}
-	h.mu.Unlock()
+	h.finishStream(streamID)
 }
 
 func (h *Host) handleData(f Frame) {
@@ -435,6 +604,10 @@ func (h *Host) handleData(f Frame) {
 	}
 	if st.profile == "http" && st.bodyW != nil {
 		_, _ = st.bodyW.Write(f.Payload)
+		return
+	}
+	if st.profile == "ws" && st.ws != nil {
+		_, _ = st.ws.Write(f.Payload)
 		return
 	}
 	if st.profile == "pty" && hs != nil {
@@ -459,4 +632,7 @@ func (h *Host) handleEnd(f Frame) {
 		}
 	}
 	h.mu.Unlock()
+	if st != nil && st.ws != nil {
+		_ = st.ws.Close()
+	}
 }

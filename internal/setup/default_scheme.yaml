@@ -731,6 +731,25 @@ spec:
         reviewTimeout: 3h           # 复核计划（明确任务节点）进度超时（duration；#545——本类 run 被失联收尸闸豁免，attempt 锚起 3h 无完成回执 → 失败终态交恢复通路，在途投影随终态收口）
       stall:                        # 挂起停滞兜底闸（suspendedstall460——agent-cli 形态已由分型闸收口不进本闸；fanout join 等无主形态的长子链仍受本闸）
         timeout: 2h                 # 兜底阈值（duration；须 ≥ 最长子链预算——run 2287 实证：dev 15m+verify 37m 子链 InSync 收敛前父被 30m stall 杀，repo-push 缺席）
+    surfaces:                       # 远程界面策略（concepts/surface.md；Surface Manager 每次受理/attach 现读，热刷新零重启）
+      enabled: true
+      ttl: 1h
+      ticketTTL: 1h
+      maxActivePerRun: 4
+      singleController: true
+      allowTakeover: true
+      allowedKinds: [terminal, web, screen, document, model, link, custom]
+      open:
+        default: card
+        autoPopup: trusted
+        requireUserGesture: true
+        allowedExternalSchemes: [https]
+        allowOrigins: []
+        blockPrivateNetwork: true
+        displayDestination: true
+      trust:
+        externalConnector:
+          autoPopup: false
     ghIssueWatch:
       interval: 1m                  # 轮询间隔（Go duration）
       repos: [                      # 组织仓清单（owner 由 connectops-gh config.owner 注入，零明文）

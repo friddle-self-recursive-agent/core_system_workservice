@@ -7,7 +7,8 @@
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { t as tr } from '../core/i18n.js';
-import { surfaceKindLabel, surfaceSummaryHtml } from '../core/surface-view.js';
+import { surfaceKindLabel, surfaceSummaryHtml, parseScreenFrame } from '../core/surface-view.js';
+import { parseModel, mountModelViewer } from '../core/surface-model.js';
 
 async function jsonFetch(url, options) {
   const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}));
@@ -146,10 +147,199 @@ export async function mountSurfaceHost(root, id) {
     body.replaceChildren(frame);
     return;
   }
+  if (surface.kind === 'screen') {
+    mountScreen(win, doc, body, id, att, status, surface);
+    return;
+  }
+  if (surface.kind === 'document') {
+    mountDocument(win, doc, body, id, att, status, surface);
+    return;
+  }
+  if (surface.kind === 'model') {
+    mountModel(win, doc, body, id, att, status, surface);
+    return;
+  }
   const note = doc.createElement('div');
   note.style.cssText = 'padding:12px';
   note.textContent = tr('当前控制台暂未提供此类界面的渲染器：') + surfaceKindLabel(surface.kind);
   body.replaceChildren(note);
+}
+
+function artifactUrl(id, ticket) {
+  return '/v1/surfaces/' + encodeURIComponent(id) + '/artifact/?ticket=' + encodeURIComponent(ticket);
+}
+
+function mountScreen(win, doc, body, id, att, status, surface) {
+  const wrap = doc.createElement('div');
+  wrap.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;height:100%;min-height:60vh;background:#111;outline:none';
+  wrap.tabIndex = 0;
+  const img = doc.createElement('img');
+  img.alt = surface.title || tr('屏幕界面');
+  img.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;user-select:none;touch-action:none';
+  wrap.appendChild(img);
+  body.style.padding = '0';
+  body.replaceChildren(wrap);
+  const url = new URL(att.streamPath, win.location.origin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.searchParams.set('ticket', att.ticket);
+  const socket = new win.WebSocket(url);
+  socket.binaryType = 'arraybuffer';
+  let frameSize = { width: 1, height: 1 };
+  let lastObjectURL = '';
+  const send = (ev) => {
+    if (socket.readyState !== win.WebSocket.OPEN || att.mode !== 'control') return;
+    try { socket.send(JSON.stringify({ type: 'input', events: [ev] })); } catch { /* closing */ }
+  };
+  const coords = (e) => {
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { x: 0, y: 0 };
+    return {
+      x: Math.max(0, Math.min(frameSize.width, (e.clientX - rect.left) / rect.width * frameSize.width)),
+      y: Math.max(0, Math.min(frameSize.height, (e.clientY - rect.top) / rect.height * frameSize.height)),
+    };
+  };
+  socket.onopen = () => {
+    status.textContent = att.mode === 'observe' ? tr('只读观察') : tr('已连接');
+    wrap.focus();
+  };
+  socket.onmessage = (event) => {
+    const frame = parseScreenFrame(new Uint8Array(event.data));
+    if (!frame) return;
+    frameSize = { width: frame.width, height: frame.height };
+    const objectURL = win.URL.createObjectURL(new win.Blob([frame.bytes], { type: frame.mime }));
+    img.src = objectURL;
+    if (lastObjectURL) win.URL.revokeObjectURL(lastObjectURL);
+    lastObjectURL = objectURL;
+  };
+  socket.onclose = (event) => {
+    status.textContent = event.code === 1000 ? tr('界面已关闭') : tr('界面连接已中断');
+  };
+  img.addEventListener('pointerdown', (e) => {
+    const p = coords(e);
+    img.setPointerCapture?.(e.pointerId);
+    send({ type: 'pointer', action: 'down', x: p.x, y: p.y, button: e.button });
+    wrap.focus();
+  });
+  img.addEventListener('pointermove', (e) => {
+    if (e.buttons === 0) return;
+    const p = coords(e);
+    send({ type: 'pointer', action: 'move', x: p.x, y: p.y, buttons: e.buttons });
+  });
+  img.addEventListener('pointerup', (e) => {
+    const p = coords(e);
+    send({ type: 'pointer', action: 'up', x: p.x, y: p.y, button: e.button });
+  });
+  img.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    send({ type: 'wheel', dx: e.deltaX, dy: e.deltaY });
+  }, { passive: false });
+  wrap.addEventListener('keydown', (e) => {
+    const modifiers = [];
+    if (e.altKey) modifiers.push('alt');
+    if (e.ctrlKey) modifiers.push('control');
+    if (e.metaKey) modifiers.push('meta');
+    if (e.shiftKey) modifiers.push('shift');
+    send({ type: 'key', action: 'down', code: e.code, key: e.key, modifiers });
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) send({ type: 'text', text: e.key });
+    if (e.key !== 'Tab') e.preventDefault();
+  });
+  wrap.addEventListener('keyup', (e) => {
+    const modifiers = [];
+    if (e.altKey) modifiers.push('alt');
+    if (e.ctrlKey) modifiers.push('control');
+    if (e.metaKey) modifiers.push('meta');
+    if (e.shiftKey) modifiers.push('shift');
+    send({ type: 'key', action: 'up', code: e.code, key: e.key, modifiers });
+  });
+  win.addEventListener('pagehide', () => {
+    socket.close();
+    if (lastObjectURL) win.URL.revokeObjectURL(lastObjectURL);
+  }, { once: true });
+}
+
+function mountDocument(win, doc, body, id, att, status, surface) {
+  const meta = surface.meta && typeof surface.meta === 'object' ? surface.meta : {};
+  const format = String(meta.format || '').toLowerCase();
+  const src = artifactUrl(id, att.ticket);
+  status.textContent = tr('文档界面');
+  if (['pdf', 'html', 'htm'].includes(format) || !format) {
+    const frame = doc.createElement('iframe');
+    frame.title = surface.title || tr('文档界面');
+    frame.style.cssText = 'width:100%;height:100%;min-height:70vh;border:0;background:#fff';
+    if (format === 'html' || format === 'htm') frame.setAttribute('sandbox', 'allow-scripts allow-forms');
+    frame.src = src;
+    body.style.padding = '0';
+    body.replaceChildren(frame);
+    return;
+  }
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(format)) {
+    const img = doc.createElement('img');
+    img.alt = surface.title || tr('文档界面');
+    img.style.cssText = 'max-width:100%;max-height:80vh;display:block;margin:auto';
+    img.src = src;
+    body.replaceChildren(img);
+    return;
+  }
+  if (['txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'csv', 'log'].includes(format)) {
+    const pre = doc.createElement('pre');
+    pre.style.cssText = 'white-space:pre-wrap;word-break:break-word;margin:0;font-size:13px';
+    pre.textContent = tr('正在读取文档…');
+    body.replaceChildren(pre);
+    fetch(src, { credentials: 'same-origin' }).then((res) => res.ok ? res.text() : Promise.reject(new Error(res.statusText)))
+      .then((text) => { pre.textContent = text.slice(0, 512 * 1024); })
+      .catch((err) => { pre.textContent = tr('文档读取失败：') + (err.message || ''); });
+    return;
+  }
+  const info = doc.createElement('div');
+  info.style.cssText = 'padding:12px;display:flex;flex-direction:column;gap:10px;align-items:flex-start';
+  const p = doc.createElement('p');
+  p.textContent = tr('当前浏览器不能直接预览该文档格式，可下载或由宿主转换后查看。格式：') + (format || tr('未知'));
+  const a = doc.createElement('a');
+  a.className = 'btn btn-secondary sm';
+  a.href = src;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = tr('下载文档');
+  info.append(p, a);
+  body.replaceChildren(info);
+}
+
+async function mountModel(win, doc, body, id, att, status, surface) {
+  const meta = surface.meta && typeof surface.meta === 'object' ? surface.meta : {};
+  const format = String(meta.format || '').toLowerCase();
+  const src = artifactUrl(id, att.ticket);
+  const wrap = doc.createElement('div');
+  wrap.style.cssText = 'display:flex;align-items:center;justify-content:center;height:100%;min-height:60vh';
+  body.style.padding = '0';
+  body.replaceChildren(wrap);
+  status.textContent = tr('正在读取模型…');
+  try {
+    const res = await fetch(src, { credentials: 'same-origin' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const model = parseModel(format, bytes);
+    const canvas = doc.createElement('canvas');
+    canvas.style.cssText = 'width:100%;height:70vh;display:block';
+    canvas.tabIndex = 0;
+    wrap.replaceChildren(canvas);
+    status.textContent = tr('拖动旋转 · 滚轮缩放');
+    const viewer = mountModelViewer(canvas, model);
+    const onResize = () => { try { viewer.draw(); } catch { /* detached */ } };
+    win.addEventListener('resize', onResize);
+    win.addEventListener('pagehide', () => win.removeEventListener('resize', onResize), { once: true });
+  } catch (err) {
+    status.textContent = tr('模型读取失败');
+    const note = doc.createElement('div');
+    note.style.cssText = 'padding:12px';
+    note.textContent = tr('模型解析失败：') + (err.message || tr('未知错误')) + '（格式：' + (format || tr('未知')) + '）';
+    const a = doc.createElement('a');
+    a.className = 'btn btn-secondary sm';
+    a.href = src;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = tr('下载模型');
+    wrap.replaceChildren(note, a);
+  }
 }
 
 function mountTerminal(win, doc, body, id, att, status) {

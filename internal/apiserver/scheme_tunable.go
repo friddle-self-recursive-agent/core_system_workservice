@@ -224,7 +224,8 @@ func schemeTunableWhitelist() []tunableField {
 	all = append(all, tunableApprovalInnerFields()...)
 	all = append(all, tunableVerifyFields()...)
 	all = append(all, tunableAssistanceFields()...)
-	return append(all, tunablePoolFields()...)
+	all = append(all, tunablePoolFields()...)
+	return append(all, tunableSurfacesFields()...)
 }
 
 // tunableAssistanceFields 系统协助配置（spec.runtime.assistance——每次受理现读）。

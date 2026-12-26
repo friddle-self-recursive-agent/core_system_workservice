@@ -26,6 +26,9 @@ type Bridge struct {
 	hostOf      map[string]string
 	now         func() time.Time
 	openTimeout time.Duration
+
+	pullStart   func(ctx context.Context, connector, provider string) (FrameConn, func(), error)
+	pullPending map[string]chan struct{}
 }
 
 type hostRegistration struct {
@@ -47,12 +50,13 @@ type hostConn struct {
 	next    uint32
 	closed  chan struct{}
 	once    sync.Once
+	cleanup func()
 }
 
 type serverStream struct {
 	id        uint16
 	surfaceID string
-	kind      string // terminal | http
+	kind      string // terminal | screen | http | ws | artifact
 	mode      string
 
 	out      chan []byte
@@ -78,7 +82,8 @@ func NewBridge(mgr *surfaces.Manager) *Bridge {
 	b := &Bridge{
 		mgr: mgr, regs: map[string]hostRegistration{}, hosts: map[string]*hostConn{},
 		byKey: map[string]*hostConn{}, hostOf: map[string]string{},
-		now: time.Now, openTimeout: 20 * time.Second,
+		pullPending: map[string]chan struct{}{},
+		now:         time.Now, openTimeout: 20 * time.Second,
 	}
 	if mgr != nil {
 		mgr.SetCloseHook(b.closeSurfaceOnHost)
@@ -155,10 +160,16 @@ func (b *Bridge) ServeHost(ctx context.Context, hostID string, conn FrameConn) e
 		bridge: b, hostID: hostID, hello: hello, conn: conn,
 		streams: map[uint16]*serverStream{}, closed: make(chan struct{}),
 	}
-	key := hostKey(hello.Host.Connector, hello.Host.Provider)
+	return b.serveHostConn(ctx, hc)
+}
+
+// serveHostConn registers one handshaken host connection and reads frames
+// until the connection closes.
+func (b *Bridge) serveHostConn(ctx context.Context, hc *hostConn) error {
+	key := hostKey(hc.hello.Host.Connector, hc.hello.Host.Provider)
 	b.mu.Lock()
 	old := b.byKey[key]
-	b.hosts[hostID] = hc
+	b.hosts[hc.hostID] = hc
 	b.byKey[key] = hc
 	b.mu.Unlock()
 	if old != nil && old != hc {
@@ -173,12 +184,205 @@ func (b *Bridge) ServeHost(ctx context.Context, hostID string, conn FrameConn) e
 			return nil
 		default:
 		}
-		f, err := conn.ReadFrame()
+		f, err := hc.conn.ReadFrame()
 		if err != nil {
 			return err
 		}
 		hc.handleFrame(f)
 	}
+}
+
+// SetPullStarter configures the callback that starts a Host Bridge over the
+// existing ConnectorOps channel (SSH/CLI stdio). It is only used when no
+// reverse Host Bridge is online for the connector/provider.
+func (b *Bridge) SetPullStarter(fn func(ctx context.Context, connector, provider string) (FrameConn, func(), error)) {
+	b.mu.Lock()
+	b.pullStart = fn
+	b.mu.Unlock()
+}
+
+// ServePullHost completes the hello handshake of a cored-started (Pull) Host
+// Bridge and serves it until the connection closes. No registration token is
+// needed because the caller owns the transport.
+func (b *Bridge) ServePullHost(ctx context.Context, conn FrameConn, cleanup func()) error {
+	first, err := conn.ReadFrame()
+	if err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return err
+	}
+	if first.Type != FrameHello {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return errors.New("SBP 首帧必须是 hello")
+	}
+	var hello Hello
+	if err := json.Unmarshal(first.Payload, &hello); err != nil || hello.Protocol != Protocol || hello.Host.Connector == "" {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return errors.New("SBP pull hello 不合法")
+	}
+	if hello.Host.HostID == "" {
+		var raw [8]byte
+		_, _ = rand.Read(raw[:])
+		hello.Host.HostID = "pull_" + hex.EncodeToString(raw[:])
+	}
+	if hello.Limits.MaxFrameBytes <= 0 || hello.Limits.MaxFrameBytes > MaxFrameBytes {
+		hello.Limits.MaxFrameBytes = MaxFrameBytes
+	}
+	if hello.Limits.MaxStreams <= 0 {
+		hello.Limits.MaxStreams = 64
+	}
+	ack, _ := jsonFrame(FrameHelloAck, HelloAck{
+		Type: "hello.ack", Protocol: Protocol, HostID: hello.Host.HostID,
+		HeartbeatMs: 10000, MaxFrameBytes: hello.Limits.MaxFrameBytes, MaxStreams: hello.Limits.MaxStreams,
+	})
+	if err := conn.WriteFrame(ack); err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return err
+	}
+	hc := &hostConn{
+		bridge: b, hostID: hello.Host.HostID, hello: hello, conn: conn, cleanup: cleanup,
+		streams: map[uint16]*serverStream{}, closed: make(chan struct{}),
+	}
+	return b.serveHostConn(ctx, hc)
+}
+
+// ensurePullHost starts (or joins an in-flight start of) a Pull Host Bridge for
+// the connector/provider and returns the online host connection.
+func (b *Bridge) ensurePullHost(ctx context.Context, connector, provider string) (*hostConn, error) {
+	key := hostKey(strings.TrimSpace(connector), strings.TrimSpace(provider))
+	for {
+		b.mu.Lock()
+		if hc := b.byKey[key]; hc != nil {
+			b.mu.Unlock()
+			return hc, nil
+		}
+		fn := b.pullStart
+		if fn == nil {
+			b.mu.Unlock()
+			return nil, surfaces.Errorf("host_offline", "界面宿主不在线")
+		}
+		if wait, ok := b.pullPending[key]; ok {
+			b.mu.Unlock()
+			select {
+			case <-wait:
+			case <-ctx.Done():
+				return nil, surfaces.Errorf("host_offline", "等待界面宿主连接超时")
+			}
+			b.mu.Lock()
+			hc := b.byKey[key]
+			b.mu.Unlock()
+			if hc != nil {
+				return hc, nil
+			}
+			return nil, surfaces.Errorf("host_offline", "界面宿主连接失败")
+		}
+		wait := make(chan struct{})
+		b.pullPending[key] = wait
+		b.mu.Unlock()
+		hc, err := b.startPullHost(fn, connector, provider)
+		b.mu.Lock()
+		delete(b.pullPending, key)
+		close(wait)
+		b.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return hc, nil
+	}
+}
+
+func readFrameTimeout(conn FrameConn, timeout time.Duration) (Frame, error) {
+	type result struct {
+		f   Frame
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		f, err := conn.ReadFrame()
+		ch <- result{f, err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.f, r.err
+	case <-timer.C:
+		return Frame{}, errors.New("读取 hello 超时")
+	}
+}
+
+func (b *Bridge) startPullHost(fn func(context.Context, string, string) (FrameConn, func(), error), connector, provider string) (*hostConn, error) {
+	conn, cleanup, err := fn(context.Background(), connector, provider)
+	if err != nil {
+		return nil, surfaces.Errorf("host_offline", "拉起 Pull 界面宿主失败: "+err.Error())
+	}
+	first, err := readFrameTimeout(conn, 15*time.Second)
+	if err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return nil, surfaces.Errorf("host_offline", "Pull 界面宿主握手失败: "+err.Error())
+	}
+	if first.Type != FrameHello {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return nil, surfaces.Errorf("host_offline", "Pull 界面宿主首帧不是 hello")
+	}
+	var hello Hello
+	if err := json.Unmarshal(first.Payload, &hello); err != nil || hello.Protocol != Protocol || hello.Host.Connector == "" {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return nil, surfaces.Errorf("host_offline", "Pull 界面宿主 hello 不合法")
+	}
+	if hello.Host.HostID == "" {
+		var raw [8]byte
+		_, _ = rand.Read(raw[:])
+		hello.Host.HostID = "pull_" + hex.EncodeToString(raw[:])
+	}
+	if hello.Limits.MaxFrameBytes <= 0 || hello.Limits.MaxFrameBytes > MaxFrameBytes {
+		hello.Limits.MaxFrameBytes = MaxFrameBytes
+	}
+	if hello.Limits.MaxStreams <= 0 {
+		hello.Limits.MaxStreams = 64
+	}
+	ack, _ := jsonFrame(FrameHelloAck, HelloAck{
+		Type: "hello.ack", Protocol: Protocol, HostID: hello.Host.HostID,
+		HeartbeatMs: 10000, MaxFrameBytes: hello.Limits.MaxFrameBytes, MaxStreams: hello.Limits.MaxStreams,
+	})
+	if err := conn.WriteFrame(ack); err != nil {
+		if cleanup != nil {
+			cleanup()
+		}
+		_ = conn.Close()
+		return nil, surfaces.Errorf("host_offline", "Pull 界面宿主握手失败")
+	}
+	hc := &hostConn{
+		bridge: b, hostID: hello.Host.HostID, hello: hello, conn: conn, cleanup: cleanup,
+		streams: map[uint16]*serverStream{}, closed: make(chan struct{}),
+	}
+	key := hostKey(hello.Host.Connector, hello.Host.Provider)
+	b.mu.Lock()
+	b.hosts[hc.hostID] = hc
+	b.byKey[key] = hc
+	b.mu.Unlock()
+	go func() { _ = b.serveHostConn(context.Background(), hc) }()
+	return hc, nil
 }
 
 func (b *Bridge) dropHost(hc *hostConn) {
@@ -203,6 +407,9 @@ func (hc *hostConn) shutdown() {
 	hc.once.Do(func() {
 		close(hc.closed)
 		_ = hc.conn.Close()
+		if hc.cleanup != nil {
+			hc.cleanup()
+		}
 		hc.mu.Lock()
 		for _, st := range hc.streams {
 			st.finish("host_offline", "界面宿主已断开")
@@ -214,7 +421,7 @@ func (hc *hostConn) shutdown() {
 
 func (st *serverStream) finish(code, message string) {
 	st.closeOnce.Do(func() { close(st.done) })
-	if st.kind == "http" {
+	if st.kind != "terminal" && st.kind != "screen" {
 		select {
 		case st.events <- httpEvent{err: surfaces.Errorf(code, message)}:
 		default:
@@ -306,14 +513,14 @@ func (hc *hostConn) handleFrame(f Frame) {
 				default:
 				}
 			}
-		case "http.resp":
+		case "http.resp", "ws.opened", "artifact.resp":
 			if st := hc.findStream(sid); st != nil {
 				copyMsg := msg
 				hc.deliverHTTP(st, httpEvent{resp: &copyMsg})
 			}
 		case "stream.rejected":
 			if st := hc.findStream(sid); st != nil {
-				if st.kind == "terminal" {
+				if st.kind == "terminal" || st.kind == "screen" {
 					select {
 					case st.openWait <- msg:
 					default:
@@ -332,7 +539,7 @@ func (hc *hostConn) handleFrame(f Frame) {
 			return
 		}
 		payload := append([]byte(nil), f.Payload...)
-		if st.kind == "http" {
+		if st.kind == "http" || st.kind == "ws" || st.kind == "artifact" {
 			hc.deliverHTTP(st, httpEvent{data: payload})
 			return
 		}
@@ -346,7 +553,7 @@ func (hc *hostConn) handleFrame(f Frame) {
 		if st == nil {
 			return
 		}
-		if st.kind == "http" {
+		if st.kind == "http" || st.kind == "ws" || st.kind == "artifact" {
 			var msg ControlMessage
 			if len(f.Payload) > 0 {
 				msg, _ = parseControl(f.Payload)
@@ -432,7 +639,11 @@ func (b *Bridge) EnsureOpen(ctx context.Context, surfaceID string) error {
 	}
 	hc := b.hostFor(s.Source.Connector, s.Source.Provider)
 	if hc == nil {
-		return surfaces.Errorf("host_offline", "界面宿主不在线")
+		var perr error
+		hc, perr = b.ensurePullHost(ctx, s.Source.Connector, s.Source.Provider)
+		if perr != nil {
+			return perr
+		}
 	}
 	if s.State == surfaces.StateRequested || s.State == surfaces.StateUnavailable {
 		_ = b.mgr.MarkStarting(s.ID)

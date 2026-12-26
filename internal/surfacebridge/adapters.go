@@ -33,14 +33,30 @@ type HTTPResponse struct {
 	Body    io.ReadCloser
 }
 
+// WSUpgrade is the raw result of a WebSocket upgrade against a local target.
+// Status 101 means Conn carries the raw WebSocket byte stream after headers.
+type WSUpgrade struct {
+	Status  int
+	Headers http.Header
+	Conn    io.ReadWriteCloser
+}
+
 // HostSurface is the adapter-side runtime object of one opened surface.
 type HostSurface interface {
 	Meta() map[string]any
 	Capabilities() []string
-	Read(p []byte) (int, error) // pty/screen output (io.EOF = ended)
+	Read(p []byte) (int, error) // pty output (io.EOF = ended)
 	Write(p []byte) (int, error)
 	Resize(cols, rows int) error
 	HTTP(ctx context.Context, req HTTPRequest, body io.Reader) (HTTPResponse, error)
+	// WS establishes a raw WebSocket tunnel to the surface's local target.
+	WS(ctx context.Context, req HTTPRequest) (WSUpgrade, error)
+	// NextFrame returns one framed screen frame (codec/width/height + bytes).
+	NextFrame(ctx context.Context) ([]byte, error)
+	// Input injects semantic input events (screen surfaces).
+	Input(events []InputEvent) error
+	// Artifact streams a document/model artifact by logical path.
+	Artifact(path string) (io.ReadCloser, string, int64, error)
 	Close() error
 }
 
@@ -213,6 +229,16 @@ func (s *ptySurface) Resize(cols, rows int) error {
 func (s *ptySurface) HTTP(context.Context, HTTPRequest, io.Reader) (HTTPResponse, error) {
 	return HTTPResponse{}, errUnsupportedProfile
 }
+func (s *ptySurface) WS(context.Context, HTTPRequest) (WSUpgrade, error) {
+	return WSUpgrade{}, errUnsupportedProfile
+}
+func (s *ptySurface) NextFrame(context.Context) ([]byte, error) {
+	return nil, errUnsupportedProfile
+}
+func (s *ptySurface) Input([]InputEvent) error { return errUnsupportedProfile }
+func (s *ptySurface) Artifact(string) (io.ReadCloser, string, int64, error) {
+	return nil, "", 0, errUnsupportedProfile
+}
 
 func (s *ptySurface) Close() error {
 	s.mu.Lock()
@@ -301,6 +327,13 @@ func (s *webSurface) Write([]byte) (int, error) {
 }
 func (s *webSurface) Resize(int, int) error { return nil }
 func (s *webSurface) Close() error          { return nil }
+func (s *webSurface) NextFrame(context.Context) ([]byte, error) {
+	return nil, errUnsupportedProfile
+}
+func (s *webSurface) Input([]InputEvent) error { return errUnsupportedProfile }
+func (s *webSurface) Artifact(string) (io.ReadCloser, string, int64, error) {
+	return nil, "", 0, errUnsupportedProfile
+}
 
 func (s *webSurface) HTTP(ctx context.Context, req HTTPRequest, body io.Reader) (HTTPResponse, error) {
 	ref, err := url.Parse(req.Path)

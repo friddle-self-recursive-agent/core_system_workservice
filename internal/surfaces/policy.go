@@ -26,6 +26,7 @@ type Policy struct {
 	AllowOrigins           []string
 	BlockPrivateNetwork    bool
 	DisplayDestination     bool
+	ExternalAutoPopup      bool
 	MaxTitleChars          int
 }
 
@@ -96,7 +97,8 @@ func (p Policy) effectivePolicy(req Request, trustLevel string) (PolicyView, err
 		auto = trustLevel == "trusted" || trustLevel == "external"
 	case "trusted":
 		auto = trustLevel == "trusted"
-	default:
+	}
+	if trustLevel == "external" && !p.ExternalAutoPopup {
 		auto = false
 	}
 	// Link surfaces only ever open via an explicit user click / redirect.

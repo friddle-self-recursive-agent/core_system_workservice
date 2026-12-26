@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Terminal opens the configured worker's native resume operation. The first
@@ -65,11 +66,79 @@ type SSHCLIChannel struct {
 	KnownHosts string
 }
 
+// Stdio launches a long-running command on the remote machine and returns its
+// stdin/stdout as one bidirectional stream. It is used by the Pull surface-host
+// mode (connectops-surface-bridge --stdio ...): no payload-file convention is
+// applied; the caller speaks SBP frames over the returned stream.
+func (c SSHCLIChannel) Stdio(ctx context.Context, args []string) (io.ReadWriteCloser, error) {
+	bin := strings.TrimSpace(c.Binary)
+	if !sshStdioBin.MatchString(bin) || path.Clean(bin) != bin || strings.Contains(bin, "..") {
+		return nil, errors.New("invalid SSH stdio binary")
+	}
+	remote := []string{shellQuote(bin)}
+	for _, a := range args {
+		if strings.ContainsRune(a, 0) || len(a) > 4096 {
+			return nil, errors.New("invalid SSH stdio argument")
+		}
+		remote = append(remote, shellQuote(a))
+	}
+	sessionArgs, closeIdentity, err := c.sessionArgs()
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, "ssh", append(sessionArgs, remote...)...)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		closeIdentity()
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		closeIdentity()
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		closeIdentity()
+		return nil, err
+	}
+	return &stdioProcess{stdin: stdin, stdout: stdout, cmd: cmd, cleanup: closeIdentity}, nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+type stdioProcess struct {
+	stdin   io.WriteCloser
+	stdout  io.ReadCloser
+	cmd     *exec.Cmd
+	cleanup func()
+	once    sync.Once
+}
+
+func (p *stdioProcess) Read(b []byte) (int, error)  { return p.stdout.Read(b) }
+func (p *stdioProcess) Write(b []byte) (int, error) { return p.stdin.Write(b) }
+func (p *stdioProcess) Close() error {
+	p.once.Do(func() {
+		_ = p.stdin.Close()
+		_ = p.stdout.Close()
+		if p.cmd != nil && p.cmd.Process != nil {
+			_ = p.cmd.Process.Kill()
+			_ = p.cmd.Wait()
+		}
+		if p.cleanup != nil {
+			p.cleanup()
+		}
+	})
+	return nil
+}
+
 var (
-	sshCLIHost = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
-	sshCLIUser = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
-	sshCLIBin  = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
-	sshCLIOp   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+	sshStdioBin = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
+	sshCLIHost  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
+	sshCLIUser  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
+	sshCLIBin   = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
+	sshCLIOp    = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 )
 
 func (c SSHCLIChannel) InvokeWithRuntime(ctx context.Context, op string, payload, runtime json.RawMessage) ([]byte, error) {

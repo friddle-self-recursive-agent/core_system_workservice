@@ -35,17 +35,19 @@ type ticketRecord struct {
 // Callbacks (SetEventSink/SetCloseHook/SetDeclarationLookup) run synchronously
 // and must not call back into Manager.
 type Manager struct {
-	mu      sync.Mutex
-	store   Store
-	policy  Policy
-	all     map[string]*Surface
-	tickets map[string]ticketRecord
-	viewers map[string]int
-	now     func() time.Time
-	newID   func() string
-	onEvent func(Event)
-	declare func(context.Context, string) (Declaration, bool)
-	onClose func(surfaceID string)
+	mu       sync.Mutex
+	store    Store
+	policy   Policy
+	policyMu sync.RWMutex
+	policyFn func() Policy
+	all      map[string]*Surface
+	tickets  map[string]ticketRecord
+	viewers  map[string]int
+	now      func() time.Time
+	newID    func() string
+	onEvent  func(Event)
+	declare  func(context.Context, string) (Declaration, bool)
+	onClose  func(surfaceID string)
 }
 
 // NewManager builds a manager and restores persisted surfaces.
@@ -115,19 +117,37 @@ func (m *Manager) SetCloseHook(fn func(string)) {
 	m.onClose = fn
 }
 
+// SetPolicySource makes policy reads dynamic (Scheme hot reload). fn runs
+// without the Manager lock.
+func (m *Manager) SetPolicySource(fn func() Policy) {
+	m.policyMu.Lock()
+	m.policyFn = fn
+	m.policyMu.Unlock()
+}
+
+func (m *Manager) policyNow() Policy {
+	m.policyMu.RLock()
+	fn := m.policyFn
+	m.policyMu.RUnlock()
+	if fn != nil {
+		return fn()
+	}
+	return m.policy
+}
+
 // Policy returns the active policy.
-func (m *Manager) Policy() Policy { return m.policy }
+func (m *Manager) Policy() Policy { return m.policyNow() }
 
 // Request admits and records a new surface request (idempotent by key).
 func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.expireLocked()
-	if !m.policy.Enabled {
+	if !m.policyNow().Enabled {
 		return nil, Errorf("policy_denied", "远程界面能力未启用")
 	}
 	kind := strings.TrimSpace(req.Kind)
-	if !KindAllowed(kind) || !m.policy.kindAllowed(kind) {
+	if !KindAllowed(kind) || !m.policyNow().kindAllowed(kind) {
 		return nil, Errorf("unsupported_kind", "kind 不在允许的界面类型中")
 	}
 	if req.Key != "" {
@@ -161,7 +181,7 @@ func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 		}
 	}
 	trust := normalizeTrust(req.TrustLevel, req.Connector)
-	pv, err := m.policy.effectivePolicy(req, trust)
+	pv, err := m.policyNow().effectivePolicy(req, trust)
 	if err != nil {
 		return nil, err
 	}
@@ -183,13 +203,13 @@ func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 				active++
 			}
 		}
-		if m.policy.MaxActivePerRun > 0 && active >= m.policy.MaxActivePerRun {
+		if m.policyNow().MaxActivePerRun > 0 && active >= m.policyNow().MaxActivePerRun {
 			return nil, Errorf("busy", "该运行的活动界面数量已达上限")
 		}
 	}
 	s := &Surface{
 		ID: m.newID(), Kind: kind, Adapter: req.Adapter, Renderer: RendererForKind(kind),
-		Title: m.policy.sanitizeTitle(req.Title, kind), Hint: strings.TrimSpace(req.Hint),
+		Title: m.policyNow().sanitizeTitle(req.Title, kind), Hint: strings.TrimSpace(req.Hint),
 		Purpose: strings.TrimSpace(req.Purpose), State: StateRequested,
 		Interactive: interactive, CreatedBy: strings.TrimSpace(req.CreatedBy),
 		Key: strings.TrimSpace(req.Key), Persistent: req.Persistent,
@@ -203,7 +223,7 @@ func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 		Policy:      pv,
 		OpenRequest: append(json.RawMessage(nil), req.Request...),
 	}
-	s.Control = Control{Mode: ControlObserve, SingleController: m.policy.SingleController, UserOnly: userOnly}
+	s.Control = Control{Mode: ControlObserve, SingleController: m.policyNow().SingleController, UserOnly: userOnly}
 	if interactive {
 		s.Control.Mode = ControlUser
 	}
@@ -227,7 +247,7 @@ func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 	}
 	if req.Target != "" {
 		if kind == KindLink {
-			if err := ValidateLinkTarget(req.Target, m.policy); err != nil {
+			if err := ValidateLinkTarget(req.Target, m.policyNow()); err != nil {
 				return nil, err
 			}
 			if pv, _ := url.Parse(req.Target); pv != nil {
@@ -244,7 +264,7 @@ func (m *Manager) Request(ctx context.Context, req Request) (*Surface, error) {
 		s.Capabilities = nil
 		s.Policy.AllowExternalOpen = pv.AllowExternalOpen
 	}
-	ttl := m.policy.TTL
+	ttl := m.policyNow().TTL
 	if req.ExpiresIn > 0 && (ttl <= 0 || req.ExpiresIn < ttl) {
 		ttl = req.ExpiresIn
 	}
@@ -349,7 +369,7 @@ func (m *Manager) Attach(id, user, requestedMode string) (AttachResult, error) {
 			s.Control.Mode = ControlUser
 		}
 	}
-	ttl := m.policy.TicketTTL
+	ttl := m.policyNow().TicketTTL
 	if ttl <= 0 {
 		ttl = time.Hour
 	}
@@ -452,14 +472,14 @@ func (m *Manager) Control(id, user, action string) (*Surface, error) {
 	}
 	switch action {
 	case "take":
-		if s.Control.Controller != "" && s.Control.Controller != user && !m.policy.AllowTakeover {
+		if s.Control.Controller != "" && s.Control.Controller != user && !m.policyNow().AllowTakeover {
 			return nil, Errorf("busy", "控制权由其他用户持有")
 		}
 		s.Control.Controller = user
 		s.Control.Mode = ControlUser
 		s.Control.Paused = false
 	case "release":
-		if s.Control.Controller != "" && s.Control.Controller != user && !m.policy.AllowTakeover {
+		if s.Control.Controller != "" && s.Control.Controller != user && !m.policyNow().AllowTakeover {
 			return nil, Errorf("busy", "只能归还自己持有的控制权")
 		}
 		s.Control.Controller = ""
@@ -475,7 +495,7 @@ func (m *Manager) Control(id, user, action string) (*Surface, error) {
 		}
 		s.Control.Paused = true
 	case "resume":
-		if s.Control.Controller != "" && s.Control.Controller != user && !m.policy.AllowTakeover {
+		if s.Control.Controller != "" && s.Control.Controller != user && !m.policyNow().AllowTakeover {
 			return nil, Errorf("busy", "只有当前控制者可以恢复")
 		}
 		s.Control.Paused = false
@@ -656,7 +676,7 @@ func (m *Manager) OpenTarget(id string) (string, error) {
 	if terminalState(s.State) {
 		return "", Errorf("closed", "界面已关闭")
 	}
-	if err := ValidateLinkTarget(s.Target, m.policy); err != nil {
+	if err := ValidateLinkTarget(s.Target, m.policyNow()); err != nil {
 		return "", err
 	}
 	return s.Target, nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfacebridge"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfaces"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -60,6 +61,31 @@ func connectorSurfaceDeclaration(ctx context.Context, repo repository.Repository
 	return surfaces.Declaration{}, false
 }
 
+// surfacesPolicyOf projects spec.runtime.surfaces over the built-in defaults.
+func surfacesPolicyOf(sch *scheme.Scheme) surfaces.Policy {
+	base := surfaces.DefaultPolicy()
+	cfg := scheme.SurfacesConfig{
+		Enabled: base.Enabled, AllowedKinds: base.AllowedKinds, TTL: base.TTL, TicketTTL: base.TicketTTL,
+		MaxActivePerRun: base.MaxActivePerRun, SingleController: base.SingleController,
+		AllowTakeover: base.AllowTakeover, OpenDefault: base.OpenModeDefault, AutoPopup: base.AutoPopup,
+		RequireUserGesture: base.RequireUserGesture, AllowedExternalSchemes: base.AllowedExternalSchemes,
+		AllowOrigins: base.AllowOrigins, BlockPrivateNetwork: base.BlockPrivateNetwork,
+		DisplayDestination: base.DisplayDestination, ExternalAutoPopup: base.ExternalAutoPopup,
+	}
+	if sch != nil {
+		cfg = sch.SurfacesOver(cfg)
+	}
+	return surfaces.Policy{
+		Enabled: cfg.Enabled, AllowedKinds: cfg.AllowedKinds, TTL: cfg.TTL, TicketTTL: cfg.TicketTTL,
+		MaxActivePerRun: cfg.MaxActivePerRun, SingleController: cfg.SingleController,
+		AllowTakeover: cfg.AllowTakeover, OpenModeDefault: cfg.OpenDefault, AutoPopup: cfg.AutoPopup,
+		RequireUserGesture: cfg.RequireUserGesture, AllowedExternalSchemes: cfg.AllowedExternalSchemes,
+		AllowOrigins: cfg.AllowOrigins, BlockPrivateNetwork: cfg.BlockPrivateNetwork,
+		DisplayDestination: cfg.DisplayDestination, ExternalAutoPopup: cfg.ExternalAutoPopup,
+		MaxTitleChars: base.MaxTitleChars,
+	}
+}
+
 // initSurfaces assembles the Surface Manager + Bridge + host credential.
 func (boot *coredStartup) initSurfaces() {
 	if boot.http.surfaceMgr != nil {
@@ -78,16 +104,22 @@ func (boot *coredStartup) initSurfaces() {
 			log.Printf("surface state directory unavailable, using memory store: %v", err)
 		}
 	}
-	mgr, err := surfaces.NewManager(store, surfaces.DefaultPolicy())
+	mgr, err := surfaces.NewManager(store, surfacesPolicyOf(boot.scheme))
 	if err != nil {
 		log.Printf("surface manager restore failed, using memory store: %v", err)
-		mgr, _ = surfaces.NewManager(surfaces.MemoryStore{}, surfaces.DefaultPolicy())
+		mgr, _ = surfaces.NewManager(surfaces.MemoryStore{}, surfacesPolicyOf(boot.scheme))
 	}
+	mgr.SetPolicySource(func() surfaces.Policy { return surfacesPolicyOf(boot.scheme) })
 	repo := boot.stores.repo
 	mgr.SetDeclarationLookup(func(ctx context.Context, connector string) (surfaces.Declaration, bool) {
 		return connectorSurfaceDeclaration(ctx, repo, connector)
 	})
 	bridge := surfacebridge.NewBridge(mgr)
+	var sec secretResolver
+	if boot.stores.secrets != nil {
+		sec = boot.stores.secrets
+	}
+	startSurfacePullHosts(bridge, repo, sec)
 	boot.http.surfaceMgr = mgr
 	boot.http.surfaceBridge = bridge
 	boot.http.surfaceHostToken = strings.TrimSpace(os.Getenv("CORE_SYSTEM_SURFACE_HOST_TOKEN"))

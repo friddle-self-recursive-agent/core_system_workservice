@@ -34,27 +34,44 @@ type proxyBody struct {
 	once   sync.Once
 }
 
-func (p *proxyBody) Read(b []byte) (int, error) {
-	for {
+func (p *proxyBody) nextEvent() (httpEvent, bool) {
+	// Always drain queued events before honoring stream closure: END and
+	// removeStream can race so the final DATA chunk must not be dropped.
+	select {
+	case ev := <-p.st.events:
+		return ev, true
+	default:
+	}
+	select {
+	case ev := <-p.st.events:
+		return ev, true
+	case <-p.st.done:
 		select {
 		case ev := <-p.st.events:
-			if len(ev.data) > 0 {
-				return copy(b, ev.data), nil
-			}
-			if ev.end != nil {
-				if ev.end.Code != "" && ev.end.Code != "eof" {
-					return 0, errors.New(ev.end.Message)
-				}
-				return 0, io.EOF
-			}
-			if ev.err != nil {
-				return 0, ev.err
-			}
-			if ev.resp != nil {
-				continue
-			}
-		case <-p.st.done:
+			return ev, true
+		default:
+		}
+		return httpEvent{}, false
+	}
+}
+
+func (p *proxyBody) Read(b []byte) (int, error) {
+	for {
+		ev, ok := p.nextEvent()
+		if !ok {
 			return 0, io.EOF
+		}
+		if len(ev.data) > 0 {
+			return copy(b, ev.data), nil
+		}
+		if ev.end != nil {
+			if ev.end.Code != "" && ev.end.Code != "eof" {
+				return 0, errors.New(ev.end.Message)
+			}
+			return 0, io.EOF
+		}
+		if ev.err != nil {
+			return 0, ev.err
 		}
 	}
 }
