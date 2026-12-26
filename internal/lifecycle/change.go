@@ -814,29 +814,5 @@ func (g *Graph) activePlans(systems []string) []PlanEntry {
 	return out
 }
 func ReadPlan(o *Object) (Plan, error) {
-	var env struct {
-		Spec   Map
-		Status Map
-	}
-	var p Plan
-	if yaml.Unmarshal(o.Content, &env) != nil || env.Spec == nil || env.Status == nil {
-		return p, errors.New("损坏的变更记录")
-	}
-	for k, v := range env.Status {
-		env.Spec[k] = v
-	}
-	schemeRef, ok := env.Spec[schemelib.ChangePlanFieldSchemeRef].(string)
-	if !ok && env.Spec[schemelib.ChangePlanFieldSchemeRef] != nil {
-		return p, errors.New("无效变更方案引用")
-	}
-	b, err := json.Marshal(env.Spec)
-	if err != nil {
-		return p, err
-	}
-	if err = json.Unmarshal(b, &p); err != nil || len(p.Digest) != 64 || o.Name != "change-"+p.Digest[:24] {
-		return p, errors.New("无效变更标识")
-	}
-	p.Scheme = schemeRef
-	p.Receipt = ID(o)
-	return p, nil
+	return cachedReadPlan(o)
 }

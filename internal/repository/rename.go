@@ -374,13 +374,13 @@ func (r *SQLiteRepo) applyRename(req *writeReq) error {
 		return err
 	}
 	for _, c := range request.changes {
-		r.opts.committed(Object{Kind: c.From.Kind, Scope: c.From.Scope, Name: c.From.Name})
+		r.noteCommit(Object{Kind: c.From.Kind, Scope: c.From.Scope, Name: c.From.Name})
 		r.logApply(&c.From, stored[renameKey(c.From)].rv, "renamed", req)
 		if c.To != nil {
-			r.opts.committed(*c.To)
+			r.noteCommit(*c.To)
 		}
 	}
-	r.opts.committed(rec)
+	r.noteCommit(rec)
 	r.broadcast("rename:" + request.old + ":" + request.next)
 	return nil
 }
@@ -533,13 +533,13 @@ func (r *SQLiteRepo) mongoRename(req *writeReq, sources map[string]bool) error {
 		return err
 	}
 	for _, c := range request.changes {
-		r.opts.committed(Object{Kind: c.From.Kind, Scope: c.From.Scope, Name: c.From.Name})
+		r.noteCommit(Object{Kind: c.From.Kind, Scope: c.From.Scope, Name: c.From.Name})
 		r.logApply(&c.From, stored[renameKey(c.From)].RV, "renamed", req)
 		if c.To != nil {
-			r.opts.committed(*c.To)
+			r.noteCommit(*c.To)
 		}
 	}
-	r.opts.committed(request.receipt)
+	r.noteCommit(request.receipt)
 	r.broadcast("rename:" + request.old + ":" + request.next)
 	return nil
 }

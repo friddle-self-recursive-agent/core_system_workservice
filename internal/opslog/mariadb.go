@@ -44,8 +44,8 @@ CREATE TABLE IF NOT EXISTS apply_log (
 	resource_version BIGINT NOT NULL DEFAULT 0,
 	result           VARCHAR(64) NOT NULL,
 	policy_decisions MEDIUMTEXT NOT NULL,
-	reason_ref       VARCHAR(1024) NOT NULL,
-	provenance       VARCHAR(1024) NOT NULL DEFAULT ''
+	reason_ref       MEDIUMTEXT NOT NULL,
+	provenance       MEDIUMTEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS apply_log_obj    ON apply_log(obj);
 CREATE INDEX IF NOT EXISTS apply_log_result ON apply_log(result);
@@ -55,10 +55,10 @@ CREATE TABLE IF NOT EXISTS event_log (
 	event_id  VARCHAR(255) NOT NULL,
 	type      VARCHAR(255) NOT NULL,
 	source    VARCHAR(255) NOT NULL,
-	involved  VARCHAR(1024) NOT NULL,
+	involved  MEDIUMTEXT NOT NULL,
 	dedup_key VARCHAR(255) NOT NULL,
 	severity  VARCHAR(64) NOT NULL,
-	routed_to VARCHAR(1024) NOT NULL,
+	routed_to MEDIUMTEXT NOT NULL,
 	scope     VARCHAR(255) NOT NULL,
 	run       BIGINT NOT NULL DEFAULT 0,
 	note      TEXT NOT NULL
@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS approval_log (
 	judged_by        VARCHAR(255) NOT NULL,
 	field_manager    VARCHAR(255) NOT NULL,
 	resource_version BIGINT NOT NULL DEFAULT 0,
-	reason_ref       VARCHAR(1024) NOT NULL
+	reason_ref       MEDIUMTEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS approval_log_decision ON approval_log(decision);
 CREATE INDEX IF NOT EXISTS approval_log_obj      ON approval_log(obj);
@@ -82,14 +82,14 @@ CREATE TABLE IF NOT EXISTS draft (
 	name             VARCHAR(255) NOT NULL,
 	content          MEDIUMTEXT NOT NULL,
 	field_manager    VARCHAR(255) NOT NULL,
-	reason_ref       VARCHAR(1024) NOT NULL,
+	reason_ref       MEDIUMTEXT NOT NULL,
 	summary          MEDIUMTEXT NOT NULL,
 	base_rv          BIGINT NOT NULL DEFAULT 0,
 	base_sha VARCHAR(128) NOT NULL DEFAULT '',
 	anchor           MEDIUMTEXT NOT NULL,
 	superseded_by    VARCHAR(255) NOT NULL,
 	superseded_at    VARCHAR(64) NOT NULL,
-	supersede_reason VARCHAR(1024) NOT NULL,
+	supersede_reason MEDIUMTEXT NOT NULL,
 	supersede_by     VARCHAR(255) NOT NULL,
 	created_at       VARCHAR(64) NOT NULL,
 	updated_at       VARCHAR(64) NOT NULL,
@@ -120,6 +120,20 @@ CREATE INDEX IF NOT EXISTS session_heartbeat_updated ON session_heartbeat(update
 	if _, err := s.db.Exec(`ALTER TABLE apply_log ADD COLUMN provenance VARCHAR(1024) NOT NULL DEFAULT ''`); err != nil &&
 		!strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return fmt.Errorf("opslog: apply_log 升列 provenance(mariadb): %w", err)
+	}
+	// Existing MariaDB deployments may carry long audit references that exceed
+	// the original VARCHAR(1024) limits. Widen them without dropping data.
+	for _, ddl := range []string{
+		"ALTER TABLE apply_log MODIFY reason_ref MEDIUMTEXT NOT NULL",
+		"ALTER TABLE approval_log MODIFY reason_ref MEDIUMTEXT NOT NULL",
+		"ALTER TABLE draft MODIFY reason_ref MEDIUMTEXT NOT NULL",
+		"ALTER TABLE draft MODIFY supersede_reason MEDIUMTEXT NOT NULL",
+		"ALTER TABLE event_log MODIFY involved MEDIUMTEXT NOT NULL",
+		"ALTER TABLE event_log MODIFY routed_to MEDIUMTEXT NOT NULL",
+	} {
+		if _, err := s.db.Exec(ddl); err != nil {
+			return fmt.Errorf("opslog: 扩宽文本列(mariadb): %w", err)
+		}
 	}
 	return nil
 }

@@ -154,7 +154,7 @@ func (r *SQLiteRepo) mongoWrite(req *writeReq, canon string, unversioned bool, e
 		r.logApply(o, rv, "noop", req)
 		return rv, action, nil
 	}
-	r.opts.committed(Object{Kind: o.Kind, Scope: o.Scope, Name: o.Name, ResourceVersion: rv, Content: out})
+	r.noteCommit(Object{Kind: o.Kind, Scope: o.Scope, Name: o.Name, ResourceVersion: rv, Content: out})
 	r.logApply(o, rv, "ok", req)
 	r.broadcast(fmt.Sprint(rv))
 	return rv, action, nil
@@ -213,7 +213,7 @@ func (r *SQLiteRepo) mongoDelete(req *writeReq) (int64, error) {
 		}
 		return 0, err
 	}
-	r.opts.committed(obj)
+	r.noteCommit(obj)
 	r.logApply(&obj, rv, "deleted", req)
 	r.broadcast(fmt.Sprint(rv))
 	return rv, nil

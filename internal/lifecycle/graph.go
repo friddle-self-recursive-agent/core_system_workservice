@@ -41,13 +41,14 @@ type Node struct {
 }
 type System struct {
 	SystemStatus
-	Name     string   `json:"name"`
-	Scope    string   `json:"scope"`
-	Source   string   `json:"source"`
-	Root     string   `json:"root"`
-	Parent   string   `json:"parent,omitempty"`
-	Children []string `json:"children,omitempty"`
-	Depth    int      `json:"depth,omitempty"`
+	AggregateState string   `json:"aggregateState,omitempty"`
+	Name           string   `json:"name"`
+	Scope          string   `json:"scope"`
+	Source         string   `json:"source"`
+	Root           string   `json:"root"`
+	Parent         string   `json:"parent,omitempty"`
+	Children       []string `json:"children,omitempty"`
+	Depth          int      `json:"depth,omitempty"`
 }
 type Graph struct {
 	bootstrap            *BootstrapProfile
@@ -285,6 +286,9 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		sys.Parent = g.SystemTree.Parent[sys.Name]
 		sys.Children = g.SystemTree.Children[sys.Name]
 		sys.Depth = g.SystemTree.Depth(sys.Name)
+		sys.AggregateState = RollupSystemState(sys.State, g.SystemTree.Descendants(sys.Name), func(name string) string {
+			return g.bySystem[name].State
+		})
 		g.bySystem[sys.Name] = *sys
 	}
 	for _, n := range g.Nodes {

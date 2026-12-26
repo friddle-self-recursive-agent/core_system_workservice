@@ -22,6 +22,19 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 		return out
 	}
 	docs := bundledDesignDocs{DesignDocs: l.o.designDocs}
+	rev := ""
+	if r, ok := interface{}(docs).(interface{ Revision() string }); ok {
+		rev = r.Revision()
+	}
+	if rev != "" {
+		l.envMu.Lock()
+		if l.envKey == rev && l.envCache != nil {
+			cached := l.envCache
+			l.envMu.Unlock()
+			return cached
+		}
+		l.envMu.Unlock()
+	}
 	files, err := docs.List()
 	if err != nil || len(files) == 0 {
 		return out
@@ -33,12 +46,7 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 		}
 		row := contents[f]
 		desc := contextidx.DescribeDesignDoc(f.Path, row.Body)
-		side := ""
-		if sideDoc, serr := docs.ReadSidecar(f.Repo, f.Path+".metadatainfo"); serr == nil && sideDoc != nil {
-			side = sideDoc.ContentStr
-		} else if len(row.Sidecar) > 0 {
-			side = string(row.Sidecar)
-		}
+		side := string(row.Sidecar)
 		meta, _ := repository.ReadSidecarMetadata(side)
 		// Sidecar metadata takes precedence over frontmatter declarations.
 		envs := docstatus.MergeEnvironments(meta.Environments, desc.Environments)
@@ -64,6 +72,12 @@ func (l *systemLifecycle) environmentDocs(ctx context.Context) map[string][]lc.E
 			Ref: "DesignDoc/" + f.Repo + "/" + f.Path, System: system,
 			Environments: envs, DocScope: docScope, Status: status,
 		})
+	}
+	if rev != "" && ctx.Err() == nil {
+		l.envMu.Lock()
+		l.envKey = rev
+		l.envCache = out
+		l.envMu.Unlock()
 	}
 	return out
 }

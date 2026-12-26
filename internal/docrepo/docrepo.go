@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -185,6 +186,12 @@ type Set struct {
 	gitLog       bool       // 最近提交投影是否可查（缺省开；测试可关）
 	publicLint   bool       // 仓是否公开：true=R-PUB-1 lint 开（缺省，兼容公开仓）；false=内部 DB 文档库跳过
 	hierarchyMax func() int // 文档 parentRef 层级上限读取器（缺省 6；根=1）
+
+	cacheMu      sync.Mutex
+	header       string
+	listCache    []File
+	catalogCache map[File]CatalogContent
+	catalogBytes int
 }
 
 // Engine 写面依赖（--allow-apply 装配注入；nil=写面未开启 405）。
@@ -352,12 +359,42 @@ func validatePath(repo, path string) error {
 // 读面（权威=git HEAD）
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Revision identifies the current committed design view. It is used only as a
+// cache key; callers still validate individual blobs through Git.
+func (s *Set) Revision() string {
+	s.mu.Lock()
+	repos := append([]Repo(nil), s.repos...)
+	builtins := s.builtins
+	s.mu.Unlock()
+	parts := make([]string, 0, len(repos)+1)
+	for _, r := range repos {
+		sha, err := r0git(r.Root, "rev-parse", "--verify", "-q", "HEAD")
+		if err != nil {
+			sha = ""
+		}
+		parts = append(parts, r.Name+":"+sha)
+	}
+	if builtins != nil && len(parts) > 0 {
+		parts = append(parts, "builtins:"+strconv.FormatUint(builtins.DocVersion(), 10))
+	}
+	return strings.Join(parts, "\x00")
+}
+
 // List 全部注册仓的 .md 文件清单（git ls-tree -r HEAD——权威=HEAD；瘦身心智：无正文）。
 func (s *Set) List() ([]File, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	repos := append([]Repo(nil), s.repos...)
+	s.mu.Unlock()
+	rev := s.Revision()
+	s.cacheMu.Lock()
+	if rev != "" && s.header == rev && s.listCache != nil {
+		out := append([]File(nil), s.listCache...)
+		s.cacheMu.Unlock()
+		return out, nil
+	}
+	s.cacheMu.Unlock()
 	var out []File
-	for _, r := range s.repos {
+	for _, r := range repos {
 		tree, err := r0git(r.Root, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
 		if err != nil {
 			continue // 空仓（无 HEAD）=零文件合法
@@ -392,6 +429,14 @@ func (s *Set) List() ([]File, error) {
 	})
 	for i := range out {
 		out[i].Bytes = -1 // 清单不读内容（防拖库同口径——字节数按需在 Read 补）
+	}
+	if rev != "" {
+		s.cacheMu.Lock()
+		if s.header == rev || s.header == "" {
+			s.header = rev
+			s.listCache = append([]File(nil), out...)
+		}
+		s.cacheMu.Unlock()
 	}
 	return out, nil
 }

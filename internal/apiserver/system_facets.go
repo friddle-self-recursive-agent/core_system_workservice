@@ -24,12 +24,14 @@ type systemPage struct {
 }
 type systemFacet struct {
 	lc.SystemStatus
-	StateLabel string       `json:"stateLabel,omitempty"`
-	Parent     string       `json:"parent,omitempty"`
-	Children   []string     `json:"children,omitempty"`
-	Depth      int          `json:"depth,omitempty"`
-	Scopes     []string     `json:"scopes"`
-	Pages      []systemPage `json:"pages,omitempty"`
+	AggregateState      string       `json:"aggregateState,omitempty"`
+	AggregateStateLabel string       `json:"aggregateStateLabel,omitempty"`
+	StateLabel          string       `json:"stateLabel,omitempty"`
+	Parent              string       `json:"parent,omitempty"`
+	Children            []string     `json:"children,omitempty"`
+	Depth               int          `json:"depth,omitempty"`
+	Scopes              []string     `json:"scopes"`
+	Pages               []systemPage `json:"pages,omitempty"`
 }
 type scopeView struct {
 	Name       string `json:"name"`
@@ -329,6 +331,20 @@ func readSystemFacets(ctx context.Context, objects ObjectSource, sch *scheme.Sch
 		v := f.Systems[name]
 		slices.Sort(v.Children)
 		v.Depth = len(f.chain(name))
+		f.Systems[name] = v
+	}
+	for _, name := range names {
+		v := f.Systems[name]
+		descendants := f.subtree(name)
+		if len(descendants) > 1 {
+			descendants = descendants[1:]
+		}
+		v.AggregateState = lc.RollupSystemState(v.State, descendants, func(desc string) string {
+			return f.Systems[desc].State
+		})
+		if rule, ok := scheme.SystemRule(v.AggregateState); ok {
+			v.AggregateStateLabel = rule.Label
+		}
 		f.Systems[name] = v
 	}
 	return f

@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
@@ -53,6 +54,8 @@ type SQLiteRepo struct {
 	subs map[chan string]struct{} // Watch 订阅分发（进程内写直通知——无外部进程可改库）
 
 	backend sqlcompat.Backend // 存储后端形态（sqlite|mariadb——DDL/迁移分流锚）
+
+	docVersion atomic.Uint64 // 文档提交代数：缓存键，每次提交后递增
 }
 
 // OpenSQLite 打开（必要时建表）文档库 sqlite 后端。dbPath 为空 → 进程内存库（仅探针/测试；
@@ -339,7 +342,7 @@ SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS
 		return 0, fmt.Errorf("repository: docs DB 提交: %w", err)
 	}
 	obj := &Object{Kind: d.kind, Scope: d.scope, Name: d.name}
-	r.opts.committed(Object{Kind: d.kind, Scope: d.scope, Name: d.name})
+	r.noteCommit(Object{Kind: d.kind, Scope: d.scope, Name: d.name})
 	r.logApply(obj, storedRV, "deleted", req)
 	r.broadcast(fmt.Sprintf("%d", storedRV))
 	return storedRV, nil
@@ -347,6 +350,17 @@ SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS
 
 // Write 提交写入（并发安全：单 goroutine 串行队列；语义与 GitRepo.Write 一致，
 // concepts/revision.md——fm 为空拒绝、乐观锁、幂等重入 noop、盲写拒绝）。
+// DocVersion returns a process-local counter bumped after every committed
+// document mutation. Derived read caches use it alongside their own inputs.
+func (r *SQLiteRepo) DocVersion() uint64 { return r.docVersion.Load() }
+
+// noteCommit increments the derived-read cache generation before notifying
+// metadata/index caches of one committed object.
+func (r *SQLiteRepo) noteCommit(obj Object) {
+	r.docVersion.Add(1)
+	r.opts.committed(obj)
+}
+
 func (r *SQLiteRepo) Write(ctx context.Context, o *Object, fieldManager, reasonRef string) (int64, string, error) {
 	if o != nil && ScopedRuntimeObject(o.Kind, o.Scope) && !DocumentAllowed(ctx, o.Scope, "write") {
 		return 0, "", ErrNotFound
@@ -509,7 +523,7 @@ ON CONFLICT (kind, scope, name) DO UPDATE SET
 	if err := tx.Commit(); err != nil {
 		return 0, "", fmt.Errorf("repository: docs DB 提交: %w", err)
 	}
-	r.opts.committed(Object{Kind: o.Kind, Scope: o.Scope, Name: o.Name, ResourceVersion: newRV, Content: out})
+	r.noteCommit(Object{Kind: o.Kind, Scope: o.Scope, Name: o.Name, ResourceVersion: newRV, Content: out})
 	r.logApply(o, newRV, "ok", req)
 	r.broadcast(fmt.Sprintf("%d", newRV))
 	return newRV, action, nil

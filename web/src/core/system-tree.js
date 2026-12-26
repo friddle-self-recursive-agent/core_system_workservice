@@ -1,12 +1,14 @@
 // Order systems as a parent/child tree for selectors and pickers. The input
 // may be an object (name -> parent or facet with .parent) or an array of
 // {name, parent} rows. Unknown parents are treated as roots; cycles stop.
-export function systemTreeOrder(input) {
+export function systemTreeOrder(input, { includeDeleted = false } = {}) {
+  const hidden = (value) => !includeDeleted && typeof value === 'object' && value !== null &&
+    (value.state === 'delete' || value.aggregateState === 'delete');
   const entries = Array.isArray(input)
-    ? input.map((item) => typeof item === 'string'
+    ? input.filter((item) => !hidden(item)).map((item) => typeof item === 'string'
       ? { name: item, parent: '' }
       : { name: item.name, parent: item.parent || '' })
-    : Object.entries(input || {}).map(([name, value]) => ({
+    : Object.entries(input || {}).filter(([, value]) => !hidden(value)).map(([name, value]) => ({
       name,
       parent: typeof value === 'string' ? value : (value?.parent || ''),
     }));

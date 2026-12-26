@@ -9,6 +9,14 @@ import (
 	"strings"
 )
 
+const catalogCacheLimit = 96 << 20
+
+func catalogCacheKey(f File) File {
+	f.Bytes = -1
+	f.BuiltinEditable = false
+	return f
+}
+
 // CatalogContent contains the beginning of a document and its metadata sidecar.
 type CatalogContent struct {
 	Body      []byte
@@ -17,6 +25,8 @@ type CatalogContent struct {
 }
 
 // CatalogContents reads listing metadata with one Git process per repository.
+// Blobs are content-addressed by their Git SHA, so decoded prefixes may be
+// reused until the cache reaches its byte budget.
 func (s *Set) CatalogContents(ctx context.Context, files []File) map[File]CatalogContent {
 	s.mu.Lock()
 	roots := make(map[string]string, len(s.repos))
@@ -24,16 +34,55 @@ func (s *Set) CatalogContents(ctx context.Context, files []File) map[File]Catalo
 		roots[repo.Name] = repo.Root
 	}
 	s.mu.Unlock()
-	groups := make(map[string][]File)
-	for _, file := range files {
-		if roots[file.Repo] != "" && file.Sha != "" && !strings.ContainsAny(file.Path+file.Sha, "\r\n") && validatePath(file.Repo, file.Path) == nil {
-			groups[file.Repo] = append(groups[file.Repo], file)
-		}
-	}
 	result := make(map[File]CatalogContent, len(files))
-	for repo, group := range groups {
-		readCatalogBatch(ctx, roots[repo], group, result)
+	missing := make([]File, 0, len(files))
+	s.cacheMu.Lock()
+	if s.catalogCache == nil {
+		s.catalogCache = map[File]CatalogContent{}
 	}
+	for _, file := range files {
+		if roots[file.Repo] == "" || file.Sha == "" || strings.ContainsAny(file.Path+file.Sha, "\r\n") || validatePath(file.Repo, file.Path) != nil {
+			continue
+		}
+		if row, ok := s.catalogCache[catalogCacheKey(file)]; ok {
+			result[file] = row
+			continue
+		}
+		missing = append(missing, file)
+	}
+	s.cacheMu.Unlock()
+	if len(missing) == 0 {
+		return result
+	}
+	groups := make(map[string][]File)
+	for _, file := range missing {
+		groups[file.Repo] = append(groups[file.Repo], file)
+	}
+	fetched := make(map[File]CatalogContent, len(missing))
+	for repo, group := range groups {
+		readCatalogBatch(ctx, roots[repo], group, fetched)
+	}
+	s.cacheMu.Lock()
+	for file, row := range fetched {
+		result[file] = row
+		key := catalogCacheKey(file)
+		if _, ok := s.catalogCache[key]; !ok {
+			s.catalogBytes += len(row.Body) + len(row.Sidecar)
+		}
+		s.catalogCache[key] = row
+	}
+	if s.catalogBytes > catalogCacheLimit {
+		// Keep the useful content-addressed entries but drop old revisions.
+		fresh := make(map[File]CatalogContent, len(fetched))
+		s.catalogBytes = 0
+		for file, row := range fetched {
+			key := catalogCacheKey(file)
+			fresh[key] = row
+			s.catalogBytes += len(row.Body) + len(row.Sidecar)
+		}
+		s.catalogCache = fresh
+	}
+	s.cacheMu.Unlock()
 	return result
 }
 

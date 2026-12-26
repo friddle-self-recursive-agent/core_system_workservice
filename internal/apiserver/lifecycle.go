@@ -40,6 +40,15 @@ func WithLifecycleRepos(m map[string]string, health *providerhealth.Registry) Op
 type systemLifecycle struct {
 	*deps
 	mu sync.Mutex
+
+	envMu    sync.Mutex
+	envKey   string
+	envCache map[string][]lc.EnvironmentDoc
+
+	conceptsMu    sync.Mutex
+	conceptsKey   string
+	conceptsBody  []byte
+	conceptsUntil time.Time
 }
 
 func (l *systemLifecycle) admin(r *http.Request) bool {
@@ -96,13 +105,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 200, lc.Graph{Kinds: d.sch.ListKinds(), Events: d.sch.EventTypeNames()})
 			return
 		}
-		g, e := l.graph(l.context(r))
-		if e != nil {
-			writeJSON(w, 503, lc.Map{"error": "无法读取依赖关系"})
-			return
-		}
-		l.projectQueueRejections(g)
-		writeJSON(w, 200, g)
+		l.serveConcepts(w, r)
 	})
 	mux.HandleFunc("POST /v1/system/lifecycle", func(w http.ResponseWriter, r *http.Request) {
 		var q lc.Request

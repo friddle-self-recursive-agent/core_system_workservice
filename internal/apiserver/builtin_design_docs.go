@@ -29,6 +29,18 @@ func WithBundledDesignDocs(d DesignDocs) DesignDocs {
 	return bundledDesignDocs{DesignDocs: d}
 }
 
+// Revision forwards the underlying design-repository cache key when present.
+// Builtin embedded files change only with the binary; SQLite builtin edits
+// bump the repository document version, which Set.Revision includes.
+func (b bundledDesignDocs) Revision() string {
+	if r, ok := b.DesignDocs.(interface{ Revision() string }); ok {
+		if rev := r.Revision(); rev != "" {
+			return "bundled:" + rev
+		}
+	}
+	return ""
+}
+
 func (b bundledDesignDocs) CatalogContents(ctx context.Context, files []docrepo.File) map[docrepo.File]docrepo.CatalogContent {
 	content := readDesignCatalogContents(ctx, b.DesignDocs, files)
 	for _, file := range files {

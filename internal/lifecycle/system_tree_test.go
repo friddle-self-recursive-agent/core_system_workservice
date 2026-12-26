@@ -94,3 +94,26 @@ func TestSystemTreeInheritanceHelpers(t *testing.T) {
 		t.Fatalf("system tree=%+v", tree)
 	}
 }
+
+func TestGraphAggregateStateRollsUpChildren(t *testing.T) {
+	ctx, r, read := fixture(t)
+	put(t, ctx, r,
+		Body("ServiceDesc", "team", "team", Map{"workflowScope": "team"}, nil, 0),
+		Body("ServiceDesc", "mid", "mid", Map{"workflowScope": "mid", "parent": "team"}, nil, 0),
+		Body("ServiceDesc", "leaf", "leaf", Map{"workflowScope": "leaf", "parent": "mid"}, nil, 0),
+	)
+	mk := func(system, state string, seq int64) *Object {
+		p := Plan{Digest: Hash(system + state + string(rune('0'+seq))), Operation: "state", Target: system,
+			Loop: &SystemLoop{System: system, State: state, Sequence: seq}}
+		return p.Record(system, 0)
+	}
+	put(t, ctx, r, mk("team", "insync", 1), mk("mid", "insync", 1), mk("leaf", "outofsync", 1))
+	g := read()
+	got := map[string]string{}
+	for _, sys := range g.Systems {
+		got[sys.Name] = sys.AggregateState
+	}
+	if got["leaf"] != "outofsync" || got["mid"] != "outofsync" || got["team"] != "outofsync" {
+		t.Fatalf("aggregate states: %v", got)
+	}
+}

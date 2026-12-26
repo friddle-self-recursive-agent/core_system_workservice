@@ -14,22 +14,26 @@ const options = (values, selected) => sortedNames(values).map(v =>
   `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const url = args => '#' + '/' + esc(listRoute('concepts', args));
 const filters = ({scope='', q='', state=''}) => ({scope, q, state});
+const displayState = s => s.aggregateState || s.state;
 const assistSuffix = s => {
   if (s.state !== 'depending') return '';
   const version = s.assistVersion ? ' v' + Number(s.assistVersion) : '';
   const deps = (s.assistDependsOn || []).map(d => d.system + (d.version ? ' v' + Number(d.version) : '')).filter(Boolean);
   return version + (deps.length ? ' · ' + deps.join('、') : '');
 };
-export const systemStateLabel = s => (s.activity || s.stateLabel || s.state || '未登记状态') + assistSuffix(s);
+export const systemStateLabel = s => (s.activity || s.stateLabel || displayState(s) || '未登记状态') + assistSuffix(s);
 const label = systemStateLabel;
 
 export function systemRows(data, facets) {
   const labels = new Map((data.lifecycle?.states || []).map(r => [r.state, r.label]));
   return (data.systems || []).map(s => {
     const f = facets?.systems?.[s.name] || {};
+    const aggregateState = f.aggregateState || s.aggregateState || s.state;
     return {...s, parent:f.parent ?? s.parent ?? '', children:f.children || s.children || [], depth:f.depth || s.depth || 1,
       scopes:sortedNames(f.scopes?.length ? f.scopes : [s.scope]),
-      activity:activityLabel(s), stateLabel:labels.get(s.state) || f.stateLabel};
+      aggregateState,
+      activity:activityLabel(s),
+      stateLabel:labels.get(aggregateState) || f.aggregateStateLabel || labels.get(s.state) || f.stateLabel};
   });
 }
 
@@ -37,7 +41,7 @@ export function directory(rows, entry, unavailable) {
   const f = filters(entry);
   return `<div class="sm-filters">
     <label>Scope<select class="inp" data-filter="scope"><option value="">全部 Scope</option>${options([...rows.flatMap(s=>s.scopes), f.scope], f.scope)}</select></label>
-    <label>系统状态<select class="inp" data-filter="state"><option value="">全部状态</option>${options([...rows.map(s=>s.state),f.state],f.state)}</select></label>
+    <label>系统状态<select class="inp" data-filter="state"><option value="">全部状态</option>${options([...rows.map(s=>s.state), ...rows.map(s=>displayState(s)), f.state],f.state)}</select></label>
     <label>搜索系统<input class="inp" type="search" data-filter="q" placeholder="输入系统名称" value="${esc(f.q)}"></label>
     <button class="btn btn-secondary" data-clear-filters>清空筛选</button>
     <span data-count aria-live="polite"></span></div>
@@ -63,7 +67,7 @@ export function systemTreeRows(results, criteria) {
   roots.sort(byNameOrder);
   const rowHtml = (row, depth) => `<a class="sm-link" href="${url({...criteria,system:row.name})}">
       <strong>${esc(row.name)}</strong><small>${esc(row.scopes.join(' · ') || '—')}</small>
-      <span class="sys-state" data-status="${esc(row.state)}">${esc(label(row))}</span><span aria-hidden="true">›</span>
+      <span class="sys-state" data-status="${esc(displayState(row))}">${esc(label(row))}</span><span aria-hidden="true">›</span>
     </a>`;
   const render = (row, depth) => {
     const kids = (children.get(row.name) || []).sort(byNameOrder);
@@ -80,7 +84,8 @@ export function bindDirectory(root, rows) {
   const fields = Array.from(root.querySelectorAll('[data-filter]'));
   const draw = (sync = true) => {
     const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
-    const results = rows.filter(s=>(!f.scope || s.scopes.includes(f.scope)) && (!f.state || s.state===f.state) &&
+    const pool = f.state === 'delete' ? rows : rows.filter(s => s.state !== 'delete');
+    const results = pool.filter(s=>(!f.scope || s.scopes.includes(f.scope)) && (!f.state || displayState(s)===f.state) &&
       s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
     root.querySelector('[data-count]').textContent = `${results.length} / ${systemCount(rows.length)}`;
     root.querySelector('[data-directory]').innerHTML = systemTreeRows(results, f);
@@ -118,7 +123,7 @@ export function systemDetail(s, entry, rules, plan, operations) {
   return `<a class="lk" href="${url(filters(entry))}">‹ 返回系统管理</a>
     <section class="sm-summary">
     <div class="cg-bar"><h2>${esc(s.name)}</h2>
-      <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
+      <span class="sys-state" data-status="${esc(displayState(s))}">${esc(label(s))}</span></div>
     <p>上级系统　${s.parent ? `<a class="lk" href="${url({...filters(entry), system:s.parent})}">${esc(s.parent)}</a>` : '无（根系统）'}　·　下级系统　${(s.children || []).length ? (s.children || []).map(c => `<a class="lk" href="${url({...filters(entry), system:c})}">${esc(c)}</a>`).join('、') : '无'}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
     ${systemEnvironmentsHtml(s.environments)}
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}

@@ -61,7 +61,8 @@ export async function render(el, ctx) {
     status.querySelector('button').onclick = () => void render(el,ctx);
     return;
   }
-  const rows = systemRows(data?.systems ? data : {systems:Object.entries(meta.systems).map(([name,r])=>({...r,name}))},meta);
+  const rows = systemRows(data?.systems ? data : {systems:Object.entries(meta.systems).map(([name,r])=>({...r,name}))},meta)
+    .filter(r => r.state !== 'delete');
   const search = find('input'),kind = find('select'),toggle = find('[data-toggle]');
   const paint = () => {
     const query = search.value.trim().toLowerCase();
