@@ -131,7 +131,7 @@ export function systemDetail(s, entry, rules, plan, operations) {
       <span class="sys-state" data-status="${esc(displayState(s))}">${esc(label(s))}</span></div>
     <dl class="sm-facts">
       <div class="sm-fact"><dt>${esc(t('上级系统'))}</dt><dd>${parent}</dd></div>
-      <div class="sm-fact"><dt>${esc(t('下级系统'))}</dt><dd class="sm-children">${children}</dd></div>
+      <div class="sm-fact"><dt>${esc(t('下级系统'))}</dt><dd class="sm-child-links">${children}</dd></div>
       <div class="sm-fact"><dt>${esc(t('Scope'))}</dt><dd>${scopes}</dd></div>
       ${systemEnvironmentsHtml(s.environments)}
     </dl>
