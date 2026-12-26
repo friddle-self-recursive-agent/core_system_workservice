@@ -119,3 +119,34 @@ func TestDesignLoopRemoteRejection(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestConnectorVerificationEvidenceDetails(t *testing.T) {
+	node := NodeView{Unit: "agent", Phase: "Checking", Name: "verify-release", Provider: ProviderOpenAICLI, Op: "verify", Connector: "worker", AgentWorkRef: "WorkScheme/sample/verify", SchemeVersions: map[string]int64{"ConnectorOps/global/worker": 1}}
+	record := RunRecord{Run: 31, Involved: "ChangePlan/sample/first", WorkflowScope: "sample", Nodes: []NodeView{node}, Status: RunSuspended, Phase: "Checking", SuspendWhy: SuspendAgentCLI}
+	log := &RunLog{ring: []RunRecord{record}}
+	var proof ConnectorVerification
+	if err := json.Unmarshal([]byte(`{"run":31,"plan":"ChangePlan/sample/first","revision":"`+strings.Repeat("a", 64)+`","checks":[{"id":"ui-home","passed":true,"evidenceSha256":"`+strings.Repeat("b", 64)+`","evidence":"首页打开并显示登录入口，页面主区域无溢出","screenshots":["/tmp/page-audit/01-home.png","https://example.invalid/shot.png"]}]}`), &proof); err != nil {
+		t.Fatal(err)
+	}
+	if err := log.RecordConnectorVerification(record, node, &proof, "ui-home"); err != nil {
+		t.Fatal(err)
+	}
+	v := log.ring[0].Verify
+	if v == nil || len(v.Findings) != 1 || v.Findings[0].Evidence == "" || len(v.Findings[0].Screenshots) != 2 {
+		t.Fatalf("evidence details not retained: %+v", v)
+	}
+	// Retained in the persisted run row (VerifyJSON round-trip).
+	row := runToRow(log.ring[0])
+	restored := runFromRow(row)
+	if restored.Verify == nil || restored.Verify.Findings[0].Evidence == "" || len(restored.Verify.Findings[0].Screenshots) != 2 {
+		t.Fatalf("evidence details lost on round-trip: %+v", restored.Verify)
+	}
+	// Unsafe screenshot schemes are rejected rather than silently stored.
+	bad := proof
+	bad.Checks = append([]ConnectorCheck(nil), proof.Checks...)
+	bad.Checks[0].Screenshots = []string{"javascript:alert(1)"}
+	badLog := &RunLog{ring: []RunRecord{record}}
+	if err := badLog.RecordConnectorVerification(record, node, &bad, "ui-home"); err == nil {
+		t.Fatal("unsafe screenshot reference accepted")
+	}
+}

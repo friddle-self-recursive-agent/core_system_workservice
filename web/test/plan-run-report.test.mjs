@@ -116,3 +116,55 @@ test('maintenance and bootstrap reports follow the same plan through verificatio
   assert.match(html,/维护 #2/);
   assert.match(html,/独立验收 #3/);
 });
+
+test('acceptance report surfaces readable verification evidence, screenshots and deployment facts', async () => {
+  const plan = { kind: 'ChangePlan', metadata: { scope: 'sample', name: 'ch-9' },
+    status: { stages: [{ system: 'shop', kind: 'verification', run: 9, workflow: 'Workflow/sample/verify', state: 'Succeeded', unit: 'u' }] },
+    spec: { target: 'ServiceDesc/sample/shop' } };
+  const verifyDoc = { kind: 'VerifyReport', spec: { run: 9, target: 'https://shop.dev', summary: { pages: 1, ok: 1 },
+    pages: [{ route: '#/home', verdict: 'ok', screenshot: '/tmp/page-audit/01-home.png',
+      findings: [{ dimension: 'layout', severity: 'P2', what: '边距偏小', evidence: '实测 4px' }] }] } };
+  const trace = { run: { involved: 'ChangePlan/sample/ch-9', run: 9, status: 'converged', workflow: 'verify', workflowScope: 'sample',
+      verify: { ok: true, passChecks: 1, findings: [{ rule: 'ui-home', severity: 'pass', message: 'evidence sha256=' + 'a'.repeat(64),
+        evidence: '首页可打开，登录入口可见', screenshots: ['/tmp/page-audit/02-home.png'] }] } },
+    artifacts: [
+      { kind: 'VerifyReport', scope: 'global', name: 'verify-report-run9' },
+      { kind: 'NodeResult', role: 'result', summary: JSON.stringify({
+        summary: JSON.stringify({ deployments: { shop: { ok: true, health: 200 } }, commit: 'abcdef1234567890' }) }) },
+    ],
+    rawSessions: [{ docKind: 'SessionLog', docScope: 'global', docName: 'session-raw-run9' }] };
+  const api = {
+    object: async (kind, scope, name) => {
+      const found = { 'ChangePlan/sample/ch-9': plan, 'VerifyReport/global/verify-report-run9': verifyDoc }[[kind, scope, name].join('/')];
+      return found ? { ok: true, data: { content: JSON.stringify(found) } } : { ok: false };
+    },
+    workflowRunTrace: async () => ({ ok: false }),
+  };
+  const model = await readPlanRunReport(api, trace);
+  assert.equal(model.passed, true);
+  const html = planReportHtml(model, true);
+  assert.match(html, /首页可打开，登录入口可见/);
+  assert.match(html, /\/v1\/assets\/tmp\/page-audit\/02-home\.png/);
+  assert.match(html, /边距偏小/);
+  assert.match(html, /实测 4px/);
+  assert.match(html, /\/v1\/assets\/tmp\/page-audit\/01-home\.png/);
+  assert.match(html, /部署正常（健康 200）/);
+  assert.match(html, /原始会话/);
+});
+
+test('digest-only receipts are shown honestly instead of as opaque evidence', async () => {
+  const plan = { kind: 'ChangePlan', metadata: { scope: 'sample', name: 'ch-10' },
+    status: { stages: [{ system: 'shop', kind: 'verification', run: 10, workflow: 'Workflow/sample/verify', state: 'Succeeded', unit: 'u' }] },
+    spec: { target: 'ServiceDesc/sample/shop' } };
+  const trace = { run: { involved: 'ChangePlan/sample/ch-10', run: 10, status: 'converged', workflow: 'verify', workflowScope: 'sample',
+      verify: { ok: true, passChecks: 1, findings: [{ rule: 'cases', severity: 'pass', message: 'evidence sha256=' + 'b'.repeat(64) }] } },
+    artifacts: [] };
+  const api = { object: async (kind, scope, name) => {
+    const found = { 'ChangePlan/sample/ch-10': plan }[[kind, scope, name].join('/')];
+    return found ? { ok: true, data: { content: JSON.stringify(found) } } : { ok: false };
+  }, workflowRunTrace: async () => ({ ok: false }) };
+  const html = planReportHtml(await readPlanRunReport(api, trace), true);
+  assert.match(html, /验收器只返回了证据摘要/);
+  assert.match(html, /未提供可读验收报告或浏览器截图/);
+  assert.match(html, /bbbbbbbbbbbb/);
+});

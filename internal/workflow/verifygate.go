@@ -36,11 +36,13 @@ type VerifyVerdict struct {
 // #353：severity 词域扩 pass（通过条件行——Rule=条件 id/命令锚，Message=通过形态；不进
 // FindingLines 失败面投影，走 ConditionLines 证据面投影）。
 type VerifyFinding struct {
-	Rule     string `json:"rule"`
-	Severity string `json:"severity"` // error|warn|pass
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Message  string `json:"message,omitempty"`
+	Rule        string   `json:"rule"`
+	Severity    string   `json:"severity"` // error|warn|pass
+	File        string   `json:"file,omitempty"`
+	Line        int      `json:"line,omitempty"`
+	Message     string   `json:"message,omitempty"`
+	Evidence    string   `json:"evidence,omitempty"`    // readable verification evidence text (optional)
+	Screenshots []string `json:"screenshots,omitempty"` // browser screenshot references for UI verification
 }
 
 // FindingLines findings 明细行投影（上限 max 条防载荷膨胀；空=nil）。

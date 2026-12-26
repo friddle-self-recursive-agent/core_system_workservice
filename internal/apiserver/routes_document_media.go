@@ -30,6 +30,12 @@ func withDocumentAccess(d *deps, next http.Handler) http.Handler {
 		}
 		subject := *subjectFrom(r, nil)
 		ctx := repository.WithDocumentAccess(r.Context(), subject.ID(), func(scope, action string) bool {
+			if scope == "global" {
+				// Global runtime evidence (Report/Judge) is not owned by a
+				// registered system scope; authorize it through the explicit
+				// global permission instead of failing ScopeSystem lookup.
+				return d.o.perm.Check(subject, "global", action, permission.ByRole) == nil
+			}
 			system, ok := d.sch.ScopeSystem(scope)
 			if !ok {
 				return false

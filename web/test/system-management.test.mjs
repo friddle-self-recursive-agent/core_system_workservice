@@ -340,3 +340,38 @@ test('deleted systems stay hidden by default, and parents show rolled-up child s
   assert.match(el.querySelector('[data-directory]').textContent,/gone/);
   assert.deepEqual(systemTreeOrder({parent:{parent:''},gone:{parent:'',state:'delete'}}).map(r=>r.name),['parent']);
 });
+
+test('system detail overview shows lifecycle, docs and recent reports instead of empty observation cards', async t => {
+  const data = {
+    systems: [{ name: 'alpha', scope: 'alpha', state: 'insync', stateReceipt: 'ChangePlan/alpha/p1', scopes: ['core'] }],
+    lifecycle: { states: [{ state: 'insync', label: '已同步' }], operations: [] },
+    plans: [{ receipt: 'ChangePlan/alpha/p1', operation: 'update', target: 'alpha', phase: 'Running',
+      stages: [
+        { kind: 'development', system: 'alpha', state: 'Succeeded', workflow: 'Workflow/media/ship', run: 7 },
+        { kind: 'verification', system: 'alpha', state: 'AwaitingEvidence', workflow: 'Workflow/media/ship', run: 8 },
+      ] }],
+    nodes: [{ id: 'ServiceDesc/alpha/alpha', kind: 'ServiceDesc', name: 'alpha', owner: 'alpha',
+      facts: ['goalRef = friddle/systems/alpha/docs/goal.md', 'descRef = friddle/systems/alpha/docs/design.md',
+        'schemeRef = SystemScheme/alpha/default'] }],
+  };
+  const { el, q } = await page(t, '?system=alpha', {
+    concepts: async () => ({ ok: true, data }),
+    systemFacets: async () => ({ ok: true, data: { systems: { alpha: { parent: '', children: [], scopes: ['core'] } } } }),
+    systemObservations: async () => ({ ok: true, data: { system: 'alpha', instances: [], metrics: [] } }),
+    workflowRunsPage: async () => ({ ok: true, data: { runs: [{ run: 7, workflow: 'ship', status: 'converged', title: '发布', involved: 'ChangePlan/alpha/p1', system: 'alpha' }], pages: 1 } }),
+    request: async (path) => path.startsWith('v1/work-reports')
+      ? { ok: true, data: { items: [{ kind: 'Report', scope: 'global', name: 'stage-abc', alias: '阶段报告 · 开发 · alpha · #7', run: 7 }] } }
+      : { ok: false },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(q('[data-overview-lifecycle]').textContent, /开发/);
+  assert.match(q('[data-overview-lifecycle]').textContent, /1 \/ 2 阶段完成/);
+  assert.equal(q('[data-overview-lifecycle] a[href="#/wf/ship/r/8"]')?.getAttribute('href'), '#/wf/ship/r/8');
+  assert.match(q('[data-overview-docs]').textContent, /目标文档/);
+  assert.match(q('[data-overview-docs]').textContent, /设计文档/);
+  assert.match(q('[data-overview-docs] a[href*="designdoc"]').getAttribute('href'), /friddle/);
+  assert.match(q('[data-overview-recent]').textContent, /阶段报告 · 开发 · alpha · #7/);
+  assert.match(q('[data-overview-recent]').textContent, /发布/);
+  assert.match(q('[data-overview-observations]').textContent, /暂无实例心跳与系统指标回执/);
+  assert.equal(q('[data-overview-observations]').querySelectorAll('.sm-observations').length, 0);
+});

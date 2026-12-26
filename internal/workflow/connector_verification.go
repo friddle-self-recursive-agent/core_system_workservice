@@ -18,17 +18,62 @@ type ConnectorVerification struct {
 	Run         int64            `json:"run"`
 	Plan        string           `json:"plan"`
 	Revision    string           `json:"revision"`
-	Checks      []struct {
-		ID             string `json:"id"`
-		Passed         bool   `json:"passed"`
-		EvidenceSHA256 string `json:"evidenceSha256"`
-	} `json:"checks"`
+	Checks      []ConnectorCheck `json:"checks"`
+}
+
+// ConnectorCheck is one machine-verified criterion. Evidence and Screenshots
+// are optional human-readable additions; old verifiers that only send the
+// evidence digest remain valid.
+type ConnectorCheck struct {
+	ID             string   `json:"id"`
+	Passed         bool     `json:"passed"`
+	EvidenceSHA256 string   `json:"evidenceSha256"`
+	Evidence       string   `json:"evidence,omitempty"`
+	Screenshots    []string `json:"screenshots,omitempty"`
 }
 
 var (
 	evidenceHash = regexp.MustCompile("^[a-f0-9]{64}$")
 	checkName    = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 )
+
+func cleanCheckEvidence(raw string) (string, error) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "", nil
+	}
+	if len([]rune(text)) > 4000 || strings.ContainsRune(text, 0) {
+		return "", fmt.Errorf("invalid verification evidence text")
+	}
+	return text, nil
+}
+
+func cleanCheckScreenshots(items []string) ([]string, error) {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	if len(items) > 12 {
+		return nil, fmt.Errorf("too many verification screenshots")
+	}
+	out := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, raw := range items {
+		ref := strings.TrimSpace(raw)
+		if ref == "" || seen[ref] {
+			continue
+		}
+		if len(ref) > 2048 || strings.ContainsAny(ref, "\r\n\x00") {
+			return nil, fmt.Errorf("invalid verification screenshot reference")
+		}
+		if !strings.HasPrefix(ref, "https://") && !strings.HasPrefix(ref, "http://") &&
+			!strings.HasPrefix(ref, "/") && !strings.HasPrefix(ref, "file://") {
+			return nil, fmt.Errorf("unsupported verification screenshot reference")
+		}
+		seen[ref] = true
+		out = append(out, ref)
+	}
+	return out, nil
+}
 
 // Require every configured check, a pinned artifact, and the current system plan.
 // No generic command evaluation or substitution for an existing Verifying gate.
@@ -72,6 +117,14 @@ func (r *RunLog) recordConnectorChecks(start RunRecord, node NodeView, proof *Co
 		if !checkName.MatchString(c.ID) || seen[c.ID] || (!reject && !c.Passed) || !evidenceHash.MatchString(c.EvidenceSHA256) {
 			return fmt.Errorf("invalid or failed verification evidence")
 		}
+		evidence, err := cleanCheckEvidence(c.Evidence)
+		if err != nil {
+			return err
+		}
+		screenshots, err := cleanCheckScreenshots(c.Screenshots)
+		if err != nil {
+			return err
+		}
 		seen[c.ID] = true
 		severity := "pass"
 		if c.Passed {
@@ -80,7 +133,10 @@ func (r *RunLog) recordConnectorChecks(start RunRecord, node NodeView, proof *Co
 			severity = "error"
 			v.ErrorFindings++
 		}
-		v.Findings = append(v.Findings, VerifyFinding{Rule: c.ID, Severity: severity, Message: "evidence sha256=" + c.EvidenceSHA256})
+		v.Findings = append(v.Findings, VerifyFinding{
+			Rule: c.ID, Severity: severity, Message: "evidence sha256=" + c.EvidenceSHA256,
+			Evidence: evidence, Screenshots: screenshots,
+		})
 	}
 	if reject {
 		if v.ErrorFindings == 0 {

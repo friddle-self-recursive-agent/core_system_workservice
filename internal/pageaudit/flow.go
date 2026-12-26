@@ -10,8 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -179,12 +177,15 @@ func runFlow(ctx context.Context, b *Browser, flow FlowSpec, idx int, dir string
 	}
 	steps := make([]FlowStepEvidence, 0, len(flow.Steps))
 	stepRoutes := make([]string, 0, len(flow.Steps))
+	flowRoutes := make([]string, 0, len(flow.Steps))
 	screenshots := make([]string, 0, len(flow.Steps))
 	images := make([]string, 0, len(flow.Steps))
+	shotErrors := make([]string, 0)
 
 	for j, st := range flow.Steps {
 		route := strings.TrimSpace(st.Route)
 		stepRoutes = append(stepRoutes, route)
+		flowRoutes = append(flowRoutes, route)
 		ev := FlowStepEvidence{Step: j + 1, Route: route, Expect: strings.TrimSpace(st.Expect)}
 
 		if route != "" {
@@ -211,24 +212,23 @@ func runFlow(ctx context.Context, b *Browser, flow FlowSpec, idx int, dir string
 		m.Server = resolveServerState(ctx, route, in, deps, logf)
 		ev.Metrics = m
 
-		png, serr := b.Screenshot(ctx, in.Width, in.Height, in.FullPage)
-		if serr == nil && len(png) > 0 {
-			name := fmt.Sprintf("flow-%02d-%s-step%02d-%s.png", idx+1, slug(flowName), j+1, slug(route))
-			path := filepath.Join(dir, name)
-			if werr := os.WriteFile(path, png, 0o644); werr == nil {
-				ev.Screenshot = path
-				screenshots = append(screenshots, path)
-			} else {
-				logf("page-audit 动线截图落盘失败（%s）: %v", path, werr)
-			}
+		name := fmt.Sprintf("flow-%02d-%s-step%02d-%s.png", idx+1, slug(flowName), j+1, slug(route))
+		png, shotPath, shotErr := saveScreenshot(ctx, b, dir, name, in)
+		if shotErr == nil {
+			ev.Screenshot = shotPath
+			screenshots = append(screenshots, shotPath)
 			images = append(images, base64.StdEncoding.EncodeToString(png))
-		} else if serr != nil {
-			logf("page-audit 动线 %s 第 %d/%d 屏截图失败 %s: %v", flowName, j+1, len(flow.Steps), route, serr)
+		} else {
+			logf("page-audit 动线 %s 第 %d/%d 屏截图失败 %s: %v", flowName, j+1, len(flow.Steps), route, shotErr)
+			shotErrors = append(shotErrors, fmt.Sprintf("%s：%v", route, shotErr))
 		}
 		steps = append(steps, ev)
 	}
 
 	ruleF := FlowRuleFindingsForKind(flow, steps, in.AuditKind)
+	if len(shotErrors) > 0 {
+		ruleF = append(ruleF, missingScreenshotFinding(strings.Join(flowRoutes, " → "), fmt.Errorf("%s", strings.Join(shotErrors, "；"))))
+	}
 	vlmVerdict := "evidence_missing"
 	var vlmF []JudgeFinding
 	if !in.NoVLM && deps.Judge != nil && len(images) > 0 {

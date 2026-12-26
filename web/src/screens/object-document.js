@@ -9,6 +9,7 @@ const layeredKinds = new Set([
 ]);
 
 const proseKeys = new Map([
+  ['alias', '名称'],
   ['summary', '摘要'], ['description', '说明'], ['body', '内容'], ['acceptance', '验收条件'], ['impact', '影响'],
 ]);
 
@@ -36,7 +37,7 @@ export function objectDocumentOf(content, presentation = '') {
 
 export function objectTitleOf(document, fallback) {
   const root = document.metadata || {};
-  const title = root.spec?.title || root.metadata?.title || root.title;
+  const title = root.spec?.alias || root.spec?.title || root.metadata?.title || root.title;
   return typeof title === 'string' && title.trim() ? title.trim() : fallback;
 }
 

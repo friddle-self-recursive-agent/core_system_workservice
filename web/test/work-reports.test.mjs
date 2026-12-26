@@ -61,6 +61,16 @@ test('builtin restore writes to the same object with the live version, and inher
   assert.equal(calls.length,1);
 });
 
+test('report rows display the readable alias while preserving the object link', () => {
+  const row = { kind: 'Report', scope: 'global', name: 'stage-0123456789abcdef', resourceVersion: 2,
+    alias: '阶段报告 · 开发 · commerce · #2205', title: '阶段报告 · 开发 · commerce · #2205',
+    category: 'run', summary: '开发阶段完成', system: 'commerce' };
+  const html = reportRow(row, 0, 'work-traces');
+  assert.match(html, /阶段报告 · 开发 · commerce · #2205/);
+  assert.match(html, /obj\/Report\/global\/stage-0123456789abcdef/);
+  assert.doesNotMatch(html, />stage-0123456789abcdef</);
+});
+
 test('workspace run pages respect server ordering and do not merge out-of-scope snapshots',async t=>{
   const {app,window}=consoleDom(t);
   const controller=new window.AbortController();

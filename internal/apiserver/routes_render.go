@@ -15,9 +15,11 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/render"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
 
 // renderGetter ObjectSource → render.Getter 适配（repo.Object 不携带 labels——labels 由对象原文现读）。
@@ -137,10 +139,28 @@ func registerRenderRoutes(d *deps, mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("GET /v1/assets/", func(w http.ResponseWriter, r *http.Request) {
-		// 白名单根：Option 注入优先；缺省出厂根（daily-page-audit 截图落盘根）。
-		roots := d.o.assetRoots
+		// Whitelist roots: explicit deployment roots first, then the configured
+		// page-audit evidence directory (or its default temp location) so browser
+		// screenshots recorded in VerifyReport/AcceptanceDoc can be opened by the
+		// reporting UI.
+		roots := append([]string{}, d.o.assetRoots...)
 		if len(roots) == 0 {
 			roots = []string{render.DefaultAssetRoot}
+		}
+		evidenceDir := ""
+		if d.sch != nil {
+			evidenceDir = strings.TrimSpace(d.sch.FacesOver(scheme.FacesConfig{}).PageAuditDir)
+		}
+		if strings.HasPrefix(evidenceDir, "~") {
+			if home, err := os.UserHomeDir(); err == nil {
+				evidenceDir = filepath.Join(home, strings.TrimPrefix(evidenceDir, "~"))
+			}
+		}
+		if evidenceDir == "" {
+			evidenceDir = filepath.Join(os.TempDir(), "page-audit")
+		}
+		if filepath.IsAbs(evidenceDir) {
+			roots = append(roots, evidenceDir)
 		}
 		raw := strings.TrimPrefix(r.URL.Path, "/v1/assets/")
 		abs, err := render.ResolveAssetPath(roots, raw)

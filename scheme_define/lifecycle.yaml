@@ -105,6 +105,7 @@ spec:
       storage: "global/reports/<name>.yaml | systems/<s>/reports/<name>.yaml"
       spec:
         type: '!string'
+        alias: '?string'
         system: '?string'
         target: '?string'
         source: '?string'

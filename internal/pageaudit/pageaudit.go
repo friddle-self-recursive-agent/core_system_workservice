@@ -386,6 +386,42 @@ func RuleFindings(m Metrics) []JudgeFinding {
 	return out
 }
 
+// saveScreenshot captures the current viewport/page and persists it before any
+// verdict is reported. A UI acceptance page without a persisted screenshot is
+// incomplete evidence, even if the rules and VLM would otherwise pass.
+func saveScreenshot(ctx context.Context, b *Browser, dir, name string, in Input) ([]byte, string, error) {
+	png, err := b.Screenshot(ctx, in.Width, in.Height, in.FullPage)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(png) == 0 {
+		return nil, "", fmt.Errorf("浏览器页面截图为空")
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, png, 0o644); err != nil {
+		return png, "", fmt.Errorf("浏览器页面截图落盘失败: %w", err)
+	}
+	return png, path, nil
+}
+
+func missingScreenshotFinding(route string, err error) JudgeFinding {
+	detail := "浏览器未产生可保存的页面截图"
+	if err != nil {
+		detail += "：" + err.Error()
+	}
+	if route != "" {
+		detail = "页面 " + route + "：" + detail
+	}
+	return JudgeFinding{
+		Dimension:  "evidence",
+		Severity:   "P1",
+		What:       "缺少浏览器页面截图",
+		Evidence:   detail,
+		DesignRef:  "rule/rule_ux.md#R-UX-4",
+		Acceptance: "UI 验收每个已打开的页面必须留存浏览器页面截图，作为可复核的视觉与功能证据",
+	}
+}
+
 // Run 执行一次审计（同步；返回报告对象 + 落盘截图路径）。
 func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 	logf := deps.Logf
@@ -529,6 +565,13 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		if lp := b.ProbeLogin(ctx); lp.Login {
 			page.Verdict = "fail"
 			page.Findings = []JudgeFinding{AuthMissingFinding(route, lp.LoginEvidence())}
+			_, shotPath, shotErr := saveScreenshot(ctx, b, dir, fmt.Sprintf("%02d-%s.png", i+1, slug(route)), in)
+			if shotErr == nil {
+				page.Screenshot = shotPath
+			} else {
+				logf("page-audit 登录页截图失败 %s: %v", route, shotErr)
+				page.Findings = append(page.Findings, missingScreenshotFinding(route, shotErr))
+			}
 			report.Spec.Pages = append(report.Spec.Pages, page)
 			countPage(&res, page)
 			logf("page-audit 第 %d 页 %s → 认证失败（登录页命中）", i+1, route)
@@ -542,22 +585,20 @@ func Run(ctx context.Context, in Input, deps Deps) (Result, error) {
 		if in.AuditKind != AuditKindVisual {
 			m.Server = resolveServerState(ctx, route, in, deps, logf)
 		}
-		png, serr := b.Screenshot(ctx, in.Width, in.Height, in.FullPage)
-		if serr == nil && len(png) > 0 {
-			name := fmt.Sprintf("%02d-%s.png", i+1, slug(route))
-			path := filepath.Join(dir, name)
-			if werr := os.WriteFile(path, png, 0o644); werr == nil {
-				page.Screenshot = path
-			} else {
-				logf("page-audit 截图落盘失败（%s）: %v", path, werr)
-			}
-		} else if serr != nil {
-			logf("page-audit 第 %d 页截图失败 %s: %v", i+1, route, serr)
+		name := fmt.Sprintf("%02d-%s.png", i+1, slug(route))
+		png, shotPath, shotErr := saveScreenshot(ctx, b, dir, name, in)
+		if shotErr == nil {
+			page.Screenshot = shotPath
+		} else {
+			logf("page-audit 第 %d 页截图失败 %s: %v", i+1, route, shotErr)
 		}
 
 		ruleF := []JudgeFinding{}
+		if page.Screenshot == "" {
+			ruleF = append(ruleF, missingScreenshotFinding(route, shotErr))
+		}
 		if m.TextLen >= 0 {
-			ruleF = RuleFindingsForKind(m, in.AuditKind)
+			ruleF = append(ruleF, RuleFindingsForKind(m, in.AuditKind)...)
 		}
 		vlmVerdict := "evidence_missing"
 		var vlmF []JudgeFinding

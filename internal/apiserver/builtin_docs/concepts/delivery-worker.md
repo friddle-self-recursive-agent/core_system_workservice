@@ -26,7 +26,7 @@ Linux 或 macOS 主机可以将 `connectors/agentcli/delivery-worker.py` 安装�
 
 ## 复验
 
-远程验证器沿用 ConnectorOps 的 `verificationOperation`。在原有 `verification.run/plan/revision/checks` 之外，返回本次 `inputDigest` 和 `proofs`。每条 proof 的 `criterion`、`owner`、`level` 对应单元配置，`checks` 引用本次成功且附带证据摘要的检查。联调还需要逐方核查业务回执后填写 `receipts`。
+远程验证器沿用 ConnectorOps 的 `verificationOperation`。在原有 `verification.run/plan/revision/checks` 之外，返回本次 `inputDigest` 和 `proofs`。每条 proof 的 `criterion`、`owner`、`level` 对应单元配置，`checks` 引用本次成功且附带证据摘要的检查。联调还需要逐方核查业务回执后填写 `receipts`。`checks` 还可附带 `evidence`（可读文字证据）和 `screenshots`（浏览器页面截图引用，支持 `https://`、`http://`、`file://` 或绝对路径）；UI 验收工作流必须返回浏览器页面截图，验收报告页会展示文字与截图，缺少截图的页面不会被视为完整 UI 验收证据。
 
 ```yaml
 criterion: ORDER-01

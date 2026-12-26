@@ -4,7 +4,8 @@ import { dimensions, mountResource } from './system-resources.js';
 import { planReason } from './plan-run-links.js';
 import { esc } from '../core/format.js';
 import { t } from '../core/i18n.js';
-import { listRoute } from '../core/paged-list.js';
+import { listQuery, listRoute } from '../core/paged-list.js';
+import { designDocRoute } from './design-navigation.js';
 import { activityLabel } from './system-activity.js';
 import { runStatusWord } from './run-identity.js';
 
@@ -109,11 +110,213 @@ export function systemEnvironmentsHtml(environments) {
       `data-env="${esc(e.name)}" title="${esc((e.docs || []).join('、'))}"`)).join('') + '</span></p>';
 }
 
+const stageKindLabels = { document:'文档', bootstrap:'初始化', development:'开发', operations:'维护', deployment:'发布', verification:'验收' };
+const stageStateLabels = { Succeeded:'已完成', Failed:'失败', Running:'执行中', Pending:'待执行', AwaitingEvidence:'待证据', AwaitingApproval:'待审批', SyncRequired:'待同步', Skipped:'已跳过' };
+const planOpLabels = { state:'切换系统状态', assist:'请求协助', sync:'反向同步', init:'初始化', import:'导入', update:'修改声明', refresh:'重新规划', publish:'发布', delete:'删除系统', replace:'替换 Provider', rename:'重命名系统' };
+const objectHref = ref => {
+  const parts = String(ref || '').trim().split('/');
+  return parts.length === 3 && parts.every(Boolean) ? '#/obj/' + parts.map(encodeURIComponent).join('/') : '';
+};
+function designRefHref(ref) {
+  const raw = String(ref || '').trim().replace(/^DesignDoc\//, '');
+  const slash = raw.indexOf('/');
+  if (slash <= 0 || slash >= raw.length - 1) return '';
+  return '#/' + designDocRoute({ repo: raw.slice(0, slash), path: raw.slice(slash + 1) });
+}
+function systemDocsOf(data, s) {
+  const node = (data.nodes || []).find(n => n && n.kind === 'ServiceDesc' && (n.name === s.name || n.owner === s.name));
+  const facts = {};
+  const refs = [];
+  for (const raw of node?.facts || []) {
+    const line = String(raw || '');
+    const at = line.indexOf('=');
+    if (at < 0) continue;
+    const key = line.slice(0, at).trim();
+    const value = line.slice(at + 1).trim();
+    if (!key || !value) continue;
+    if (key === 'docs') refs.push(value);
+    else facts[key] = value;
+  }
+  for (const ref of [facts.goalRef, facts.descRef]) if (ref) refs.push(ref);
+  const seen = new Set();
+  const docs = [];
+  for (const ref of refs) {
+    if (!ref || seen.has(ref)) continue;
+    seen.add(ref);
+    const base = ref.split('/').pop() || ref;
+    const label = base === 'goal.md' ? t('目标文档') : base === 'design.md' ? t('设计文档') : base === 'acceptance.md' ? t('验收文档') : base;
+    const href = designRefHref(ref);
+    if (href) docs.push({ ref, label, href });
+  }
+  return { node, facts, docs };
+}
+function stageRunHref(stage) {
+  const n = Number(stage?.run);
+  if (!Number.isSafeInteger(n) || n <= 0) return '';
+  const name = /^Workflow\/[^/]+\/([^/]+)$/.exec(String(stage.workflow || ''))?.[1]
+    || (/^[A-Za-z0-9._-]+$/.test(String(stage.workflow || '')) ? stage.workflow : '');
+  return name ? '#/wf/' + encodeURIComponent(name) + '/r/' + n : '#/workflows?run=' + n;
+}
+function planOverviewHtml(plan, s) {
+  if (!plan) return `<p class="small faint">${esc(t('暂无关联的变更计划'))}</p>`;
+  const stages = Array.isArray(plan.stages) ? plan.stages : [];
+  const done = stages.filter(st => st && st.state === 'Succeeded').length;
+  const pct = stages.length ? Math.round(done * 100 / stages.length) : 0;
+  const active = stages.find(st => st && st.run && Number(st.run) === Number(s.stageRun))
+    || stages.find(st => st && st.state && !['Succeeded','Skipped'].includes(st.state))
+    || stages.find(st => st && st.kind === s.stageKind);
+  const kind = active?.kind || s.stageKind || '';
+  const state = active?.state || s.stageState || '';
+  const walk = active || { run: s.stageRun, workflow: '' };
+  const href = stageRunHref(walk);
+  const runNo = Number(active?.run || s.stageRun || 0);
+  const stageText = [stageKindLabels[kind] || kind, stageStateLabels[state] || state].filter(Boolean).join(' · ');
+  const receipt = plan.receipt || s.stateReceipt || '';
+  const op = planOpLabels[plan.operation] || plan.operation || '';
+  const rows = [];
+  if (op || plan.target) rows.push(`<div class="sm-kv"><span>${esc(t('当前操作'))}</span><strong>${esc([op, plan.target].filter(Boolean).join(' · '))}</strong></div>`);
+  if (receipt) rows.push(`<div class="sm-kv"><span>${esc(t('当前计划'))}</span><strong><a class="lk" href="${esc(objectHref(receipt))}">${esc(plan.phase || s.planPhase || t('查看计划'))}</a></strong></div>`);
+  if (stageText || runNo > 0) rows.push(`<div class="sm-kv"><span>${esc(t('当前阶段'))}</span><strong>${esc(stageText || t('执行中'))}${runNo > 0 ? ' · ' + (href ? `<a class="lk" href="${esc(href)}">#${runNo}</a>` : '#' + runNo) : ''}</strong></div>`);
+  if (s.reason) rows.push(`<div class="sm-kv"><span>${esc(t('原因'))}</span><strong>${planReason(s.reason, stages)}</strong></div>`);
+  const issues = [...(plan.blockers || []).slice(0,3), ...(plan.warnings || []).slice(0,2)];
+  return `<dl class="sm-kv-list">${rows.join('')}</dl>` +
+    (stages.length ? `<div class="sm-progress" data-plan-progress><span>${esc(String(done))} / ${esc(String(stages.length))} ${esc(t('阶段完成'))}</span><progress class="sm-progress-track" value="${pct}" max="100" aria-label="${esc(t('阶段进度'))}"></progress></div>` +
+      `<div class="sm-stage-chips">${stages.map(st => `<span class="chip tiny ${st.state === 'Succeeded' ? 'ok' : st.state === 'Failed' ? 'danger' : 'mute'}" title="${esc(stageStateLabels[st.state] || st.state || '')}">${esc(stageKindLabels[st.kind] || st.kind || '')}</span>`).join('')}</div>` : '') +
+    (issues.length ? `<ul class="sm-plan-issues">${issues.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : '');
+}
+function systemOverviewHtml(data, s, plan, entry) {
+  const info = systemDocsOf(data, s);
+  const docs = info.docs.length
+    ? `<div class="sm-doc-links">${info.docs.map(doc => `<a class="lk" href="${esc(doc.href)}" title="${esc(doc.ref)}">${esc(doc.label)}</a>`).join('')}</div>`
+    : `<p class="small faint">${esc(t('暂未登记系统目标或设计文档'))}</p>`;
+  const scheme = info.facts.schemeRef
+    ? `<div class="sm-kv"><span>${esc(t('运行方案'))}</span><strong><a class="lk" href="${esc(objectHref(info.facts.schemeRef))}">${esc(info.facts.schemeRef.split('/').slice(-2).join('/'))}</a></strong></div>`
+    : '';
+  const serviceDescRef = info.node?.id || `ServiceDesc/${s.scope || (s.scopes || [])[0] || s.name}/${s.name}`;
+  return `<div class="sm-overview" data-system-overview>
+    <div class="sm-overview-grid">
+      <section class="sm-overview-card" data-overview-lifecycle>
+        <div class="sm-card-head"><h3>${esc(t('生命周期与当前计划'))}</h3>${plan?.receipt ? `<a class="small lk" href="${esc(objectHref(plan.receipt))}">${esc(t('查看计划'))} ↗</a>` : ''}</div>
+        ${planOverviewHtml(plan, s)}
+      </section>
+      <section class="sm-overview-card" data-overview-docs>
+        <div class="sm-card-head"><h3>${esc(t('系统文档'))}</h3><a class="small lk" href="${esc(objectHref(serviceDescRef))}">${esc(t('系统声明'))} ↗</a></div>
+        <dl class="sm-kv-list">
+          <div class="sm-kv"><span>${esc(t('服务描述'))}</span><strong><a class="lk" href="${esc(objectHref(serviceDescRef))}">${esc(s.name)}</a></strong></div>
+          ${scheme}
+        </dl>
+        ${docs}
+      </section>
+    </div>
+    <section class="sm-overview-card" data-overview-recent>
+      <div class="sm-card-head"><h3>${esc(t('最近运行与报告'))}</h3></div>
+      <div data-overview-recent-body><p class="small faint">${esc(t('正在读取…'))}</p></div>
+    </section>
+    <section class="sm-overview-card" data-overview-observations>
+      <div class="sm-card-head"><h3>${esc(t('实例与指标'))}</h3>
+        <div class="sm-obs-tools"><label>Scope <select class="inp" data-metric-scope><option value="">${esc(t('全部 Scope'))}</option>${options([...(s.scopes || []), ...(entry?.scope ? [entry.scope] : [])], entry?.scope || '')}</select></label><button class="btn btn-secondary sm" data-refresh-observations>${esc(t('刷新'))}</button></div>
+      </div>
+      <div data-observations aria-live="polite"><p class="small faint">${esc(t('正在读取实例与指标…'))}</p></div>
+    </section>
+  </div>`;
+}
+function runTimeWord(run) {
+  return runStatusWord(run);
+}
+async function loadOverviewRecent(host, api, s) {
+  if (!host?.isConnected) return;
+  const body = host.querySelector('[data-overview-recent-body]');
+  if (!body) return;
+  const [runsRes, reportsRes] = await Promise.all([
+    api.workflowRunsPage ? api.workflowRunsPage({ view:'workspace', system:s.name, limit:5 }).catch(() => null) : Promise.resolve(null),
+    api.request ? api.request(listQuery('v1/work-reports', { system:s.name, kind:'Report', limit:5 })).catch(() => null) : Promise.resolve(null),
+  ]);
+  if (!host.isConnected) return;
+  const runs = (runsRes?.ok ? runsRes.data?.runs || [] : []).filter(run => !run.system || run.system === s.name).slice(0, 4);
+  const reports = (reportsRes?.ok ? reportsRes.data?.items || [] : []).filter(row => row && row.kind === 'Report').slice(0, 5);
+  const runRows = runs.length ? runs.map(run => {
+    const path = `#/wf/${encodeURIComponent(run.workflow)}/r/${Number(run.run)}`;
+    const status = String(run.status || '');
+    return `<div class="sm-recent-row"><a class="lk" href="${path}">#${Number(run.run)} ${esc(run.title || run.workflow || t('运行'))}</a>` +
+      `<span class="chip tiny ${status === 'failed' ? 'danger' : /converged|ok|success|done/.test(status) ? 'ok' : 'acc'}">${esc(runTimeWord(run))}</span>` +
+      `${String(run.involved || '').startsWith('ChangePlan/') ? `<a class="small lk" href="${path}?tab=acceptance">${esc(t('验收报告'))} ↗</a>` : ''}</div>`;
+  }).join('') : `<p class="small faint">${esc(t('暂无相关运行'))}</p>`;
+  const reportRows = reports.length ? reports.map(row => {
+    const label = row.alias || row.title || row.name;
+    const href = '#/obj/' + ['Report', row.scope || 'global', row.name].map(encodeURIComponent).join('/');
+    return `<div class="sm-recent-row"><a class="lk" href="${href}">${esc(label)}</a>` +
+      `${row.run ? `<a class="small lk" href="#/workflows?run=${Number(row.run)}">#${Number(row.run)} ↗</a>` : ''}</div>`;
+  }).join('') : `<p class="small faint">${esc(t('暂无运行时报告'))}</p>`;
+  body.innerHTML = `<div class="sm-recent-cols">
+    <div><h4>${esc(t('最近运行'))}</h4>${runRows}<a class="small lk" href="#/workflows?system=${encodeURIComponent(s.name)}">${esc(t('全部运行'))} ↗</a></div>
+    <div><h4>${esc(t('最近报告'))}</h4>${reportRows}<a class="small lk" href="#/work-traces?system=${encodeURIComponent(s.name)}">${esc(t('全部工作报告'))} ↗</a></div>
+  </div>`;
+}
+function bindSystemOverview(panel, api, data, s, entry) {
+  const host = panel.querySelector('[data-system-overview]');
+  if (!host) return;
+  const select = host.querySelector('[data-metric-scope]');
+  const obsHost = host.querySelector('[data-observations]');
+  let readings = null;
+  const drawObservations = () => {
+    if (!readings || !obsHost) return;
+    const value = select?.value || '';
+    const match = x => !value || x.scope === value;
+    const services = (readings.instances || []).filter(match);
+    const samples = (readings.metrics || []).filter(match);
+    const when = v => v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString() : '—';
+    if (!services.length && !samples.length) {
+      obsHost.innerHTML = `<p class="sm-obs-empty small faint">${esc(t('此范围暂无实例心跳与系统指标回执'))}</p>`;
+      return;
+    }
+    let html = '<div class="sm-observations">';
+    if (services.length) {
+      html += `<section><h4>${esc(t('实例与心跳'))}</h4>` + services.map(i =>
+        `<div class="sm-row"><strong>${esc(i.name)}</strong><small>${esc(i.scope)}</small>
+          <span>${esc(i.phase || t('状态未知'))}</span><span>${i.fresh ? t('心跳正常') : i.lastHeartbeat ? t('心跳过期') : t('暂无心跳')}</span>
+          <small>${esc(when(i.lastHeartbeat))}</small></div>`).join('') + '</section>';
+    }
+    if (samples.length) {
+      html += `<section><h4>${esc(t('系统指标'))}</h4>` + samples.map(m =>
+        `<div class="sm-row"><strong>${esc(m.name)}</strong>
+          <small>${esc(m.scope)}${m.instance ? ' · ' + esc(m.instance) : ''}</small><b>${Number.isFinite(m.value) ? esc(String(m.value)) : esc(t('暂无样本'))}</b>
+          ${m.at ? `<small>${esc(when(m.at))}</small>` : ''}</div>`).join('') + '</section>';
+    }
+    html += '</div>';
+    obsHost.innerHTML = html;
+  };
+  const loadReadings = async (preferredScope = '') => {
+    if (!obsHost || typeof api.systemObservations !== 'function') {
+      if (obsHost) obsHost.innerHTML = `<p class="sm-obs-empty small faint">${esc(t('暂无实例与指标接口'))}</p>`;
+      return;
+    }
+    const result = await api.systemObservations(s.name).catch(() => null);
+    if (!host.isConnected) return;
+    if (!result?.ok || result.data?.system !== s.name) {
+      obsHost.innerHTML = `<p class="small faint">${esc(t('运行状态读取失败，请刷新重试。'))}</p>`;
+      return;
+    }
+    readings = { instances: result.data.instances || [], metrics: result.data.metrics || [] };
+    if (select) {
+      const scopes = sortedNames([...readings.instances.map(i => i.scope), ...readings.metrics.map(m => m.scope), ...(s.scopes || [])]);
+      const current = scopes.includes(preferredScope) ? preferredScope : scopes.includes(select.value) ? select.value : '';
+      select.innerHTML = `<option value="">${esc(t('全部 Scope'))}</option>${options(scopes, current)}`;
+      select.value = current;
+    }
+    drawObservations();
+  };
+  if (select) select.onchange = drawObservations;
+  const refresh = host.querySelector('[data-refresh-observations]');
+  if (refresh) refresh.onclick = () => { void loadReadings(select?.value || ''); };
+  void loadReadings(entry?.scope || '');
+  void loadOverviewRecent(host, api, s);
+}
+
 export function systemDetail(s, entry, rules, plan, operations) {
   const next = rules?.find(r=>r.state===s.state)?.next || [];
   const route = tab => url({...filters(entry),system:s.name,tab});
   const tab = entry.tab || 'overview';
-  const tabs = { ...dimensions, overview:['运行状态','concepts'], plans:['变更计划','tasks'],
+  const tabs = { ...dimensions, overview:['系统概览','concepts'], plans:['变更计划','tasks'],
     workflows:['相关工作流','workflow-design'], reports:['运行记录','workflows'], workReports:['工作报告','report'] };
   const sections = [['系统',['overview','documents','plans','workflows','proposals']],
     ['关联对象',['providers','agents','aliases','pools','secrets']],
@@ -224,31 +427,7 @@ export async function bindDetail(root,api,data,s,entry) {
   if(entry.tab==='reports') return reports(panel,api,s);
   const key = entry.tab === 'workReports' ? 'reports' : entry.tab;
   if (Object.hasOwn(dimensions,key)) return mountResource(panel, api, key, {system:s.name,nodes:data.nodes});
-  panel.innerHTML='<p>正在读取实例与指标…</p>';
-  const result=await api.systemObservations?.(s.name).catch(()=>null);
-  if(!result?.ok || result.data?.system!==s.name) {
-    panel.textContent='运行状态读取失败，请刷新重试。';return;
-  }
-  const {instances=[],metrics=[]}=result.data;
-  const scopes=sortedNames([...instances.map(i=>i.scope),...metrics.map(m=>m.scope)]);
-  const current=scopes.includes(entry.scope) ? entry.scope : '';
-  panel.innerHTML=`<div class="cg-bar"><h3>运行状态</h3><span></span><label>指标 Scope
-    <select class="inp" data-metric-scope><option value="">全部 Scope</option>${options(scopes,current)}</select></label><button class="btn btn-secondary sm" data-refresh-observations>刷新状态</button></div>
-    <div data-observations aria-live="polite"></div>`;
-  const select=panel.querySelector('select');
-  const draw=()=>{
-    const match=x=>!select.value||select.value===x.scope;
-    const services=instances.filter(match);
-    const samples=metrics.filter(match);
-    const when=v=>v && Number.isFinite(Date.parse(v)) ? new Date(v).toLocaleString() : '—';
-    panel.querySelector('[data-observations]').innerHTML=`<div class="sm-observations"><section><h4>实例与心跳</h4>${
-      services.map(i=>`<div class="sm-row"><strong>${esc(i.name)}</strong><small>${esc(i.scope)}</small>
-        <span>${esc(i.phase || '状态未知')}</span><span>${i.fresh?'心跳正常':i.lastHeartbeat?'心跳过期':'暂无心跳'}</span>
-        <small>${esc(when(i.lastHeartbeat))}</small></div>`).join('') || '<p class="faint">此范围暂无实例回执。</p>'}
-      </section><section><h4>系统指标</h4>${samples.map(m=>`<div class="sm-row"><strong>${esc(m.name)}</strong>
-        <small>${esc(m.scope)}${m.instance?' · '+esc(m.instance):''}</small><b>${Number.isFinite(m.value)?esc(String(m.value)):'暂无样本'}</b>
-        ${m.at?`<small>${esc(when(m.at))}</small>`:''}</div>`).join('') || '<p class="faint">此范围未接入系统指标。</p>'}</section></div>`;
-  };
-  panel.querySelector('[data-refresh-observations]').onclick=()=>bindDetail(root,api,data,s,{...entry,scope:select.value});
-  select.onchange=draw;draw();
+  const activePlan = (data.plans || []).find(p=>p.receipt===s.stateReceipt);
+  panel.innerHTML = systemOverviewHtml(data, s, activePlan, entry);
+  bindSystemOverview(panel, api, data, s, entry);
 }

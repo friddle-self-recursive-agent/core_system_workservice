@@ -19,6 +19,7 @@ const captions = new Map(Object.entries({
   avoidRepeatFix: '避免重复修复', statusWriteback: '回写状态', bugDocPolicy: '缺陷文档策略',
   cleanTempBugDoc: '清理临时缺陷文档', targetPhaseOnConverge: '收敛后的阶段', postActions: '后续操作',
   reports: '报告',
+  alias: '别名',
   title: '标题', description: '说明', summary: '摘要', enabled: '启用', trigger: '触发条件',
   triggers: '触发条件', nodes: '执行节点', steps: '执行步骤', phases: '阶段', initial: '初始阶段',
   transitions: '流转规则', edges: '连线', name: '名称', phase: '阶段', unit: '执行方式',

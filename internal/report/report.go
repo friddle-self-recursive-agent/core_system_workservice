@@ -46,6 +46,7 @@ const (
 // lifecycle pipeline.
 type Spec struct {
 	Type      string         `json:"type" yaml:"type"`
+	Alias     string         `json:"alias,omitempty" yaml:"alias,omitempty"`
 	System    string         `json:"system,omitempty" yaml:"system,omitempty"`
 	Target    string         `json:"target,omitempty" yaml:"target,omitempty"`
 	Source    string         `json:"source,omitempty" yaml:"source,omitempty"`
@@ -79,6 +80,9 @@ type Writer interface {
 
 // Body renders a Report object.
 func Body(scope, name string, spec Spec) *repository.Object {
+	if strings.TrimSpace(spec.Alias) == "" {
+		spec.Alias = AliasOf(spec)
+	}
 	if spec.CreatedAt == "" {
 		spec.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
@@ -102,6 +106,7 @@ func Parse(raw []byte) (Spec, bool) {
 	}
 	spec := doc.Spec
 	spec.Type = strings.TrimSpace(spec.Type)
+	spec.Alias = strings.TrimSpace(spec.Alias)
 	spec.System = strings.TrimSpace(spec.System)
 	spec.Target = strings.TrimSpace(spec.Target)
 	spec.Source = strings.TrimSpace(spec.Source)
@@ -119,6 +124,9 @@ func Parse(raw []byte) (Spec, bool) {
 	if spec.Run < 0 {
 		spec.Run = 0
 	}
+	if spec.Alias == "" {
+		spec.Alias = AliasOf(spec)
+	}
 	return spec, true
 }
 
@@ -135,6 +143,222 @@ var validType = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
 // ValidType reports whether a report type name is safe for object naming.
 func ValidType(t string) bool { return validType.MatchString(strings.TrimSpace(t)) }
 
+// TypeLabel returns the human-readable report kind used in aliases.
+func TypeLabel(typ string) string {
+	switch strings.TrimSpace(typ) {
+	case TypeDiff:
+		return "文档差异"
+	case TypeBug:
+		return "缺陷报告"
+	case TypeAssistant:
+		return "协作报告"
+	case TypePrecheck:
+		return "预验报告"
+	case TypeAcceptance:
+		return "验收报告"
+	case TypeStage:
+		return "阶段报告"
+	case TypeState:
+		return "状态报告"
+	case TypeConvergence:
+		return "收敛报告"
+	case TypeStatus:
+		return "状态汇总"
+	default:
+		if typ = strings.TrimSpace(typ); typ != "" {
+			return typ
+		}
+		return "报告"
+	}
+}
+
+func aliasWord(word string, labels map[string]string) string {
+	word = strings.TrimSpace(word)
+	if label, ok := labels[strings.ToLower(word)]; ok {
+		return label
+	}
+	return word
+}
+
+var stageAliasWords = map[string]string{
+	"document": "文档", "bootstrap": "初始化", "development": "开发",
+	"deployment": "发布", "verification": "验收", "operations": "运维",
+}
+
+var statusAliasWords = map[string]string{
+	"succeeded": "已完成", "success": "已完成", "passed": "通过", "pass": "通过",
+	"failed": "失败", "fail": "失败", "error": "失败", "blocked": "受阻",
+	"running": "运行中", "pending": "待执行", "waiting": "等待中", "skipped": "跳过",
+	"insync": "已同步", "syncing": "同步中", "outofsync": "未同步",
+	"design": "设计中", "disable": "已停用", "predelete": "待删除",
+	"delete": "已删除", "depending": "等待协助", "awaitingevidence": "待证据",
+	"committed": "已提交", "converged": "已收敛", "completed": "已完成",
+}
+
+func aliasTarget(target string) string {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return ""
+	}
+	if parts := strings.Split(target, "/"); len(parts) > 0 {
+		if base := strings.TrimSpace(parts[len(parts)-1]); base != "" {
+			return base
+		}
+	}
+	return target
+}
+
+func aliasInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case uint64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+func clipAlias(text string, limit int) string {
+	text = strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
+	if text == "" || limit <= 0 {
+		return text
+	}
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
+}
+
+// AliasOf returns a stable human-readable label for a report. Explicit aliases
+// win; otherwise the alias is derived from the structured identity so older
+// reports without spec.alias are still readable without a data migration.
+func AliasOf(s Spec) string {
+	if alias := clipAlias(s.Alias, 100); alias != "" {
+		return alias
+	}
+	label := TypeLabel(s.Type)
+	system := strings.TrimSpace(s.System)
+	target := strings.TrimSpace(s.Target)
+	parts := make([]string, 0, 4)
+	runPart := ""
+	if s.Run > 0 {
+		runPart = "#" + strconv.FormatInt(s.Run, 10)
+	}
+	switch s.Type {
+	case TypeDiff:
+		path := ""
+		added, removed := 0, 0
+		if s.Diff != nil {
+			if v, ok := s.Diff["path"].(string); ok {
+				path = strings.TrimSpace(v)
+			}
+			added = aliasInt(s.Diff["added"])
+			removed = aliasInt(s.Diff["removed"])
+		}
+		if path == "" {
+			path = aliasTarget(target)
+		}
+		if path != "" {
+			parts = append(parts, aliasTarget(path))
+		} else if system != "" {
+			parts = append(parts, system)
+		}
+		if added > 0 || removed > 0 {
+			parts = append(parts, fmt.Sprintf("+%d/-%d", added, removed))
+		}
+	case TypeStage:
+		if stage := aliasWord(s.Stage, stageAliasWords); stage != "" {
+			parts = append(parts, stage)
+		}
+		if system == "" {
+			system = aliasTarget(target)
+		}
+		if system != "" {
+			parts = append(parts, system)
+		}
+		if runPart != "" {
+			parts = append(parts, runPart)
+		}
+		state := strings.TrimPrefix(s.Action, "stage:")
+		if s.Action == "run" || strings.EqualFold(s.Outcome, "running") {
+			parts = append(parts, "运行中")
+		} else if state != "" {
+			parts = append(parts, aliasWord(state, statusAliasWords))
+		} else if s.Outcome != "" {
+			parts = append(parts, aliasWord(s.Outcome, statusAliasWords))
+		}
+	case TypeAcceptance, TypePrecheck:
+		if system != "" {
+			parts = append(parts, system)
+		}
+		if runPart != "" {
+			parts = append(parts, runPart)
+		}
+		if s.Outcome != "" && !(s.Type == TypePrecheck && strings.EqualFold(s.Outcome, "running")) {
+			parts = append(parts, aliasWord(s.Outcome, statusAliasWords))
+		}
+	case TypeState, TypeConvergence, TypeStatus:
+		if system != "" {
+			parts = append(parts, system)
+		} else if target != "" {
+			parts = append(parts, aliasTarget(target))
+		}
+		if s.Outcome != "" {
+			parts = append(parts, aliasWord(s.Outcome, statusAliasWords))
+		}
+	case TypeAssistant:
+		if system != "" {
+			parts = append(parts, system)
+		}
+		if action := strings.TrimSpace(s.Action); action != "" {
+			parts = append(parts, aliasWord(action, statusAliasWords))
+		}
+		if source := strings.TrimSpace(s.Source); source != "" {
+			parts = append(parts, "来源 "+source)
+		}
+	default:
+		if system != "" {
+			parts = append(parts, system)
+		} else if target != "" {
+			parts = append(parts, aliasTarget(target))
+		}
+		if runPart != "" {
+			parts = append(parts, runPart)
+		}
+		if s.Outcome != "" {
+			parts = append(parts, aliasWord(s.Outcome, statusAliasWords))
+		}
+		if len(parts) == 0 && strings.TrimSpace(s.Summary) != "" {
+			parts = append(parts, s.Summary)
+		}
+	}
+	parts = uniqueAliasParts(parts)
+	if len(parts) == 0 {
+		return clipAlias(label, 100)
+	}
+	return clipAlias(label+" · "+strings.Join(parts, " · "), 100)
+}
+
+func uniqueAliasParts(parts []string) []string {
+	seen := make(map[string]bool, len(parts))
+	out := parts[:0]
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" || seen[part] {
+			continue
+		}
+		seen[part] = true
+		out = append(out, part)
+	}
+	return out
+}
+
 // Validate rejects malformed reports while keeping types extensible.
 func ValidateSpec(s Spec) error {
 	if !ValidType(s.Type) {
@@ -142,6 +366,9 @@ func ValidateSpec(s Spec) error {
 	}
 	if strings.TrimSpace(s.Summary) == "" {
 		return errors.New("报告需要摘要 summary")
+	}
+	if len([]rune(strings.TrimSpace(s.Alias))) > 160 {
+		return errors.New("报告别名过长（最多 160 字符）")
 	}
 	return nil
 }

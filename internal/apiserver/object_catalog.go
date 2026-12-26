@@ -9,6 +9,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -375,6 +376,14 @@ func catalogFields(kind string, content []byte) (catalogMeta, map[string]any, ma
 		m.title, _ = root["title"].(string)
 	}
 	m.summary, _ = spec[schemelib.CatalogFieldSummary].(string)
+	if kind == schemelib.KindReport {
+		if rs, ok := report.Parse(content); ok {
+			m.title = rs.Alias
+			m.summary = rs.Summary
+			m.target = rs.Target
+			m.run = int(rs.Run)
+		}
+	}
 	if kind == schemelib.KindDocumentDiff {
 		m.target, _ = spec[schemelib.DocumentDiffFieldTarget].(string)
 		m.run, _ = spec[schemelib.DocumentDiffFieldRun].(int)

@@ -85,7 +85,10 @@ func ParseDoc(o *repository.Object) *Doc {
 		d.Digest = providerDigest(root)
 	}
 	if d.Title == "" && o.Kind == schemelib.KindReport {
-		d.Title = scalarOf(spec, schemelib.ReportFieldType)
+		d.Title = scalarOf(spec, schemelib.ReportFieldAlias)
+		if d.Title == "" {
+			d.Title = scalarOf(spec, schemelib.ReportFieldType)
+		}
 	}
 	d.Trace = traceIn(container, root)
 	// bundle 入口五上游指针（R-TYPE-4 / concepts/scheme.md §5 规则 9）：仅 Scheme 对象解析

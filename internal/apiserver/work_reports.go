@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -18,6 +19,7 @@ type workReport struct {
 	Scope           string                  `json:"scope"`
 	Name            string                  `json:"name"`
 	ResourceVersion int64                   `json:"resourceVersion,omitempty"`
+	Alias           string                  `json:"alias,omitempty"`
 	Title           string                  `json:"title,omitempty"`
 	Summary         string                  `json:"summary,omitempty"`
 	Target          string                  `json:"target,omitempty"`
@@ -46,6 +48,21 @@ func reportCategory(kind string) string {
 		return "verification"
 	case schemelib.KindWorkflowPlan, "PlanDoc":
 		return "plan"
+	default:
+		return "other"
+	}
+}
+
+func reportSpecCategory(spec report.Spec) string {
+	switch spec.Type {
+	case report.TypeDiff:
+		return "diff"
+	case report.TypeBug:
+		return "bug"
+	case report.TypeAcceptance, report.TypePrecheck:
+		return "verification"
+	case report.TypeState, report.TypeConvergence, report.TypeStage, report.TypeAssistant, report.TypeStatus:
+		return "run"
 	default:
 		return "other"
 	}
@@ -125,7 +142,7 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 	add := func(row workReport) {
 		row.System = owner(row.System)
 		facets.add(row.Scope, row.workFields)
-		if !row.matches(scopeFilters, row.Scope) || !pagination.Matches(q.Get("q"), row.Name, row.Title, row.Summary, row.Workflow, row.Unit, row.Target, row.Status, row.System, strings.Join(row.Tags, " ")) {
+		if !row.matches(scopeFilters, row.Scope) || !pagination.Matches(q.Get("q"), row.Name, row.Alias, row.Title, row.Summary, row.Workflow, row.Unit, row.Target, row.Status, row.System, strings.Join(row.Tags, " ")) {
 			return
 		}
 		kinds[row.Kind]++
@@ -176,6 +193,9 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 		if d.sch.ReadAdmitted(schemelib.KindVerifyReport) {
 			names[schemelib.KindVerifyReport] = true
 		}
+		if d.sch.ReadAdmitted(schemelib.KindReport) {
+			names[schemelib.KindReport] = true
+		}
 		for _, kind := range slices.Sorted(maps.Keys(names)) {
 			if slices.Contains([]string{"DesignDoc", schemelib.KindProposal, schemelib.KindSessionLog, "Secret", "AttentionReport", "Event"}, kind) {
 				continue
@@ -197,6 +217,30 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 				ref := o.Kind + "/" + o.Scope + "/" + o.Name
 				row := workReport{workFields: meta, Kind: o.Kind, Scope: o.Scope, Name: o.Name, ResourceVersion: o.ResourceVersion,
 					Title: m.title, Summary: m.summary, Target: m.target, Run: int64(m.run)}
+				if o.Kind == schemelib.KindReport {
+					if spec, ok := report.Parse(o.Content); ok {
+						row.Alias = spec.Alias
+						row.Title = spec.Alias
+						row.Summary = spec.Summary
+						row.Target = spec.Target
+						if spec.Run > 0 {
+							row.Run = spec.Run
+						}
+						row.System = workValue(spec.System, row.System)
+						row.Category = reportSpecCategory(spec)
+						row.Stage = spec.Stage
+						row.Status = spec.Outcome
+						if spec.Action != "" && spec.Action != "stage:"+spec.Outcome {
+							row.Unit = spec.Action
+						}
+						if spec.Type != "" {
+							tag := "report:" + strings.ToLower(spec.Type)
+							if !slices.Contains(row.Tags, tag) {
+								row.Tags = append(row.Tags, tag)
+							}
+						}
+					}
+				}
 				if row.Run == 0 {
 					row.Run = byArtifact[ref]
 				}

@@ -41,8 +41,8 @@ const rowViews = {
   secrets: r => [r.name, r.providers || [], listRoute('secrets',{name:r.name}), r.updatedAt],
   proposals: r => [r.title || r.name, [r.name,r.status], listRoute('proposals/' + encodeURIComponent(r.name),{scope:r.scope}),r.createdAt],
   events: r => [r.type, [r.involved,r.source,r.scope], 'event/' + encodeURIComponent(r.eventId),r.ts,r.level],
-  reports: r => [r.title || r.name || r.workflow, [r.kind,r.system,r.unit,r.run ? '#' + r.run : ''],
-    r.run ? (r.workflow ? 'wf/' + encodeURIComponent(r.workflow) + '/r/' + Number(r.run) : listRoute('workflows',{run:r.run})) : object(r),
+  reports: r => [r.alias || r.title || r.name || r.workflow, [r.kind,r.system,r.unit,r.run ? '#' + r.run : ''],
+    r.kind === 'Report' ? object(r) : r.run ? (r.workflow ? 'wf/' + encodeURIComponent(r.workflow) + '/r/' + Number(r.run) : listRoute('workflows',{run:r.run})) : object(r),
     r.startedAt,r.status || r.category],
   sessions: r => [r.node || r.name, [r.workflow,r.run ? '#' + r.run : '',r.scope],docRoute('SessionLog',r.scope,r.name),r.capturedAt,r.status || r.phase],
 };

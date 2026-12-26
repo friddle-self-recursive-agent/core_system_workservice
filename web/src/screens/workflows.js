@@ -25,7 +25,7 @@ import { executionLocationHtml, executionSourceText, relatedRelease, repairFollo
 import { isTerminalRun, wfApiRows } from './workflow-parts.js';
 import { focusQuestionOrigin } from './question-origin.js';
 import { runAcceptanceIndexHtml } from './run-acceptance-index.js';
-import { planReportHtml, readPlanRunReport, reportHeading } from './plan-run-report.js';
+import { planReportHtml, readPlanRunReport, readRunEvidenceDocs, reportHeading } from './plan-run-report.js';
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { runGrantedInLedger } from './approvals-model.js';
 import { listScreen, deleteRunFlow } from './workflow-list-screen.js';
@@ -87,6 +87,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const stamp = hashOf();
   const reportPage = new URLSearchParams(stamp.split('?')[1]).get('tab') === 'acceptance';
   let planReport;
+  let acceptanceDocs = [];
   let traceError = false;
   el.innerHTML = '<div class="view-inner run-detail" data-run-detail></div>';
   const shell = el.querySelector('[data-run-detail]');
@@ -131,7 +132,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     if (reportPage && !planRun) {
       shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
         esc(tr('返回运行')) + ' #' + runNo + '</a>' + runChatLink(run, runTrace) + '</div>' +
-        runAcceptanceIndexHtml(run, runTrace, traceError);
+        runAcceptanceIndexHtml(run, runTrace, traceError, acceptanceDocs);
       for (const row of shell.querySelectorAll('[data-run-section]')) {
         if (open.has(row.dataset.runSection)) row.open = true;
       }
@@ -357,7 +358,13 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         paint();
         if (reportPage) return;
       }
-      if (reportPage) return;
+      if (reportPage) {
+        const docs = await readRunEvidenceDocs(ctx.api, snapshot).catch(() => []);
+        if (!current() || snapshot !== runTrace) return;
+        acceptanceDocs = docs;
+        paint();
+        return;
+      }
       readChildren();
       void readReleaseFollowup();
       if (!wfDecl) {

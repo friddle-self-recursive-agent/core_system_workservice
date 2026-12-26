@@ -11,7 +11,7 @@ const t = key=>esc(tr(key));
 const labels = {run:'运行结果',success:'运行成功',development:'开发',verified:'验收通过',verification:'验收报告',diff:'差异',bug:'缺陷',plan:'工作计划',other:'其他'};
 const groups = {success:'result',development:'result',verified:'result',verification:'category',diff:'category',bug:'category',run:'category'};
 const href = params=>'#/'+esc(listRoute(route,params));
-const obj = (kind,scope,name,from)=>`<a class="lk" href="#/${esc(listRoute(objRoute(kind,scope,name),{from}))}">${esc(name)}</a>`;
+const obj = (kind,scope,name,from,label)=>`<a class="lk" href="#/${esc(listRoute(objRoute(kind,scope,name),{from}))}" title="${esc(kind+'/'+scope+'/'+name)}">${esc(label || name)}</a>`;
 const external = (url,label)=>/^https?:\/\//i.test(url||'') ?
   `<a class="lk" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label);
 
@@ -37,7 +37,7 @@ export function reportRow(row, index, from) {
   const status=run ? `<span class="chip tiny ${row.success?'ok':'warn'}">${esc(runStatusWord(row))}</span>` : '';
   const verify=run ? `<span class="chip tiny ${row.verified?'ok':row.verification==='blocked'?'warn':'mute'}">
     ${t(row.verified?'验收通过':row.verification==='blocked'?'验收未通过':'暂无验收证据')}</span>`:'';
-  const title=run ? esc(row.title || row.unit || '') : obj(row.kind,row.scope,row.name,from);
+  const title=run ? esc(row.title || row.unit || '') : obj(row.kind,row.scope,row.name,from,row.alias || row.title || row.name);
   const evidence=[
     ...(row.pages ? [[['pages','页面'],['ok','通过'],['fail','失败']].filter(([k])=>Number.isInteger(row.pages[k]))
       .map(([k,name])=>t(name)+' '+row.pages[k]).join(' · ')] : []),
@@ -48,7 +48,7 @@ export function reportRow(row, index, from) {
   ];
   return `<li class="workspace-list-row work-report">
     <div><div class="work-meta">${status}${verify}${runLink(row)}<b>${title}</b>${run?'':esc(row.kind)}</div>
-      ${row.title&&!run?`<div>${esc(row.title)}</div>`:''}
+      ${row.title&&!run&&row.title!==row.alias?`<div>${esc(row.title)}</div>`:''}
       <div class="work-meta small faint">${workLabels(row)}${row.startedAt?esc(fmtAbs(row.startedAt)):''}</div>
       ${row.unit||row.stage?`<div class="small">${esc([row.stage,row.unit].filter(Boolean).join(' · '))}</div>`:''}
       ${row.target?`<div class="small">${esc(row.target)}</div>`:''}
