@@ -5,13 +5,15 @@ import (
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"gopkg.in/yaml.v3"
 )
 
 // DesignDescription holds the metadata displayed outside the document body.
 type DesignDescription struct {
-	StorageSystem                                                  string
-	Title, Summary, Scope, System, SystemGroup, DocType, ParentRef string
-	Tags                                                           []Tag
+	StorageSystem                                                            string
+	Title, Summary, Scope, System, SystemGroup, DocType, ParentRef, DocScope string
+	Environments                                                             []string
+	Tags                                                                     []Tag
 }
 
 var designInlineLink = regexp.MustCompile(`!?\[([^\]]+)\]\([^\n)]*\)`)
@@ -28,6 +30,11 @@ func DescribeDesignDoc(path string, content []byte) DesignDescription {
 		desc.SystemGroup = scalarIn(meta, root, "system_group")
 		desc.DocType = scalarIn(meta, root, "docType")
 		desc.ParentRef = scalarIn(meta, root, "parentRef")
+		desc.DocScope = scalarIn(meta, root, "docScope")
+		if desc.DocScope == "" {
+			desc.DocScope = scalarIn(meta, root, "documentScope")
+		}
+		desc.Environments = scalarListIn(meta, root)
 		for _, key := range []string{"description", "summary", "digest"} {
 			if summary := scalarIn(meta, root, key); summary != "" {
 				desc.Summary = summary
@@ -110,4 +117,37 @@ func DesignBody(content []byte) []byte {
 		}
 	}
 	return content
+}
+
+func scalarListIn(c1, c2 *yaml.Node) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(v string) {
+		v = strings.ToLower(strings.TrimSpace(v))
+		if v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for _, c := range []*yaml.Node{c1, c2} {
+		for _, key := range []string{"environment", "environments"} {
+			n := mapGet(c, key)
+			if n == nil {
+				continue
+			}
+			switch n.Kind {
+			case yaml.ScalarNode:
+				for _, part := range strings.Split(n.Value, ",") {
+					add(part)
+				}
+			case yaml.SequenceNode:
+				for _, item := range n.Content {
+					if item != nil && item.Kind == yaml.ScalarNode {
+						add(item.Value)
+					}
+				}
+			}
+		}
+	}
+	return out
 }

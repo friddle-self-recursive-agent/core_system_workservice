@@ -13,6 +13,10 @@ import (
 
 const WorkflowRunPolicy = lifecycle.WorkflowRunPolicy
 
+// SyncFlowPolicy is the RuleScheme controlling deterministic SystemLoop
+// admission, maxSyncing, queue ordering and wave gates.
+const SyncFlowPolicy = lifecycle.SyncFlowPolicyName
+
 // Policy overrides may reference a workflow in their own scope, their registered group or a shared
 // global definition. A disabled or broken override must never widen the route.
 func checkOneShotRef(owner, group, ref string) error {

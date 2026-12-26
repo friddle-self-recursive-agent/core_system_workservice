@@ -10,6 +10,7 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -29,6 +30,16 @@ type designCatalogRow struct {
 	Scopes        []string       `json:"scopes,omitempty"`
 	Group         string         `json:"system_group,omitempty"`
 	ReferenceOnly bool           `json:"referenceOnly,omitempty"`
+	// Unified document version/status model (see internal/docstatus).
+	Status          string   `json:"status,omitempty"`
+	EffectiveStatus string   `json:"effectiveStatus,omitempty"`
+	BaseStatus      string   `json:"baseStatus,omitempty"`
+	Version         string   `json:"version,omitempty"`
+	Draft           bool     `json:"draft,omitempty"`
+	DraftUpdatedAt  string   `json:"draftUpdatedAt,omitempty"`
+	DraftBaseSha    string   `json:"draftBaseSha,omitempty"`
+	DocScope        string   `json:"docScope,omitempty"`
+	Environments    []string `json:"environments,omitempty"`
 	// Disabled 停用态（侧车 disabled: true）：缺省不进目录与搜索，只在 disabled=1 / includeDisabled=1 时出现。
 	Disabled                        bool         `json:"disabled,omitempty"`
 	Parent                          *designLink  `json:"parent,omitempty"`
@@ -73,8 +84,9 @@ func catalogDocBytes(doc *docrepo.Doc) []byte {
 
 func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) designCatalogRow {
 	desc := contextidx.DescribeRepoDesignDoc(file.Repo, file.Path, content.Body)
+	snap := docstatus.SnapshotOf(desc.DocType, string(content.Sidecar), file.Sha, false, "", "", desc.Environments...)
 	row := designCatalogRow{storageSystem: desc.StorageSystem, File: file, Title: desc.Title, DocType: desc.DocType, Summary: desc.Summary, Scope: desc.Scope,
-		System: desc.System, Group: desc.SystemGroup, ReferenceOnly: scheme.IsReferenceDoc(desc.DocType), ReadOnly: file.Repo == builtinDesignRepo && !file.BuiltinEditable}
+		System: desc.System, Group: desc.SystemGroup, ReferenceOnly: snap.ReferenceOnly, ReadOnly: file.Repo == builtinDesignRepo && !file.BuiltinEditable}
 	row.parentKey, _ = docrepo.ParentKey(file.Repo, desc.ParentRef)
 	parts := strings.Split(file.Path, "/")
 	if row.Group == "" && len(parts) > 2 && parts[0] == "systems" {
@@ -105,6 +117,7 @@ func designCatalogueRow(file docrepo.File, content docrepo.CatalogContent) desig
 			row.Scope = "global"
 		}
 	}
+	row.applySnapshot(snap)
 	side, _ := repository.ReadSidecarMetadata(string(content.Sidecar))
 	row.Disabled = side.Disabled
 	var front repository.SidecarMetadata
@@ -143,7 +156,21 @@ func designOnlyDisabled(q url.Values) bool {
 	return q.Get("disabled") == "1" && q.Get("includeDisabled") != "1"
 }
 
-func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, sch *scheme.Scheme, facets systemFacets) {
+func (r *designCatalogRow) applySnapshot(snap docstatus.Snapshot) {
+	r.Status = snap.Status
+	r.EffectiveStatus = snap.EffectiveStatus
+	r.BaseStatus = snap.BaseStatus
+	r.Version = snap.Version
+	r.Draft = snap.Draft
+	r.DraftUpdatedAt = snap.DraftUpdatedAt
+	r.DraftBaseSha = snap.DraftBaseSha
+	r.DocScope = snap.DocScope
+	r.Environments = snap.Environments
+	r.ReferenceOnly = snap.ReferenceOnly
+	r.Disabled = snap.Disabled
+}
+
+func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDocs, files []docrepo.File, sch *scheme.Scheme, facets systemFacets, drafts ...DraftStaging) {
 	q := r.URL.Query()
 	page, err := pagination.Parse(q, "design-catalogue")
 	if err != nil {
@@ -151,6 +178,10 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 		return
 	}
 	contents := readDesignCatalogContents(r.Context(), docs, files)
+	var draftStore DraftStaging
+	if len(drafts) > 0 {
+		draftStore = drafts[0]
+	}
 	rows := make([]designCatalogRow, 0, len(files))
 	types := map[string]int{}
 	scopes, systems, tags := map[string]int{}, map[string]int{}, map[string]int{}
@@ -163,6 +194,12 @@ func serveDesignCatalogue(w http.ResponseWriter, r *http.Request, docs DesignDoc
 	includeDisabled, onlyDisabled := designIncludeDisabled(q), designOnlyDisabled(q)
 	for _, file := range files {
 		row := designCatalogueRow(file, contents[file])
+		if draftStore != nil {
+			if has, updatedAt, baseSha := draftInfoOf(draftStore, file.Repo, file.Path); has {
+				snap := docstatus.SnapshotOf(row.DocType, string(contents[file].Sidecar), file.Sha, true, updatedAt, baseSha, row.Environments...)
+				row.applySnapshot(snap)
+			}
+		}
 		if (!includeDisabled && row.Disabled) || (onlyDisabled && !row.Disabled) {
 			continue
 		}

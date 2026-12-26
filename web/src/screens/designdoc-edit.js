@@ -24,6 +24,7 @@ import { documentRefs, referenceRowsHtml } from './design-relations.js';
 import { bindReferencePreviews } from './reference-preview.js';
 export { refsOfDoc } from './design-relations.js';
 import { withDesignOrigin } from './design-navigation.js';
+import { docStatusBadge, docVersionBadge, docScopeBadge, docEnvironmentBadges } from './design-status.js';
 
 const view = { focus: '' }; // left | chat | ''（视图态，非业务状态）
 const FOCUS_KEY = 'ddedit-focus';
@@ -139,6 +140,7 @@ export function shellHtml(repo, path, focus, draftSession, chatSession) {
       btnGo(tr('← 返回设计文档'), back, { variant: 'ghost', attrs: 'data-dde-back' })) +
     '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><b>' + esc(tr('原文件')) + '</b>' +
+        '<span class="ddedit-status" data-dde-status></span>' +
         '<div class="ddedit-actions">' +
         '<button type="button" class="btn btn-secondary sm" data-dde-edit disabled>' + esc(tr('手动修改')) + '</button>' +
         '<button type="button" class="btn btn-ghost sm" data-dde-history disabled>' + esc(tr('查看历史')) + '</button>' +
@@ -171,6 +173,8 @@ function syncLeftOverflow(scroller) {
 function paintSides(el, ctx, repo, path, data) {
   const content = String((data && data.content) || '');
   const sha = String((data && data.sha) || '');
+  const statusSlot = el.querySelector('[data-dde-status]');
+  if (statusSlot) statusSlot.innerHTML = docStatusBadge(data || {}) + ' ' + docVersionBadge(data || {}) + (data?.docScope ? ' ' + docScopeBadge(data) : '') + (data?.environments?.length ? ' ' + docEnvironmentBadges(data) : '');
   const left = el.querySelector('[data-dde-left]');
   if (left) {
     left.innerHTML = originalHtml(content, sha);

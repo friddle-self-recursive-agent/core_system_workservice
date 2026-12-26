@@ -1,5 +1,9 @@
 # Rule规则 · 可导入规则
 
+`RuleScheme/<作用域>/sync_flow_policy` 用 `spec.syncFlow` 控制确定性同步流程：`maxSyncing`（缺省 1）、`order`（`fifo`/`name`）与 `waves`（`{id, title, targets, systemGroup, maxSyncing, gate}`；`gate` 可为 `all_insync` 或 `integration_acceptance`，后者要求已通过验收报告）。系统、系统组可覆盖全局规则。流程控制全部由 Scheme 与 Go 调度器计算，不调用 Agent/LLM；`workflow_run_policy` 的工作流阶段并发限制仍独立生效。
+
+- **sync_flow_policy**：`RuleScheme/<系统|组|global>/sync_flow_policy` 的 `spec.syncFlow` 声明同步准入与波次门禁。`maxSyncing` 限制同时同步的系统数（缺省 1）；`waves` 按顺序定义目标、组、并发和门禁，未匹配的系统进入最后逐系统波次。等待中的系统合并待同步修订，不派发阶段；满足门禁与名额后提升为 `syncing`。
+
 `RuleScheme/global/workflow_run_policy` 可用 `spec.systemGroupLimits` 分组限制 SystemLoop 并发。每项填一个唯一的 `systemGroup` 和正整数 `maxConcurrent`。例如 `[{systemGroup: example, maxConcurrent: 5}]` 使该组最多同时执行五个阶段。未列出的组沿用现有调度规则。降低上限时已派发的工作继续，空位恢复后再受理新阶段。普通一次性任务和其他系统组不占该组名额。
 
 [规则设计](#/agent-design?tab=rule) 使用对象 `RuleScheme`（`spec.type: rule`，旧对象省略 `type` 同样兼容；人话标题「Rule规则」），把多份说明和机器可检查的约束保存为一个版本化对象。只需要解释背景时，在工作方案的 refRules 直接引用文档。需要复用限制时，通过 imports 导入规则方案，两者可以同时使用。

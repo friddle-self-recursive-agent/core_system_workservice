@@ -1238,6 +1238,7 @@
 
 /* Design document source editor and reusable revision viewer. */
 .cc-app .ddedit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.cc-app .ddedit-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin-inline-start: var(--sp-2); }
 .cc-app .ddedit-manual:not([hidden]) { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 12px; }
 .cc-app .ddedit-manual textarea { flex: 1 1 auto; min-height: 120px; resize: none; width: 100%; font-size: 13px; line-height: 1.65; }
 .cc-app .ddedit-manual [data-dc-diff] { overflow: auto; max-height: 48%; }

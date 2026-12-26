@@ -68,6 +68,9 @@ type Doc struct {
 	baseImportance int      `json:"-"`                    // 声明分（合成前基准——经验项重投影用，不写回正文）
 	Level          string   `json:"-"`                    // L0..L4 层级声明（L0 宪法保底 95）
 	HumanScore     *int     `json:"-"`                    // ？0–100 界面人工评分；nil=未评分
+	ReferenceOnly  bool     `json:"referenceOnly,omitempty"`
+	DocScope       string   `json:"docScope,omitempty"`
+	Environments   []string `json:"environments,omitempty"`
 	Tags           []Tag    `json:"tags,omitempty"`
 	Keywords       []string `json:"-"` // 标题/摘要关键词（切好的索引字段；S_kw 用，不外投）
 	Digest         string   `json:"digest,omitempty"`

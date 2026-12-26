@@ -25,6 +25,7 @@ spec:
         source: ?object
         workflowInputs: ?object
         workflows: ?object
+        environments: "?[]{name: !string, docs: ?[]string, docRef: ?string, status: ?string}"
       relations:
         binds: Provider
         dispatches: Workflow
@@ -67,8 +68,11 @@ spec:
         impact: ?[]string
         operation: '!string'
         ref: ?ref
+        reports: ?[]string
         schemeRef: ?ref
         target: '!string'
+        wave: ?string
+        environments: ?[]object
       status:
         phase: string
         runs: '[]string'
@@ -96,6 +100,28 @@ spec:
         workflowScope: '?string'
       status: {}
       designRef: concepts/system-lifecycle.md
+    - kind: Report
+      builtin: false
+      storage: "global/reports/<name>.yaml | systems/<s>/reports/<name>.yaml"
+      spec:
+        type: '!string'
+        system: '?string'
+        target: '?string'
+        source: '?string'
+        run: '?int'
+        plan: '?string'
+        loop: '?string'
+        stage: '?string'
+        action: '?string'
+        revision: '?string'
+        outcome: '?string'
+        verdict: '?string'
+        summary: '!string'
+        evidence: '?[]string'
+        diff: '?object'
+        createdAt: '?string'
+      status: {}
+      designRef: concepts/changeplan.md
     - kind: Doc
       builtin: true
       storage: systems/<s>/documents/<name>.yaml | systems/<s>/instances/<i>/documents/<name>.yaml

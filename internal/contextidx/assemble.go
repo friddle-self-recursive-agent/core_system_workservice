@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -23,13 +24,15 @@ import (
 // #208-B 三要素：注入形态升级为 id+title+brief——agent 拿到 id/title/brief 后可用
 // context.find 只读工具调全文，不靠猜。
 type ChunkRef struct {
-	Kind  string  `json:"kind"`
-	Scope string  `json:"scope,omitempty"`
-	Name  string  `json:"name"`
-	Title string  `json:"title,omitempty"`
-	Brief string  `json:"brief,omitempty"`
-	Score float64 `json:"score,omitempty"`
-	Why   string  `json:"why,omitempty"`
+	Kind          string  `json:"kind"`
+	Scope         string  `json:"scope,omitempty"`
+	Name          string  `json:"name"`
+	Title         string  `json:"title,omitempty"`
+	Brief         string  `json:"brief,omitempty"`
+	Score         float64 `json:"score,omitempty"`
+	Why           string  `json:"why,omitempty"`
+	ReferenceOnly bool    `json:"referenceOnly,omitempty"`
+	DocScope      string  `json:"docScope,omitempty"`
 }
 
 // MemoryItem session 记忆召回行（session_writeback 投影同形——调用方从存储层取）。
@@ -164,6 +167,15 @@ func DeriveTags(text string) []string {
 }
 
 // hitRefs TopK 检索 → 锚行（截断 k，复用 Find 的确定性排序；#208-B 附 title+brief）。
+var promptSecretKV = regexp.MustCompile(`(?i)((?:api[_-]?key|apikey|access[_-]?token|auth[_-]?token|secret|password|passwd|token|密码|口令)\s*[:=：]\s*["']?)([A-Za-z0-9._~+/=-]{6,})`)
+
+func redactPromptText(s string) string {
+	if s == "" {
+		return s
+	}
+	return promptSecretKV.ReplaceAllString(s, "${1}[REDACTED]")
+}
+
 func hitRefs(ix *Index, q FindQuery, k int) []ChunkRef {
 	hits := ix.Find(q)
 	if len(hits) > k {
@@ -172,7 +184,8 @@ func hitRefs(ix *Index, q FindQuery, k int) []ChunkRef {
 	out := make([]ChunkRef, 0, len(hits))
 	for _, h := range hits {
 		out = append(out, ChunkRef{Kind: h.Doc.Kind, Scope: h.Doc.Scope, Name: h.Doc.Name,
-			Title: anchorTitle(h.Doc), Brief: briefOf(h.Doc.Digest), Score: Round1(h.Score), Why: h.Why})
+			Title: redactPromptText(anchorTitle(h.Doc)), Brief: briefOf(redactPromptText(h.Doc.Digest)), Score: Round1(h.Score), Why: h.Why,
+			ReferenceOnly: h.Doc.ReferenceOnly, DocScope: h.Doc.DocScope})
 	}
 	return out
 }
@@ -208,6 +221,9 @@ func docTypeConcepts(ix *Index, docTypes []string, perType int) []ChunkRef {
 		}
 		seen[dt] = true
 		for _, r := range hitRefs(ix, FindQuery{Q: dt, K: perType}, perType) {
+			if r.ReferenceOnly {
+				continue
+			}
 			ln := strings.ToLower(r.Name)
 			if strings.Contains(ln, strings.ToLower(dt)) || r.Score >= 20 {
 				out = append(out, r)
@@ -222,6 +238,9 @@ func docTypeConcepts(ix *Index, docTypes []string, perType int) []ChunkRef {
 func ruleRefs(ix *Index, k int) []ChunkRef {
 	var out []ChunkRef
 	for _, r := range hitRefs(ix, FindQuery{Q: "rule ux doc eng", K: k * 3}, k*3) {
+		if r.ReferenceOnly {
+			continue
+		}
 		ln := strings.ToLower(r.Name)
 		if strings.Contains(ln, "rule") || strings.Contains(ln, "ux") || strings.Contains(ln, "eng") {
 			out = append(out, r)
@@ -266,10 +285,26 @@ func buildPrompt(p *Pack) string {
 	if p.Degraded {
 		b.WriteString("（索引缺席或零命中——降级装配，不编造内容）\n")
 	}
-	if len(p.Chunks) > 0 {
+	var docs, refs []ChunkRef
+	for _, c := range p.Chunks {
+		if c.ReferenceOnly {
+			refs = append(refs, c)
+		} else {
+			docs = append(docs, c)
+		}
+	}
+	if len(docs) > 0 {
 		b.WriteString("【相关文档·id 标题 简述】\n")
-		for _, c := range p.Chunks {
+		for _, c := range docs {
 			b.WriteString("- ")
+			b.WriteString(anchorWord("", c))
+			b.WriteString("\n")
+		}
+	}
+	if len(refs) > 0 {
+		b.WriteString("【参考资料（仅参考，不是需求或验收依据）·id 标题 简述】\n")
+		for _, c := range refs {
+			b.WriteString("- [仅参考] ")
 			b.WriteString(anchorWord("", c))
 			b.WriteString("\n")
 		}

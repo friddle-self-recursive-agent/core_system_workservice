@@ -2,7 +2,7 @@ apiVersion: core/v1
 kind: SystemLifecycleScheme
 metadata: {scope: builtin, name: default}
 spec:
-  inputs: [DesignDoc, Doc, ServiceDesc, ServiceInstance, SystemScheme, ChangeScheme, Workflow, Provider, Capability, ConnectorOps, Agent, Ref, WorkScheme, AgentWorkScheme, SessionScheme, MemoryMode, MemoryScheme, RuleScheme, Repository]
+  inputs: [DesignDoc, Doc, ServiceDesc, ServiceInstance, SystemScheme, ChangeScheme, Workflow, Provider, Capability, ConnectorOps, Agent, Ref, WorkScheme, AgentWorkScheme, SessionScheme, MemoryMode, MemoryScheme, RuleScheme, Repository, Report]
   referenceDocTypes: [ReferenceDoc]
   documentApproval: {unit: batch, decision: allow, maxFiles: 100}
   initial: design
@@ -16,13 +16,13 @@ spec:
       label: 设计中
       execution: none
       onChange: draft
-      next: [syncing, disable, predelete]
+      next: [syncing, waiting, disable, predelete]
       description: 可编辑和预览，首次同步须确认计划。
     - state: insync
       label: 已同步
       execution: normal
       onChange: plan
-      next: [syncing, disable]
+      next: [waiting, syncing, disable]
       description: 允许业务流程。文档提交后，计划可回读工作流引用的文档。先生成计划，再按策略审批执行。
     - state: syncing
       action: 发起同步
@@ -36,7 +36,7 @@ spec:
       label: 未同步
       execution: none
       onChange: retry
-      next: [syncing, design, disable]
+      next: [waiting, syncing, design, disable]
       description: 查看失败原因，新的输入提交后按最新版本重新生成计划。
     - state: depending
       label: 等待协助
@@ -45,6 +45,12 @@ spec:
       next: [syncing, disable]
       outcomes: [syncing, insync, outofsync]
       description: 依赖其他系统协助指定版本。期间暂停新任务，协助完成后按最新输入重新规划。
+    - state: waiting
+      label: 等待同步中
+      execution: none
+      onChange: queue
+      next: [syncing, disable, design, outofsync]
+      description: 合并待同步修订并按队列等待名额，不派发阶段运行。
     - state: disable
       action: 停用
       label: 已停用

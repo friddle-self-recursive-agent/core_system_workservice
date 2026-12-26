@@ -14,10 +14,11 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 
 | 当前状态 | 管理员可选的下一态 | 收到系统变更 | 新业务任务 |
 | --- | --- | --- | --- |
-| design 设计中 | syncing、disable、predelete | 保存声明和文档，可预览计划 | 禁止 |
-| insync 已同步 | syncing、disable | 生成 ChangePlan，按策略批准 Apply | 允许 |
+| design 设计中 | syncing、waiting、disable、predelete | 保存声明和文档，可预览计划 | 禁止 |
+| insync 已同步 | waiting、syncing、disable | 生成 ChangePlan，按策略批准 Apply | 允许 |
 | syncing 同步中 | disable | 同一对象保留最新版本，等待当前运行结束再规划 | 仅允许当前计划派发 |
-| outofsync 未同步 | syncing、design、disable | 留存失败原因；新输入提交后按最新版本重新规划 | 禁止 |
+| waiting 等待同步中 | syncing、disable、design、outofsync | 合并待同步修订与最新版本，记录队列位置与波次，不派发阶段运行 | 禁止 |
+| outofsync 未同步 | waiting、syncing、design、disable | 留存失败原因；新输入提交后按最新版本重新规划 | 禁止 |
 | depending 等待协助 | syncing、disable | 记录协助依赖与版本，等待依赖版本完成 | 禁止 |
 | disable 已停用 | design、syncing、predelete | 保存变更，恢复时重新规划 | 暂停 |
 | predelete 待删除 | disable、delete | 冻结声明，核查外部依赖 | 禁止 |
@@ -26,6 +27,31 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 只有引擎能把 syncing 归结为 insync 或 outofsync。审批等待、具体阶段和运行编号在 ChangePlan 上显示。等待审批仍是 syncing。停用会阻止新派发，已交给外部系统的任务可能继续执行。恢复和重试都按最新输入重新规划，旧回执不能继续批准。
 
 删除采用两次独立确认。运行中的系统先停用，再进入待删除。设计中可直接进入待删除。存在跨系统引用时阻止最终删除。delete 是逻辑终态，保留登记、历史和外部资源。仓库与数据清理属于单独的管理动作。
+
+
+## 确定性同步流程（waiting、队列与波次）
+
+同步流程控制完全由 Scheme 声明与 Go 确定性代码完成，不调用 Agent 或 LLM 决定状态：谁先同步、谁等待、何时放行、波次门禁都由 `sync_flow_policy` 规则与调度器计算。
+
+- `RuleScheme/<作用域>/sync_flow_policy`（作用域可为系统、系统组或 global）的 `spec.syncFlow` 声明：
+  - `maxSyncing`：同一时间允许处于 `syncing` 的系统数，缺省 1（一次一个）。
+  - `order`：`fifo`（按入队次序，缺省）或 `name`。
+  - `waves`：按顺序执行的波次，每项 `{id, title, targets, systemGroup, maxSyncing, gate}`。`targets` 可写系统名、系统组名或 `*`，`systemGroup` 匹配系统组；`gate` 取 `all_insync`（前序波次全部 `insync`）或 `integration_acceptance`（还需存在通过的 `AcceptanceReport` 运行时报告）；未匹配任何波次的系统进入最后的逐系统波次（每次一个）。
+- 新的文档修订、批量变更、refresh 或波次启动先进入 `waiting`：该状态保存合并后的待同步修订（`systemLoop.pending`）、最新版本、队列位置和波次（`wave`），不生成阶段也不派发运行。同一系统在等待期间收到多个修订会合并到同一等待计划，不产生并行计划。
+- 调度器（由 reconcile/调度接口确定性触发）按 `maxSyncing`、波次门禁与队列顺序把 `waiting` 提升为 `syncing`，生成一份携带全部合并修订、报告引用、波次与环境标注的 ChangePlan 并按既有审批/阶段流程执行；同一系统同一时间只有一份生效计划，旧等待计划标记为 Superseded。
+- 系统进入 `insync` 或 `outofsync` 时释放同步名额，等待队列继续准入。该名额与 `workflow_run_policy` 的工作流阶段并发、系统组并发限制相互独立。
+
+## 运行时报告（Report）与状态变更
+
+运行时报告是 run/plan/loop 级产物（如 `DiffReport`、`BugReport`、`AssistantReport`、`PrecheckReport`、`AcceptanceReport`、`StageReport`、`StateReport`、`ConvergenceReport`，类型可扩展），只有证据与触发作用，没有文档版本/状态，也不是最终文档。每份报告记录类型、所属系统、目标、来源、run、plan、loop、阶段、修订、结果/判定、摘要、证据与差异摘要。
+
+- 文档 apply 生成 `DiffReport`（相对原生效版本的差异、增删计数与版本锚）；文档更新/apply → DiffReport → 系统状态变化 → 工作流执行 → 预检/验收报告 → `insync` 收敛，这条链路中的每一步都有报告留证。
+- 状态变更由报告驱动或留证：ChangePlan 用 `spec.reports` 引用报告，不维护第二套报告状态；工作流阶段开始/完成、失败、阻塞、复验与收敛都会写入对应报告并关联 plan/run/loop；`BugReport` 可直接驱动目标系统生成变更计划；`AssistantReport` 驱动 `depending`/恢复并关联计划；`AcceptanceReport` 可作为波次集成门禁。
+- 通过 `POST /v1/system/lifecycle/report` 或 `POST /v1/apply` 写入 `kind: Report`；相同身份重复提交幂等。报告与任务、运行、计划、循环相互可追溯。报告不携带文档正文或凭据。
+
+## 环境文档与环境状态
+
+一个系统仍只有一套状态机；多环境信息作为系统状态与 ChangePlan 的标注（`environments`）：每项包含环境名、`status`（`synced`/`pending`）与引用文档列表。环境相关文档（如 dev/test/prod 说明、测试环境与账号密码等 devops 范围参考文档）通过 `environment`/`environments` 元数据归属环境，文档可以是 reference/disabled 等状态；ChangePlan 会引用这些环境文档。判定口径：存在与某环境匹配的可用（有效或参考）环境文档，即视为该环境同步完成（`synced`）；缺少匹配文档则该环境为 `pending`。环境文档不因环境标注而绕过权限、脱敏、参考或停用规则。
 
 ## 跨系统协助与 depending
 
@@ -63,8 +89,8 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 
 ## 一个变更入口
 
-1. 已提交的文档、声明、实例、运行方案、变更策略、工作流或依赖变动进入 SystemChannel。保存草稿、无差异写入、预演均不触发。文档的 ref 指向 [DocApply](docapply.md)，包含原对象与版本。索引、审计、配置刷新消费同一事件。Provider 的可用性观测保留在事件流中，供运行时选择与排障使用。观测变化不会替换当前计划。修改 Provider 声明仍按配置变更规划。
-2. 按提交版本的 `docType` 核对 SystemLifecycleScheme 的 `referenceDocTypes`。[参考资料](system-doc-scheme.md#功能文档参考资料与上下级)的正文与标签变更保留事件、索引和版本，不生成 ChangePlan，不向在途计划追加待同步版本。其余文档继续根据 systems/系统名 路径、对象归属、工作流作用域及依赖图定位受影响系统，按系统分别决策。没有登记 ServiceDesc 的设计目录只保存资料，不发起研发。
+1. 已提交的文档、声明、实例、运行方案、变更策略、工作流、依赖变动或运行时报告进入 SystemChannel。保存草稿、无差异写入、预演均不触发。文档的 ref 指向 [DocApply](docapply.md)，包含原对象与版本。索引、审计、配置刷新消费同一事件。Provider 的可用性观测保留在事件流中，供运行时选择与排障使用。观测变化不会替换当前计划。修改 Provider 声明仍按配置变更规划。
+2. 按提交版本的 `docType` 与文档状态核对：`reference`（含 `docType: ReferenceDoc` 兼容与 `docScope: devops`）与 `disabled` 的变更保留事件、索引和版本，不生成 ChangePlan，不向在途计划追加待同步版本。其余文档继续根据 systems/系统名 路径、对象归属、工作流作用域及依赖图定位受影响系统，按系统分别决策。没有登记 ServiceDesc 的设计目录只保存资料，不发起研发。
 3. 读取 [SystemScheme](systemscheme.md) 和 [ChangeScheme](changescheme.md)。各阶段按系统组复用工作流，执行上下文和任务输入由当前系统提供。可选的“另建跟踪任务”只生成进度记录，勾选与否均可生成计划。先持久化 [ChangePlan](changeplan.md)，再按顺序批准和执行阶段。直接订阅系统变更不能启动工作流。受管文档同步不会递归生成研发计划。
 4. 执行前核对最新系统回执、计划版本、上一步结果、工作流版本与可用性。审批后有新输入，未派发的旧步骤失效。运行中收到更新时，先核对本次结果，再按最新输入重排。中断、派发失败、拒绝或验证凭据不足，记录原因并进入 outofsync。
 5. 纯文档策略只处理文档。代码策略按声明执行，默认顺序为文档、开发、部署、验证。验证阶段需要实际通过的检查，不能只看运行结束。实际部署前应先确认验证器与工作流均已可用。

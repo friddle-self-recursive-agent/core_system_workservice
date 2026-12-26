@@ -13,6 +13,7 @@ import { t as tr } from '../core/i18n.js';
 import { designListRoute } from './design-navigation.js';
 import { confirmModal } from './modal.js';
 import { deleteNameMatches } from './objects.js';
+import { docStatusBadge, docEffectiveStatusOf, docBaseStatusOf, docStatusOf } from './design-status.js';
 
 /** 生命周期动作的 fieldManager 约定串（apply_log 归属看它）。 */
 export const lifecycleFieldManager = 'console:design-doc';
@@ -29,6 +30,22 @@ export function designDisabledNoteHtml() {
     '<button type="button" class="btn btn-secondary sm" data-dd-enable>' + esc(tr('恢复文档')) + '</button></div>';
 }
 
+/** 参考状态提示条：说明仅参考、不触发同步、不是需求/验收依据，并提供切回生效入口。 */
+export function designReferenceNoteHtml() {
+  return '<div class="design-doc-reference" role="status" data-dd-reference-note>' +
+    docStatusBadge({ status: 'reference' }) +
+    '<span>' + esc(tr('参考资料：仅作参考，不是需求或验收依据，不触发系统同步。')) + '</span>' +
+    '<button type="button" class="btn btn-secondary sm" data-dd-set-status="active">' + esc(tr('设为生效')) + '</button></div>';
+}
+
+/** 草稿提示条：说明存在唯一待生效草稿，可继续编辑或丢弃回线上生效版本。 */
+export function designDraftNoteHtml() {
+  return '<div class="design-doc-draft" role="status" data-dd-draft-note>' +
+    docStatusBadge({ status: 'draft' }) +
+    '<span>' + esc(tr('存在待生效草稿：应用后成为新版本，丢弃则回到线上生效版本。')) + '</span>' +
+    '<button type="button" class="btn btn-secondary sm" data-dd-discard-draft>' + esc(tr('丢弃草稿')) + '</button></div>';
+}
+
 /** 目录「已停用」视图开关（disabled=1 只看停用文档——找回并恢复它们的入口）。 */
 export function designDisabledToggleHtml(filters, disabledView) {
   return '<a class="btn btn-ghost sm dd-disabled-toggle" data-dd-disabled="' + (disabledView ? '1' : '0') + '" href="#/' +
@@ -39,7 +56,14 @@ export function designDisabledToggleHtml(filters, disabledView) {
 /** 文档页装配：清旧停用提示条 → 停用态挂新条（直链仍可读）→ 绑定生命周期动作。 */
 export function mountDesignLifecycle(el, ctx, doc, hooks) {
   el.querySelector('[data-dd-disabled-note]')?.remove();
-  if (doc.disabled) el.querySelector('[data-dd-body]')?.insertAdjacentHTML('beforebegin', designDisabledNoteHtml());
+  el.querySelector('[data-dd-reference-note]')?.remove();
+  el.querySelector('[data-dd-draft-note]')?.remove();
+  const body = el.querySelector('[data-dd-body]');
+  const disabled = doc.disabled === true || docStatusOf(doc) === 'disabled';
+  const effective = docEffectiveStatusOf(doc);
+  if (disabled) body?.insertAdjacentHTML('beforebegin', designDisabledNoteHtml());
+  else if (effective === 'reference' || docBaseStatusOf(doc) === 'reference' || doc.referenceOnly) body?.insertAdjacentHTML('beforebegin', designReferenceNoteHtml());
+  if (doc.draft || docStatusOf(doc) === 'draft') body?.insertAdjacentHTML('beforebegin', designDraftNoteHtml());
   bindDesignLifecycle(el, ctx, doc, hooks);
 }
 
@@ -71,6 +95,16 @@ export const appDialogs = {
     body: '<div class="lh-17">' + esc(tr('仍有引用指向')) + '<b>' + esc(target) + '</b>' +
       esc(tr('：')) + '<b>' + esc(refs) + '</b>' + esc(tr('。删除后这些引用将悬空，确定仍要删除？')) + '</div>',
   }),
+  setStatus: (status) => confirmModal({
+    title: status === 'reference' ? tr('设为参考') : tr('设为生效'), confirmText: status === 'reference' ? tr('设为参考') : tr('设为生效'),
+    body: '<div class="lh-17">' + esc(status === 'reference'
+      ? tr('设为参考后不触发系统同步，仅作参考资料；正文与版本保留。')
+      : tr('设为生效后参与系统同步与需求/验收依据。')) + '</div>',
+  }),
+  discardDraft: () => confirmModal({
+    title: tr('丢弃草稿'), confirmText: tr('丢弃草稿'), danger: true,
+    body: '<div class="lh-17">' + esc(tr('丢弃后未 Apply 的草稿内容将移除，回到线上生效版本。')) + '</div>',
+  }),
 };
 
 /**
@@ -101,7 +135,26 @@ export function bindDesignLifecycle(host, ctx, doc, { dialogs = appDialogs, relo
     await run(disabled ? '正在停用…' : '正在恢复…',
       () => ctx.api.designDocLifecycle(disabled ? 'disable' : 'enable', doc.repo, doc.path, body(), ctx.signal), () => reload?.());
   };
-  host.querySelector('[data-dd-toggle-disabled]')?.addEventListener('click', () => void setDisabled(!doc.disabled));
+  const setStatus = async (status) => {
+    if (typeof dialogs.setStatus === 'function' && !await dialogs.setStatus(status)) return;
+    await run(status === 'reference' ? '正在设为参考…' : '正在设为生效…',
+      () => ctx.api.designDocLifecycle(status, doc.repo, doc.path, body(), ctx.signal), () => reload?.());
+  };
+  const discardDraft = async () => {
+    if (typeof dialogs.discardDraft === 'function' && !await dialogs.discardDraft()) return;
+    await run('正在丢弃草稿…', async () => {
+      const url = 'v1/design-docs/draft/' + encodeURIComponent(doc.repo) + '/' + encodeURIComponent(doc.path) +
+        (doc.draftUpdatedAt ? '?expectedUpdatedAt=' + encodeURIComponent(doc.draftUpdatedAt) : '');
+      return ctx.api.request(url, { method: 'DELETE', signal: ctx.signal });
+    }, () => reload?.());
+  };
+  host.querySelectorAll('[data-dd-set-status]').forEach(button => {
+    button.addEventListener('click', () => void setStatus(button.getAttribute('data-dd-set-status') === 'active' ? 'active' : 'reference'));
+  });
+  host.querySelectorAll('[data-dd-discard-draft]').forEach(button => {
+    button.addEventListener('click', () => void discardDraft());
+  });
+  host.querySelector('[data-dd-toggle-disabled]')?.addEventListener('click', () => void setDisabled(!(doc.disabled || docStatusOf(doc) === 'disabled')));
   host.querySelector('[data-dd-enable]')?.addEventListener('click', () => void setDisabled(false));
   host.querySelector('[data-dd-delete]')?.addEventListener('click', async () => {
     const word = deleteConfirmWord(doc.path);

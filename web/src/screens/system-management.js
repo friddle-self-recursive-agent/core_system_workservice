@@ -1,4 +1,4 @@
-import { actionBar } from '../ui/kit.js';
+import { actionBar, chip } from '../ui/kit.js';
 import { icon } from '../library/icons.js';
 import { dimensions, mountResource } from './system-resources.js';
 import { planReason } from './plan-run-links.js';
@@ -83,6 +83,16 @@ export function bindDirectory(root, rows) {
   draw(false);
 }
 
+export function systemEnvironmentsHtml(environments) {
+  const list = Array.isArray(environments) ? environments.filter(e => e && e.name) : [];
+  if (!list.length) return '';
+  const multi = list.length > 1;
+  return `<p class="sm-environments" data-system-environments data-multi="${multi ? '1' : '0'}">` +
+    `<span class="faint">${esc(t(multi ? '多环境状态' : '环境'))}</span> ` +
+    list.map(e => chip(e.name + ' · ' + (e.status || 'pending'), e.status === 'synced' ? 'ok' : 'warn', true,
+      `data-env="${esc(e.name)}" title="${esc((e.docs || []).join('、'))}"`)).join(' ') + '</p>';
+}
+
 export function systemDetail(s, entry, rules, plan) {
   const next = rules?.find(r=>r.state===s.state)?.next || [];
   const route = tab => url({...filters(entry),system:s.name,tab});
@@ -100,7 +110,9 @@ export function systemDetail(s, entry, rules, plan) {
     <div class="cg-bar"><h2>${esc(s.name)}</h2>
       <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
     <p>系统组　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
+    ${systemEnvironmentsHtml(s.environments)}
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
+    ${s.state==='waiting' ? `<p class="sm-reason sm-queue" data-system-queue>${esc(t('等待同步'))} · ${esc(t('波次'))} ${esc(s.wave || '—')} · ${esc(t('队列'))} ${esc(String(s.queuePosition ?? '—'))} · ${esc(t('合并修订'))} ${esc(String(s.queuedRevisions ?? 0))}${s.latestRevision ? ` · ${esc(String(s.latestRevision).slice(0, 12))}` : ''}</p>` : ''}
     ${s.state==='depending' ? `<p class="sm-reason sm-assist">${esc(t('等待协助'))} · ${esc(t('版本'))} v${esc(String(s.assistVersion ?? '—'))}${(s.assistDependsOn || []).map(d => ` <span class="chip tiny mute">${esc(d.system)} · v${esc(String(d.version))}${d.report ? ' · ' + esc(d.report) : ''}</span>`).join('')}</p>` : ''}
     ${actionBar('system-actions', [
       {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},

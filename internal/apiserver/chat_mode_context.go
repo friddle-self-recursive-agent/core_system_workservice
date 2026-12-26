@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
@@ -43,7 +45,17 @@ func (d *deps) readModeDesign(ref string, limit int) (sessionchat.WorkflowSource
 	if err != nil {
 		return sessionchat.WorkflowSource{}, fmt.Errorf("无法读取 %s: %w", ref, err)
 	}
-	return limitedModeSource(ref, doc.Sha, doc.ContentStr, limit)
+	sidecar := ""
+	if side, serr := docs.ReadSidecar(repo, path+".metadatainfo"); serr == nil && side != nil {
+		sidecar = side.ContentStr
+	}
+	desc := contextidx.DescribeRepoDesignDoc(repo, path, catalogDocBytes(doc))
+	snap := docstatus.SnapshotOf(desc.DocType, sidecar, doc.Sha, false, "", "")
+	text := doc.ContentStr
+	if snap.ReferenceOnly || snap.DocScope == "devops" {
+		text = "【参考资料·仅参考，不是需求或验收依据】\n" + text
+	}
+	return limitedModeSource(ref, doc.Sha, text, limit)
 }
 
 func modeSource(ref, rev, text string) (sessionchat.WorkflowSource, error) {

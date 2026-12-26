@@ -8,6 +8,7 @@ import { listPagerHtml } from '../core/paged-list.js';
 import { designFiltersHtml, designScopeLabel, designTagRailHtml } from './design-filters.js';
 import { designListRoute, withDesignOrigin, designDocRoute } from './design-navigation.js';
 import { catalogueTree, hierarchyMeta, typeLabel } from './design-hierarchy.js';
+import { docStatusBadge, docVersionBadge, docScopeBadge, docEnvironmentBadges } from './design-status.js';
 
 /* design-catalogue.js —— 设计文档目录（#/designdoc）：搜索条、分面筛选、标签栏、层级树与分页。
  * 从 misc.js 拆出（R-UX-17 拆分闸）；读面=GET /v1/design-docs?view=catalog。 */
@@ -27,7 +28,7 @@ export function designCatalogueHtml(data, filters) {
     const level = Math.min(4, Math.max(0, Number(file.depth)||0));
     return '<div class="workspace-list-row" data-dd-file'+(level ? ' data-dd-level="'+level+'"' : '')+'><div class="workspace-list-copy">' +
       '<a class="workspace-row-title" title="' + esc(file.path) + '" href="#/' + esc(ref) + '">' + esc(title) + '</a>' +
-      (file.disabled === true ? '<span class="chip tiny mute">' + esc(tr('已停用')) + '</span>' : '') +
+      docStatusBadge(file) + ' ' + docVersionBadge(file) + (file.docScope ? ' ' + docScopeBadge(file) : '') + (file.environments?.length ? ' ' + docEnvironmentBadges(file) : '') +
       (file.summary ? '<p>' + esc(file.summary) + '</p>' : '') +
       (meta ? '<span class="small faint">' + esc(meta) + '</span>' : '') +
       hierarchyMeta({...file,childCount:0},filters) + branch +

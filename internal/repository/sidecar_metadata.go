@@ -19,6 +19,13 @@ type SidecarMetadata struct {
 	Tags         []SidecarTag   `json:"tags,omitempty"`
 	Importance   *int           `json:"importance,omitempty"`
 	TagRelevance map[string]int `json:"tagRelevance,omitempty"`
+	// Status 文档状态（顶层 `status: active|reference`）：reference 不触发系统同步。
+	Status string `json:"status,omitempty"`
+	// DocScope 文档范围元数据（顶层 `docScope` / `scope`）：与版本、状态正交；
+	// 例如 devops 范围的文档只作参考资料，不进入需求/验收与同步触发。
+	DocScope string `json:"docScope,omitempty"`
+	// Environments 环境关联（environment/environments）：环境文档/环境参考文档归入指定环境。
+	Environments []string `json:"environments,omitempty"`
 	// Disabled 文档停用标记（顶层 `disabled: true`）：停用文档不进搜索与目录，直链仍可读。
 	Disabled bool `json:"disabled,omitempty"`
 }
@@ -54,7 +61,49 @@ func ReadSidecarMetadata(content string) (SidecarMetadata, bool) {
 	nested, _ := root[schemelib.EnvelopeFieldMetadata].(map[string]any)
 	// 停用键顶层优先：顶层缺席才看 metadata 嵌套，SetSidecarDisabled 追加的顶层行恒为权威。
 	disabled, disabledSeen := false, false
+	status, statusSeen := "", false
+	docScope, docScopeSeen := "", false
+	envSeen := map[string]bool{}
 	for _, fields := range []map[string]any{root, nested} {
+		for _, key := range []string{"environment", "environments"} {
+			switch raw := fields[key].(type) {
+			case string:
+				for _, item := range strings.Split(raw, ",") {
+					if v := strings.ToLower(strings.TrimSpace(item)); v != "" && !envSeen[v] {
+						m.Environments = append(m.Environments, v)
+						envSeen[v] = true
+					}
+				}
+			case []any:
+				for _, item := range raw {
+					if rawStr, ok := item.(string); ok {
+						if v := strings.ToLower(strings.TrimSpace(rawStr)); v != "" && !envSeen[v] {
+							m.Environments = append(m.Environments, v)
+							envSeen[v] = true
+						}
+					}
+				}
+			}
+		}
+		if !docScopeSeen {
+			for _, key := range []string{"docScope", "documentScope", "scope"} {
+				if raw, ok := fields[key]; ok {
+					if v, isString := raw.(string); isString && strings.TrimSpace(v) != "" {
+						docScope, docScopeSeen = strings.ToLower(strings.TrimSpace(v)), true
+						break
+					}
+				}
+			}
+		}
+		if !statusSeen {
+			if raw, ok := fields["status"]; ok {
+				if v, isString := raw.(string); isString {
+					if normalized := normalizeSidecarStatus(v); normalized != "" {
+						status, statusSeen = normalized, true
+					}
+				}
+			}
+		}
 		if !disabledSeen {
 			if flag, ok := fields["disabled"]; ok {
 				disabled, disabledSeen = sidecarTruthy(flag), true
@@ -94,8 +143,10 @@ func ReadSidecarMetadata(content string) (SidecarMetadata, bool) {
 			}
 		}
 	}
+	m.Status = status
+	m.DocScope = docScope
 	m.Disabled = disabled
-	return m, disabled || len(m.Tags) > 0 || m.Importance != nil || len(m.TagRelevance) > 0
+	return m, disabled || status != "" || docScope != "" || len(m.Environments) > 0 || len(m.Tags) > 0 || m.Importance != nil || len(m.TagRelevance) > 0
 }
 
 // sidecarTruthy 侧车布尔键取值：YAML 布尔与 "true"/"yes"/"on" 字符串同义（手写侧车两种形态都认）。

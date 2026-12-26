@@ -20,6 +20,7 @@ func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
 	if err != nil {
 		return nil, err
 	}
+	g.EnvironmentDocs = l.environmentDocs(ctx)
 	if l.o.deliveryWorkflow == nil {
 		return g, nil
 	}

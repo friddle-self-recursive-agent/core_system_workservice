@@ -10,9 +10,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docalign"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -116,17 +116,19 @@ func registerDocAlignment(mux *http.ServeMux, docs DesignDocs, objects ObjectSou
 				writeJSON(w, 409, map[string]string{"error": "文档清单已更新，请重新检查"})
 				return
 			}
-			sources = append(sources, docalign.Source{Path: f.Path, SHA: doc.Sha, Content: string(catalogDocBytes(doc))})
+			sidecar := ""
+			if side, err := docs.ReadSidecar(repo, f.Path+".metadatainfo"); err == nil && side != nil {
+				sidecar = side.ContentStr
+			}
+			desc := contextidx.DescribeRepoDesignDoc(repo, f.Path, catalogDocBytes(doc))
+			snap := designSnapshotOf(drafts, repo, f.Path, desc.DocType, sidecar, doc.Sha)
+			sources = append(sources, docalign.Source{Path: f.Path, SHA: doc.Sha, Content: string(catalogDocBytes(doc)), Reference: snap.ReferenceOnly || snap.DocScope == "devops"})
 		}
 		result.Plan = policy.Rule.DocValidate.Plan(system, sources)
 		for _, d := range result.Documents {
 			if drafts != nil {
-				_, err := drafts.Get(draftDocKey(repo, d.Path))
-				if err == nil {
+				if has, _, _ := draftInfoOf(drafts, repo, d.Path); has {
 					d.Draft = true
-				} else if !errors.Is(err, draft.ErrNoDraft) {
-					writeDraftErr(w, err)
-					return
 				}
 			}
 			if d.Blocked {

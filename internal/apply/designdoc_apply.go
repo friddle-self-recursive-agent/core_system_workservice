@@ -18,8 +18,11 @@ import (
 	"context"
 	"fmt"
 
+	"log"
+
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 )
 
 // DesignDocApplier 设计文档草稿写入面（*docrepo.Set 满足——与 apiserver.DesignDocs 读写
@@ -70,6 +73,17 @@ func (e *Engine) applyDesignDocDraft(ctx context.Context, objKey string, d *draf
 	}
 	if opt.DryRun {
 		return &Result{Action: "dry-run", Warning: taskRefWarning(d.Kind, d.Content), TriggerLabels: opt.TriggerLabels}, nil
+	}
+	if res.Action != "noop" && res.Action != "dry-run" && e.Repo != nil {
+		reportCtx := report.WithWriteAccess(ctx)
+		if _, derr := report.RecordDiff(reportCtx, e.Repo, report.DiffInput{
+			Repo: d.Scope, Path: d.Name, Action: res.Action,
+			FromSha: res.PreviousSha, ToSha: res.Sha,
+			Old: res.PreviousContent, New: res.NewContent,
+			ReasonRef: opt.ReasonRef, Source: opt.FieldManager,
+		}); derr != nil {
+			log.Printf("apply: DiffReport 记录失败 %s/%s: %v", d.Scope, d.Name, derr)
+		}
 	}
 	// 同源锚自动收敛：kept 稿成功写入后，同 anchor 其余未终态稿一律标 stale（作废失败如实上报且稿保留，重试幂等）。
 	if _, _, serr := e.Drafts.Supersede(d.AnchorKey(), d.Kind, d.Scope, d.Name,
