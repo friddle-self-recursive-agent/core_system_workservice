@@ -26,6 +26,7 @@ import { CHAT, isBuiltinSession } from './chat-state.js';
 import { refreshModePanel } from './chat-mode-panel.js';
 import { hasHostFaces } from '../core/core-faces.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
+import { beginRetry, resetRetry, showTranscriptFailure } from './chat-transcript-retry.js';
 import { bindTarget, hydrateTarget, maybeAutoLand, paintTarget, syncTaskOutput } from './chat-target.js';
 
 /** 增量分派（C-04）：nodeKey(seq+kind) 已渲染的不重出；返回真正的新节点尾片。
@@ -546,6 +547,9 @@ export function mergeTranscriptRead(sessionId, previous, response) {
   return { incoming, events, cache: { sessionId, seq, events } };
 }
 
+const TRANSCRIPT_RETRY_MS = [1000, 2000, 4000, 8000, 15000];
+const transcriptRetry = { sid: '', attempt: 0, timer: 0 };
+
 export async function refreshTranscript(el, f) {
   const box = streamEl(el);
   if (!box) return;
@@ -554,30 +558,33 @@ export async function refreshTranscript(el, f) {
     return;
   }
   const sid = CHAT.sessionId;
+  beginRetry(sid);
   const previous = CHAT.transcriptCache?.sessionId === sid ? CHAT.transcriptCache : null;
   const request = ++CHAT.transcriptRequest;
   const read = typeof f.transcriptSince === 'function'
     ? loadRace(f.transcriptSince(sid, previous?.seq || 0))
     : loadRace(f.transcript(CHAT.sessionId, 80));
-  const r = await read.catch((e) => {
-    if (CHAT.sessionId !== sid || request !== CHAT.transcriptRequest) return { status: 0 };
-    // #9 P0-2：转录读面挂死=显式超时词 + 重试出口，不再永久卡「转录现读中…」。
-    box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty">' +
-      loadRetryHtml(tr('转录现读超时或失败——') +
-        (isLoadTimeout(e) ? tr('读面 ') + LOAD_TIMEOUT_MS / 1000 + tr(' 秒无回执') : String((e && e.message) || e)), 'transcript') +
-      '</div></div>';
-    const btn = box.querySelector('[data-cc-retry="transcript"]');
-    if (btn) btn.addEventListener('click', () => { btn.disabled = true; void refreshTranscript(el, f); });
-    return { status: 0, data: {} };
-  });
+  let r = null, thrown = '';
+  try {
+    r = await read;
+  } catch (e) {
+    thrown = isLoadTimeout(e) ? tr('读面 ') + LOAD_TIMEOUT_MS / 1000 + tr(' 秒无回执') : String((e && e.message) || e);
+  }
   if (CHAT.sessionId !== sid || request !== CHAT.transcriptRequest) return;
-  if (r.status !== 200) {
-    box.innerHTML = '<div class="chat-col" data-cc-col><div class="chat-empty"><div class="chat-empty-sub">' +
-      esc(tr('转录暂不可读（') + String(r.status) + (r.data && r.data.error ? ' · ' + String(r.data.error) : '') + tr('）。')) +
-      '</div></div></div>';
-    CHAT.lastSeq = 0; CHAT.painted = new Set();
+  if (!r || r.status !== 200) {
+    const status = Number(r && r.status) || 0;
+    const detail = (r && r.data && r.data.error) ? String(r.data.error) : '';
+    const retry = () => { void refreshTranscript(el, f); };
+    const shown = showTranscriptFailure(box, {
+      sid, status, detail, thrown, retry,
+      keep: !!box.querySelector('[data-cc-col]') && !box.querySelector('[data-cc-col] > .chat-empty'),
+      onAuto: () => { if (CHAT.sessionId === sid && el.isConnected) retry(); },
+    });
+    if (shown.hard) { CHAT.lastSeq = 0; CHAT.painted = new Set(); }
     return;
   }
+  resetRetry(sid);
+  box.querySelector('[data-cc-transient]')?.remove();
   const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
   if (Array.isArray(r.data?.queued)) {
     const seenReq = new Set(events.filter((e) => e && e.type === 'user/message').map((e) => String((e.data && e.data.requestId) || '')));
@@ -617,6 +624,7 @@ export async function refreshTranscript(el, f) {
   if (!waiting(el)) maybeAutoLand(el);
   paintTarget(el);
 }
+
 /* ---------- 发送与停止（C-01/C-02/C-05） ---------- */
 
 export async function doSend(el, f, textOverride, retryUpload, retryOptions) {

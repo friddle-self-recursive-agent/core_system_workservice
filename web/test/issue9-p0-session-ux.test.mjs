@@ -11,6 +11,7 @@ import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../src/
 const targetSrc = readFileSync(new URL('../src/screens/chat-target.js', import.meta.url), 'utf8');
 const chatSrc = readFileSync(new URL('../src/screens/chat.js', import.meta.url), 'utf8');
 const streamSrc = readFileSync(new URL('../src/screens/chat-stream.js', import.meta.url), 'utf8');
+const retrySrc = readFileSync(new URL('../src/screens/chat-transcript-retry.js', import.meta.url), 'utf8');
 
 test('#9 P0-2 loadRace：先到透传；超时 reject（8s 缺省）；isLoadTimeout 收敛判别', async () => {
   assert.equal(LOAD_TIMEOUT_MS, 8000);
@@ -33,7 +34,7 @@ test('#9 P0-2 两落点接线：会话清单与转录读面都走 loadRace + 失
   assert.match(chatSrc, /data-cc-retry="list"/, '清单重试出口');
   assert.match(chatSrc, /void paintSessionList\(el, f, opts\)/, '清单重试重新注水');
   assert.match(streamSrc, /loadRace\(f\.transcript\(CHAT\.sessionId, 80\)\)/, '转录读面=loadRace');
-  assert.match(streamSrc, /data-cc-retry="transcript"/, '转录重试出口');
+  assert.match(streamSrc + retrySrc, /data-cc-retry="transcript"/, '转录重试出口');
   assert.match(streamSrc, /void refreshTranscript\(el, f\)/, '转录重试重读');
 });
 

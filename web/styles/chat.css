@@ -353,6 +353,12 @@
 }
 .cc-app .chat-empty-hi { font-size: var(--fs-h2); font-weight: 600; color: var(--text); }
 .cc-app .chat-empty-sub { font-size: var(--fs-small); color: var(--text-3); max-width: 560px; }
+.cc-app .chat-transient {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; margin-bottom: 8px; border: 1px solid var(--border);
+  border-radius: var(--rad-sm); background: var(--panel-2); color: var(--text-2); font-size: var(--fs-small);
+}
+.cc-app .chat-transient > span { flex: 1 1 240px; min-width: 0; }
 .cc-app .chat-samples { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 640px; }
 .cc-app .chat-sample {
   border: 1px solid var(--ds-border-strong); border-radius: var(--rad-pill);
