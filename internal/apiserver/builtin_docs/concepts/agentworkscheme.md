@@ -31,3 +31,13 @@ grep -rnF -- '验收条件' "$CORED_CONTEXT_DIR"
 ### 第三步提交功能说明
 
 如果本轮实现补足了功能设计，可在工作回执的 `contextFeedback.descProposals` 提交同系统已引用 Desc 的修订申请。每条提供 ref、feature、description、reason、codeRefs 和 metadata.tags。代码引用列出本次 filesTouched 中的仓内相对路径 path 与函数或组件 symbol，标签用 `topic:关键词`。运行历史展示反馈状态和待审数量。审批通过后，功能说明、代码定位和主题标签才进入后续文档检索。
+
+### 第三步提交创建提案
+
+工作流安装或接入基础设施（例如 MySQL、PostgreSQL、Authentik）时，可在同一 `contextFeedback` 中提交待审草稿，由审批后生效：
+
+- `secretProposals: [{name, system?, generate, length?, value?, overwrite?}]`：生成随机凭据（默认 32 字节，可配 16-64）或保存从已安装服务取得的凭据。明文只允许出现在 `secretProposals.value`，控制器在归档、快照和产物前将其剔除；同名默认复用不轮换，显式 `overwrite` 且归属一致才更新。生成或保存后以 `secret:<name>` 引用。
+- `providerProposals: [{name, action: create|update, reason, spec}]`：提交 Provider 对象创建或更新草稿，附完整 `kind`、`endpoint`、`config`、`auth` 与密钥引用。Provider 引用 `secret:<name>` 时该密钥必须在账；声明不得包含明文凭据。批准后按普通 Provider 写路径入库。
+- `documentProposals: [{repo?, path, docType, title, summary?, body, reason, tags?}]`：在本系统 `systems/<system>/docs/` 下创建新文档草稿；已存在的文档改用 `documentIssues` 修订。
+
+这三类提案与 `descProposals`、`documentIssues` 一样只写待审草稿（`FieldManager=work-context:proposal`），不直接改设计源或对象；审批通过后才生效。
