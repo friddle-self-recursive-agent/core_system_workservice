@@ -195,9 +195,11 @@ const TOOL_TITLES = {
   todo_write: () => tr('更新任务清单'), ask_user_question: () => tr('提问'),
 };
 
-/** 工具专名标题（D6；未知=''——渲染层落「已调用 {name}」沿用形态）。 */
+/** 工具专名标题（D6；未知=''——渲染层落「已调用 {name}」沿用形态）。
+ *  同时接受点号 op 名（cored 会话工具如 web.search / web.fetch）与上游下划线函数名。 */
 export function toolTitle(name) {
-  const fn = TOOL_TITLES[String(name || '').toLowerCase()];
+  const raw = String(name || '').toLowerCase();
+  const fn = TOOL_TITLES[raw] || TOOL_TITLES[raw.replaceAll('.', '_')];
   return fn ? fn() : '';
 }
 

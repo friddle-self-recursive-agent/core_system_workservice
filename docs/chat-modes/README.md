@@ -28,7 +28,15 @@ spec:
 
 `designRef` 指向一个已登记的设计文档。`refRules` 接受 `Rule/<scope>/<name>` 或设计文档引用，`refDocs` 接受 `Doc/<scope>/<name>` 或设计文档引用。模式处理会加载引用的正文和版本。
 
-`tools` 保留给模式声明和界面展示；模型可用工具由统一的工具目录和部署接线决定，不再因模式不同而被裁剪。`context.find` 提供资料查询，`present_card` 在对话中显示内部文档、服务、任务与运行卡片，`task.submit` 提交通用任务，`workflow.run` 直接触发工作流并携带参数，`sandbox.exec`、`file.read/write`、`web.fetch` 在会话沙箱中执行外部获取与处理，`document.edit`、`workflow-authoring`、`credential.input` 对应对照提交与输入入口。内部资料读取仍按调用者权限范围过滤；系统修改只能走提交物并经用户确认。
+`tools` 保留给模式声明和界面展示；模型可用工具由统一的工具目录和部署接线决定，不再因模式不同而被裁剪。`context.find` 提供资料查询，`present_card` 在对话中显示内部文档、服务、任务与运行卡片，`task.submit` 提交通用任务，`workflow.run` 直接触发工作流并携带参数，`sandbox.exec`、`file.read/write` 在会话沙箱中执行命令与文件处理，`web.search`、`web.fetch` 执行外部搜索与获取，`document.edit`、`workflow-authoring`、`credential.input` 对应对照提交与输入入口。内部资料读取仍按调用者权限范围过滤；系统修改只能走提交物并经用户确认。
+
+## 联网搜索
+
+需要最新或外部资料时先搜索，需要网页正文再用 `web.fetch` 打开链接。
+
+- **模型端原生搜索**：官方 DeepSeek 端点（`https://api.deepseek.com`）的 `deepseek-flash` 自动声明 `deepseek_web_search`；官方智谱端点（`https://open.bigmodel.cn`）的 `glm-*` 自动声明 `web_search`。搜索由模型服务执行，模型服务返回的 `annotations` 引用链接会附在回答末尾；客户端不执行这些服务端工具。网关或代理端点不推断原生搜索，改用 `web.search`。
+- **Brave Search Key**：在控制台「秘密管理」添加名为 `brave-search-api-key`（或 `brave-search-key`）的 Secret，或设置环境变量 `BRAVE_SEARCH_API_KEY`（兼容 `BRAVE_API_KEY`）。Brave 免费档即可使用。
+- **免费回退与密钥提示**：未配置 Brave Key 时，`web.search` 尝试免费的 Bing 网页搜索回退并标注 `freeFallback`；两者都不可用时返回 `needsKey` 提示，由会话向用户索要 Brave Search API Key（免费档），不会编造结果。密钥值只经秘密库/环境读取，不回显到日志、回执或会话事件。
 
 `workflows` 使用 `Workflow/<scope>/<name>` 全路径。工作流创建用此列表检查可引用的子流程，任务提交通道使用其中的 `Workflow/global/simple-task`。任务入口还要求 Scheme 已登记 `ChatTaskSubmitted` 并关联对应执行定义。旧对象缺少字段时继承上层或内置默认值。可用 `tools: []` 或 `workflows: []` 清除继承的列表。
 

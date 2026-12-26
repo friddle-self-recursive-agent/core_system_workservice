@@ -55,6 +55,8 @@ func (t *coredChatTools) Supports(name string) bool {
 		return t.secrets != nil
 	case sessionchat.ToolSandboxExec, sessionchat.ToolFileRead, sessionchat.ToolFileWrite, sessionchat.ToolWebFetch:
 		return t.workspaceRoot != ""
+	case sessionchat.ToolWebSearch:
+		return true
 	}
 	return false
 }
@@ -92,6 +94,8 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 		return t.sandboxFileWrite(ctx, sessionchat.ChatOrigin(ctx), args)
 	case sessionchat.ToolWebFetch:
 		return t.webFetch(ctx, sessionchat.ChatOrigin(ctx), args)
+	case sessionchat.ToolWebSearch:
+		return t.webSearch(ctx, args)
 	}
 	return "", fmt.Errorf("工具 %s 未接线", name)
 }

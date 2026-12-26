@@ -82,10 +82,12 @@ func projectReplies(events []Event, scope string) {
 type completionChoice struct {
 	FinishReason string `json:"finish_reason"`
 	Message      struct {
-		Content      string            `json:"content"`
-		Reasoning    *string           `json:"reasoning_content"` // deepseek 思考档：多轮工具环必须原样回传
-		ToolCalls    []json.RawMessage `json:"tool_calls"`
-		FunctionCall *json.RawMessage  `json:"function_call"`
+		Content         string            `json:"content"`
+		Reasoning       *string           `json:"reasoning_content"` // deepseek 思考档：多轮工具环必须原样回传
+		ToolCalls       []json.RawMessage `json:"tool_calls"`
+		FunctionCall    *json.RawMessage  `json:"function_call"`
+		Annotations     []chatAnnotation  `json:"annotations"`       // 服务端联网搜索引用（DeepSeek）
+		ServerToolCalls []json.RawMessage `json:"server_tool_calls"` // 服务端搜索/读链调用记录（仅诊断）
 	} `json:"message"`
 }
 
@@ -98,5 +100,6 @@ func (c completionChoice) reply() (string, error) {
 	if text == "" {
 		return "", errors.New("模型回了空内容（可能是推理档 token 用尽）")
 	}
+	text = withCitationSources(text, c.Message.Annotations)
 	return checkedReply(text, nil)
 }

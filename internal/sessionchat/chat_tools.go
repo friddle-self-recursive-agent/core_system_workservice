@@ -98,6 +98,7 @@ var chatReadOnlySchemas = map[string]string{
 	"sandbox.exec":  `{"type":"function","function":{"name":"sandbox_exec","description":"在会话沙箱工作区执行 bash 命令：可下载文件、git clone、分析仓库、读写文件、运行脚本。没有额外操作限制；网络默认使用已登记的网络代理 Provider。内部数据读取请用查询工具（受权限范围约束）。返回退出码、stdout 和 stderr。","parameters":{"type":"object","required":["command"],"properties":{"command":{"type":"string","description":"要执行的 bash 命令"},"timeout_seconds":{"type":"integer","minimum":1,"maximum":600,"description":"超时秒数，缺省 120"}},"additionalProperties":false}}}`,
 	"file.read":     `{"type":"function","function":{"name":"file_read","description":"读取会话沙箱工作区中的文本文件（相对工作区路径）。","parameters":{"type":"object","required":["path"],"properties":{"path":{"type":"string"},"max_bytes":{"type":"integer","minimum":1,"maximum":262144}},"additionalProperties":false}}}`,
 	"file.write":    `{"type":"function","function":{"name":"file_write","description":"写入会话沙箱工作区中的文本文件（相对工作区路径）。","parameters":{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}},"additionalProperties":false}}}`,
+	"web.search":    `{"type":"function","function":{"name":"web_search","description":"搜索互联网公开网页，返回标题、链接与摘要。需要最新或外部资料时先搜索，要读网页正文再用 web_fetch 打开链接。优先使用已配置的 Brave Search API Key，未配置时尝试免费搜索回退；回执出现 needsKey 时向用户索要 Brave Search API Key（免费档）并提示保存到控制台秘密管理（如 brave-search-api-key），不得编造搜索结果。","parameters":{"type":"object","required":["q"],"properties":{"q":{"type":"string","description":"搜索关键词或问题"},"count":{"type":"integer","minimum":1,"maximum":10,"description":"返回结果条数，默认 5"}},"additionalProperties":false}}}`,
 	"web.fetch":     `{"type":"function","function":{"name":"web_fetch","description":"通过 HTTP(S) 获取外部或内部地址（默认使用网络代理 Provider）。可选将响应内容保存为沙箱工作区文件。用于直接下载或读取网页/API，不需要 curl。","parameters":{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"method":{"type":"string","enum":["GET","POST"]},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"},"save_to":{"type":"string","description":"可选：保存到沙箱工作区的相对路径"}},"additionalProperties":false}}}`,
 	"workflow.run":  `{"type":"function","function":{"name":"workflow_run","description":"直接触发已登记的工作流（可带运行参数）。普通一次性任务请直接用沙箱完成；只有长时间运行或明确要求才运行工作流。","parameters":{"type":"object","required":["workflow"],"properties":{"workflow":{"type":"string","description":"工作流名称"},"request":{"type":"string","description":"本次运行意图与参数说明"},"params":{"type":"object","description":"本次运行的参数（键值对），会随本次运行意图交给工作流"}},"additionalProperties":false}}}`,
 	"task.submit":   `{"type":"function","function":{"name":"task_submit","description":"提交一个需要工作流跟踪的普通任务（simple-task）。普通任务优先在会话内直接用工具完成；预计长时间运行、需要独立运行与跟踪时使用。返回运行编号与事件。","parameters":{"type":"object","required":["text"],"properties":{"text":{"type":"string","description":"任务目标、范围、参数与验收条件"}},"additionalProperties":false}}}`,
@@ -198,7 +199,7 @@ func (s *Service) runChatTool(ctx context.Context, sess *Session, turn int, call
 func (s *Service) declaredChatTools(_ Mode) []string {
 	order := []string{
 		ToolContextFind, "run.read", "event.read", "log.read", "provider.read", "secret.status", "ops.read",
-		ToolSandboxExec, ToolFileRead, ToolFileWrite, ToolWebFetch,
+		ToolSandboxExec, ToolFileRead, ToolFileWrite, ToolWebFetch, ToolWebSearch,
 		ToolWorkflowRun, ToolTaskSubmit, ToolPresentCard,
 	}
 	out := []string{}
@@ -212,8 +213,9 @@ func (s *Service) declaredChatTools(_ Mode) []string {
 
 // chatToolInstruction 工具环回合的系统指令补语（只在工具环启用时追加）。
 func chatToolInstruction() string {
-	return "\n已接入统一工具面（内部查询、会话沙箱 sandbox.exec/file.read/file.write/web.fetch、task.submit/workflow.run、present_card）。" +
+	return "\n已接入统一工具面（内部查询、会话沙箱 sandbox.exec/file.read/file.write/web.fetch、网页搜索 web.search、task.submit/workflow.run、present_card）。" +
 		"沙箱中可以下载、git clone/pull、wget/HTTP 获取、运行脚本与处理文件，没有额外操作限制；外部资料先实际获取再回答，不编造。" +
+		"需要最新或外部资料时先用 web.search 搜索（已配置 Brave Search API Key 时用 Brave，未配置尝试免费回退），需要网页正文再用 web.fetch 打开链接；web_search 回执出现 needsKey 或不可用时，按提示向用户索要 Brave Search API Key（免费档）并保存到控制台秘密管理，不得编造搜索结果。" +
 		"访问代码仓库、网络代理或网页抓取前，先用 context.find/provider.read 查看已登记 Provider、tags、仓库地址与代理配置（不含凭据）；沙箱自动继承网络代理 Provider，并对 Provider 登记的内部 Git 仓库只读注入拉取凭据，不要索取、输出或猜测凭据。" +
 		"内部资料读取受当前用户权限范围约束；内部文档、服务、任务和运行请用 present_card 以可点击卡片展示。" +
 		"修改系统文件、工作流参数或对象不能直接写入，必须先生成提交物（文档草稿/提案/变更）并等待用户确认；交互物类型由你决定。" +

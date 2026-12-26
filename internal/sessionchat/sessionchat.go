@@ -1127,6 +1127,11 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		sys = sys + "\n\n" + t
 	}
 	messages := []map[string]any{{"role": "system"}, {"role": "user", "content": user}}
+	nativeSearch := nativeWebSearchTools(cfg)
+	if len(nativeSearch) > 0 {
+		// 原生服务端搜索可用时，不再暴露客户端 web.search 函数工具（避免同名冲突与重复检索）。
+		tools = withoutTool(tools, ToolWebSearch)
+	}
 	for round := 0; ; round++ {
 		instructions := sys
 		var offer []json.RawMessage
@@ -1148,6 +1153,10 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				instructions += "\n追问已有运行的结果、报告或清单时，直接用 log_read(run=编号, view=\"result\") 读取正文，按 nextOffset 续读到末页。需要原始节点证据再指定 node。日志摘要和事件不代表正文，不能因摘要截断重跑任务。若 sourceTruncated 为真，明确说明归档本身不完整。"
 			}
 			offer = append(offer, schemas...)
+		}
+		if len(nativeSearch) > 0 {
+			offer = append(offer, nativeSearch...)
+			instructions += nativeWebSearchInstruction
 		}
 		if len(offer) == 0 {
 			instructions += "\n本轮仅支持文字答复，不能调用工具。请直接根据已有资料回答，缺少依据就说明，不得声称已执行操作。"
@@ -1173,6 +1182,9 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				return "", err
 			}
 			tools = s.declaredChatTools(intent.current)
+			if len(nativeSearch) > 0 {
+				tools = withoutTool(tools, ToolWebSearch)
+			}
 			assistantMsgs, toolMsgs := toolMessages([]chatToolCallRequest{call}, []string{result}, choice)
 			messages = append(messages, assistantMsgs...)
 			messages = append(messages, toolMsgs...)
