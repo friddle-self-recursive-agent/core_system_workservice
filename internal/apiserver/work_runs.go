@@ -91,17 +91,14 @@ func runScopeSystem(run workflow.RunRecord) (string, string) {
 // Canonicalize the system filter only. Preserve the persisted scope for
 // trace links, authorization and replay.
 func (d *deps) workOwner(ctx context.Context) func(string) string {
-	var groups lifecycle.WorkflowGroups
+	var systems lifecycle.WorkflowSystems
 	if d.objects != nil {
-		groups, _ = lifecycle.LoadWorkflowGroups(ctx, d.objects)
+		systems, _ = lifecycle.LoadWorkflowSystems(ctx, d.objects)
 	}
 	v := visibility(ctx)
 	return func(name string) string {
-		if owner := groups.Owners[name]; owner != "" && v.system(owner) {
+		if owner := systems.Owners[name]; owner != "" && v.system(owner) {
 			return owner
-		}
-		if groups.Groups[name] {
-			return ""
 		}
 		return name
 	}

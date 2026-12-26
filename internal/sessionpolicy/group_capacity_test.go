@@ -5,18 +5,18 @@ import (
 	"testing"
 )
 
-func TestSystemGroupLimits(t *testing.T) {
-	type limit = schemelib.RuleSchemeSpecSystemGroupLimitsItem
+func TestSystemLimits(t *testing.T) {
+	type limit = schemelib.RuleSchemeSpecSystemLimitsItem
 	five, zero := 5, 0
-	valid := limit{SystemGroup: "example", MaxConcurrent: &five}
+	valid := limit{System: "example", MaxConcurrent: &five}
 	for _, c := range []struct {
 		scope  string
 		limits []limit
 		ok     bool
 	}{
-		{"global", []limit{valid}, true}, {"example", []limit{valid}, false}, {"global", []limit{valid, valid}, false}, {"global", []limit{{SystemGroup: "example", MaxConcurrent: &zero}}, false}, {"global", []limit{{SystemGroup: "example"}}, false}, {"global", []limit{{SystemGroup: "global", MaxConcurrent: &five}}, false},
+		{"global", []limit{valid}, true}, {"team", []limit{valid}, false}, {"global", []limit{valid, valid}, false}, {"global", []limit{{System: "example", MaxConcurrent: &zero}}, false}, {"global", []limit{{System: "example"}}, false}, {"global", []limit{{System: "global", MaxConcurrent: &five}}, false},
 	} {
-		if err := checkWorkflowBindings(c.scope, WorkflowRunPolicy, Rule{SystemGroupLimits: c.limits}); (err == nil) != c.ok {
+		if err := checkWorkflowBindings(c.scope, WorkflowRunPolicy, Rule{SystemLimits: c.limits}); (err == nil) != c.ok {
 			t.Fatal(c, err)
 		}
 	}

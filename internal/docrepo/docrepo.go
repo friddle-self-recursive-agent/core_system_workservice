@@ -176,14 +176,15 @@ type Doc struct {
 // Set 设计文档仓集合（白名单权威：仅本集合注册仓的 .md 可读可写）。
 // applyMu 串行提交和同步回执。mu 只保护仓库与装配状态，计划回调可获取它读取 HEAD。
 type Set struct {
-	builtins   *repository.SQLiteRepo
-	bundle     map[string][]byte
-	applyMu    sync.Mutex
-	mu         sync.Mutex
-	repos      []Repo
-	deps       *Engine
-	gitLog     bool // 最近提交投影是否可查（缺省开；测试可关）
-	publicLint bool // 仓是否公开：true=R-PUB-1 lint 开（缺省，兼容公开仓）；false=内部 DB 文档库跳过
+	builtins     *repository.SQLiteRepo
+	bundle       map[string][]byte
+	applyMu      sync.Mutex
+	mu           sync.Mutex
+	repos        []Repo
+	deps         *Engine
+	gitLog       bool       // 最近提交投影是否可查（缺省开；测试可关）
+	publicLint   bool       // 仓是否公开：true=R-PUB-1 lint 开（缺省，兼容公开仓）；false=内部 DB 文档库跳过
+	hierarchyMax func() int // 文档 parentRef 层级上限读取器（缺省 6；根=1）
 }
 
 // Engine 写面依赖（--allow-apply 装配注入；nil=写面未开启 405）。
@@ -259,6 +260,21 @@ func (s *Set) BindEngine(e *Engine) { s.mu.Lock(); s.deps = e; s.mu.Unlock() }
 //
 // 其余闸门（白名单/权限/乐观锁 baseSha/工作树脏/审计/事件）两态完全相同——只切 lint 一道。
 func (s *Set) SetPublicLint(public bool) { s.mu.Lock(); s.publicLint = public; s.mu.Unlock() }
+
+// SetHierarchyDepth configures the configurable maximum depth of the document
+// parentRef hierarchy (root = 1, default 6).
+func (s *Set) SetHierarchyDepth(fn func() int) { s.mu.Lock(); s.hierarchyMax = fn; s.mu.Unlock() }
+
+// maxHierarchyDepth is called with s.mu held by applyLocked/documentClass.
+func (s *Set) maxHierarchyDepth() int {
+	fn := s.hierarchyMax
+	if fn != nil {
+		if v := fn(); v > 0 {
+			return v
+		}
+	}
+	return 6
+}
 
 // WriteEnabled 写面就绪态（引擎已装配=--design-repo ∧ --allow-apply；读面无关本态）。
 func (s *Set) WriteEnabled() bool {

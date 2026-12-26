@@ -156,11 +156,6 @@ func (ms *mentionSearch) object(ctx context.Context, f systemFacets, o *reposito
 		return mention{}, false
 	}
 	system := f.canonical(workSystem(o.Scope, ""))
-	group := ""
-	if f.groups[o.Scope] {
-		group = o.Scope
-		system = ""
-	}
 	if resolve := ms.adapters[o.Kind].owner; resolve != nil {
 		owner, ok := resolve(view, o)
 		if !ok {
@@ -168,16 +163,13 @@ func (ms *mentionSearch) object(ctx context.Context, f systemFacets, o *reposito
 		}
 		system = owner
 	}
-	if system != "" {
-		if !v.system(system) {
-			return mention{}, false
-		}
-		group = f.Systems[system].Group
-	}
-	if group != "" && system == "" && v != nil && !v.read("system_groups/"+group) && !v.read(o.Scope) {
+	if system != "" && !v.system(system) {
 		return mention{}, false
 	}
-	m := mention{Kind: o.Kind, Scope: o.Scope, Name: o.Name, System: system, Group: group}
+	m := mention{Kind: o.Kind, Scope: o.Scope, Name: o.Name, System: system}
+	if system != "" {
+		m.Systems = f.subtree(system)
+	}
 	m.Ref = m.indexKey()
 	m.shared = ms.adapters[o.Kind].shared && o.Scope == "global"
 	return m, true
@@ -188,19 +180,20 @@ func (ms *mentionSearch) design(ctx context.Context, f systemFacets, file docrep
 	if len(content.Body) == 0 {
 		return mention{}, false
 	}
-	if row.System == "" && row.Group == "" {
+	if row.System == "" {
 		row.System = f.owner(row.Scope)
 		if row.System == "" && !row.ReadOnly {
 			row.System = f.owner(row.Path)
 		}
 	}
-	if !visibility(ctx).designAccess(row.System, row.Group, row.storageSystem) {
+	if !visibility(ctx).designAccess(row.System) {
 		return mention{}, false
 	}
+	m := mention{Kind: schemelib.KindDoc, Scope: "design/" + row.Repo, Name: row.Path, Ref: "DesignDoc/" + row.Repo + "/" + row.Path, Title: row.Title, System: row.System}
 	if row.System != "" {
-		row.Group = f.Systems[row.System].Group
+		m.Systems = f.subtree(row.System)
 	}
-	return mention{Kind: schemelib.KindDoc, Scope: "design/" + row.Repo, Name: row.Path, Ref: "DesignDoc/" + row.Repo + "/" + row.Path, Title: row.Title, System: row.System, Group: row.Group}, true
+	return m, true
 }
 
 func (ms *mentionSearch) objects(view *mentionView) ([]mention, error) {
@@ -311,7 +304,7 @@ func (ms *mentionSearch) readDesign(view *mentionView, ref string) (mention, str
 	if side, err := (bundledDesignDocs{DesignDocs: ms.d.o.designDocs}).ReadSidecar(repo, path+".metadatainfo"); err == nil && side != nil {
 		sidecar = side.ContentStr
 	}
-	desc := contextidx.DescribeRepoDesignDoc(repo, path, body)
+	desc := contextidx.DescribeDesignDoc(path, body)
 	snap := docstatus.SnapshotOf(desc.DocType, sidecar, doc.Sha, false, "", "")
 	m, _ := ms.design(view.ctx, view.f, docrepo.File{Repo: repo, Path: path, BuiltinEditable: doc.BuiltinEditable}, docrepo.CatalogContent{Body: body, Sidecar: []byte(sidecar)})
 	text := string(body)
@@ -326,7 +319,7 @@ func (ms *mentionSearch) resolve(r *http.Request, sel sessionchat.Selection, ref
 	ctx, key := ms.access(r)
 	d := ms.d
 	v := visibility(ctx)
-	filter := sel.System != "" || sel.Group != ""
+	filter := sel.System != ""
 	if v != nil && !v.allowRoute("/v1/chat/sessions") {
 		return out, errMention
 	}
@@ -335,11 +328,9 @@ func (ms *mentionSearch) resolve(r *http.Request, sel sessionchat.Selection, ref
 	}
 	f := readSystemFacets(ctx, d.objects, d.sch)
 	if sel.System != "" {
-		if s, ok := f.Systems[sel.System]; !ok || sel.Group != "" && s.Group != sel.Group {
+		if _, ok := f.Systems[sel.System]; !ok {
 			return out, errMention
 		}
-	} else if sel.Group != "" && !f.groups[sel.Group] {
-		return out, errMention
 	}
 	if sel.AgentRef != "" {
 		kind, scope, name, err := sessionpolicy.Split(sel.AgentRef)

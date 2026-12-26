@@ -162,7 +162,7 @@ function designDirectory(sections, rows) {
   const scopes = new Map();
   const members = new Map();
   for (const section of sections) {
-    const scope = section.system_group || 'global';
+    const scope = section.system || 'global';
     if (!scopes.has(scope)) scopes.set(scope, []);
     const key = scope + '/' + section.key;
     const indices = [];
@@ -185,7 +185,7 @@ function designDirectory(sections, rows) {
   let html = '';
   for (const [scope, duties] of scopes) {
     html += '<section class="workspace-surface wfm-catalogue"><div class="workspace-section-heading"><h2>' +
-      (scope === 'global' ? esc(tr('全局')) : esc(scope) + ' <span class="small faint">' + esc(tr('系统组')) + '</span>') +
+      (scope === 'global' ? esc(tr('全局')) : esc(scope) + ' <span class="small faint">' + esc(tr('系统作用域')) + '</span>') +
       '</h2></div>' + duties.map(sectionHtml).join('') + '</section>';
   }
   if (other.length) html += '<section class="workspace-surface wfm-catalogue">' + sectionHtml({

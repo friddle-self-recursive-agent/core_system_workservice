@@ -35,7 +35,9 @@ func TestGroupCapacityWaitsBeforeClaim(t *testing.T) {
 		}
 		return rv
 	}
-	write(lc.Body("RuleScheme", "global", "workflow_run_policy", lc.Map{"systemGroupLimits": []lc.Map{{"systemGroup": "example", "maxConcurrent": 5}}}, nil, 0))
+	write(lc.Body("RuleScheme", "global", "workflow_run_policy", lc.Map{"systemLimits": []lc.Map{{"system": "example", "maxConcurrent": 5}}}, nil, 0))
+	write(lc.Body("ServiceDesc", "example", "example", lc.Map{"goalRef": "example/docs/goal.md", "descRef": "example/docs/desc.md"}, nil, 0))
+	write(lc.Body("ServiceDesc", "another", "another", lc.Map{"goalRef": "another/docs/goal.md", "descRef": "another/docs/desc.md"}, nil, 0))
 	wf := write(lc.Body("Workflow", "global", "shared", lc.Map{"enabled": true}, nil, 0))
 	var q stepRequest
 	var first lc.Plan
@@ -46,7 +48,7 @@ func TestGroupCapacityWaitsBeforeClaim(t *testing.T) {
 		if i == 6 {
 			group = "another"
 		}
-		write(lc.Body("ServiceDesc", n, n, lc.Map{"initialState": "design", "serviceGroup": group}, nil, 0))
+		write(lc.Body("ServiceDesc", n, n, lc.Map{"initialState": "design", "parent": group}, nil, 0))
 		s := lc.Stage{Kind: "development", System: n, Workflow: "Workflow/global/shared", WorkflowRevision: wf, State: "Running", Run: int64(80 + i)}
 		if i == 4 {
 			s.State = "Dispatching"
@@ -94,7 +96,7 @@ func TestGroupCapacityWaitsBeforeClaim(t *testing.T) {
 		return plan.Stages[0]
 	}
 	s := advance()
-	if s.WaitingFor != "system_group/example" || s.Run != 0 || s.PreapprovedBy != "reviewer" || runner.calls != 0 {
+	if s.WaitingFor != "system_capacity/example" || s.Run != 0 || s.PreapprovedBy != "reviewer" || runner.calls != 0 {
 		t.Fatal(s, runner.calls)
 	}
 	last := q.Revision

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -18,6 +19,7 @@ import (
 type consoleVisibility struct {
 	scopes map[string]bool
 	read   func(string) bool
+	chain  func(string) []string
 	agents func() map[string]bool
 }
 type visibilityKey struct{}
@@ -27,20 +29,40 @@ func visibility(ctx context.Context) *consoleVisibility {
 	return v
 }
 
+// system reports whether the subject may read a system. Permission on an
+// ancestor system covers its whole subtree.
 func (v *consoleVisibility) system(name string) bool {
-	return v == nil || name != "" && v.read("systems/"+name)
-}
-
-func (v *consoleVisibility) design(system, group string) bool {
-	if v == nil || system != "" {
-		return v.system(system)
+	if v == nil {
+		return true
 	}
-	return v.scopes["core"] || group != "" && v.read("system_groups/"+group)
+	if name == "" {
+		return false
+	}
+	if v.read("systems/" + name) {
+		return true
+	}
+	if v.chain != nil {
+		for _, scope := range v.chain(name) {
+			if scope != name && v.read("systems/"+scope) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// A group mount cannot grant access to the original storage system.
-func (v *consoleVisibility) designAccess(system, group, storage string) bool {
-	return (storage == "" || v.system(storage)) && v.design(system, group)
+func (v *consoleVisibility) design(system string) bool {
+	if v == nil {
+		return true
+	}
+	if system == "" {
+		return v.scopes["core"]
+	}
+	return v.system(system)
+}
+
+func (v *consoleVisibility) designAccess(system string) bool {
+	return v.design(system)
 }
 
 func (v *consoleVisibility) visible(kind, scope, name string) bool {
@@ -162,6 +184,11 @@ func (d *deps) roleVisibility(ctx context.Context, roles []*permission.Role) *co
 	v := &consoleVisibility{scopes: map[string]bool{}, read: func(domain string) bool {
 		return slices.ContainsFunc(roles, func(role *permission.Role) bool { return role.Holds(domain, "read") })
 	}}
+	if d.objects != nil {
+		if tree, err := lc.LoadSystemTree(ctx, d.objects); err == nil {
+			v.chain = tree.Chain
+		}
+	}
 	for _, s := range d.sch.WorkbenchScopes() {
 		if v.system(s.Name) || v.system(strings.TrimPrefix(s.System, "System/")) {
 			v.scopes[s.Name] = true

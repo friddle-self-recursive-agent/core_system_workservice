@@ -111,9 +111,9 @@ func TestSchemeTunableGetProjection(t *testing.T) {
 	// #270 B1：白名单扩入 runGovernance 段（10 键——judge-run-visibility + debug 两叶）
 	// + pageAudit 独立组 2 叶——5+10+16+12+2+4+4=53…按实数断言 54。#544 追加 agentCli 2
 	// 叶 + stall.timeout 1 叶=57。模型账号池巡检周期 1 叶=58。系统协助配置 2 叶=60。
-	// 远程界面策略（spec.runtime.surfaces）追加 12 叶=72。
-	if len(got.Fields) != 72 {
-		t.Fatalf("白名单字段数=%d，期望 72（#290 5 + B1 10 + B2 16 + B3/B5 12 + pageAudit 2 + B4 4 + #274 verify 4 + #544 agentCli 2 + stall 1 + judgeOnly 1 + modelPool 1 + assistance 2 + surfaces 12）", len(got.Fields))
+	// 远程界面策略（spec.runtime.surfaces）追加 12 叶=72；系统树/文档层级上限 2 叶=74。
+	if len(got.Fields) != 74 {
+		t.Fatalf("白名单字段数=%d，期望 74（#290 5 + B1 10 + B2 16 + B3/B5 12 + pageAudit 2 + B4 4 + #274 verify 4 + #544 agentCli 2 + stall 1 + judgeOnly 1 + modelPool 1 + assistance 2 + tree 2 + surfaces 12）", len(got.Fields))
 	}
 	wantVals := map[string]any{"enabled": true, "maxConcurrent": float64(10), "perService": float64(6), "perRepo": float64(6), "maxAttempts": float64(2)}
 	for k, want := range wantVals {

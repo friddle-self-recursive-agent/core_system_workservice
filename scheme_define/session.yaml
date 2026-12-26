@@ -33,7 +33,7 @@ spec:
       builtin: true
       storage: global/task-templates/<name>.yaml | systems/<s>/task-templates/<name>.yaml
       spec:
-        appliesTo: "?{stage: ?string, systemGroup: ?string}"
+        appliesTo: "?{stage: ?string, system: ?string}"
         fields: "?[]{key: string, required: ?bool, type: ?string, maxChars: ?int, default: ?string, values: ?[]string, description: ?string}"
         outputs: "?[]{key: string, required: ?bool, type: ?string, values: ?[]string, description: ?string}"
         promptTemplate: "?string"
@@ -47,10 +47,10 @@ spec:
         docValidate: ?object
         oneShotRef: ?ref
         sharedWorkflowsOnly: ?bool
-        systemGroupLimits: "?[]{systemGroup: string, maxConcurrent: int}"
+        systemLimits: "?[]{system: string, maxConcurrent: int}"
         syncFlow: ?object
         designSections: "?[]{scope: string, key: string, title: string, description: ?string}"
-        legacyBindings: "?[]{sourceRef: ref, sourceRevision: int, systemGroup: ?string, family: string, designKey: ?string}"
+        legacyBindings: "?[]{sourceRef: ref, sourceRevision: int, system: ?string, family: string, designKey: ?string}"
         documentDiffRefs: ?[]ref
         enabled: ?bool
         includeDocumentDiffs: ?bool

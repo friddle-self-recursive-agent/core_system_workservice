@@ -56,7 +56,7 @@ test('review only the pending suffix of one live plan and distinguish queued app
 test('pending dispatch and rejected admission are separate from execution timeout', async () => {
   const {runStatusWord} = await import('../src/screens/run-identity.js');
   const {wfNodeVerdictsHtml} = await import('../src/screens/workflow-node-verdicts.js');
-  const step = {state:'AwaitingApproval',kind:'bootstrap',waitingFor:'system_group/example',preapprovedBy:'operator'};
+  const step = {state:'AwaitingApproval',kind:'bootstrap',waitingFor:'system_capacity/example',preapprovedBy:'operator'};
   assert.equal(activityLabel({state:'syncing',preapproved:true,waitingFor:step.waitingFor}), '等待并发名额');
   assert.match(planHTML({systemLoop:{state:'syncing'}, stages:[step],phase:'NeedsReview'}), /等待并发名额 · example/);
   const run = {status:'failed',phase:'Preparing',failureEdge:'queue-rejected',failureReason:'队列拒绝',

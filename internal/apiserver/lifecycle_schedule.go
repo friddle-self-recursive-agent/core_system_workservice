@@ -57,9 +57,9 @@ func (l *systemLifecycle) integrationAccepted(g *lc.Graph, policy *lc.SyncFlowPo
 	for _, n := range g.WaveSystems(policy, waveIdx) {
 		names[n] = true
 	}
-	group := ""
+	scope := ""
 	if policy != nil && waveIdx >= 0 && waveIdx < len(policy.Waves) {
-		group = policy.Waves[waveIdx].SystemGroup
+		scope = policy.Waves[waveIdx].System
 	}
 	for _, node := range g.Nodes {
 		if node.Kind != report.Kind {
@@ -75,7 +75,7 @@ func (l *systemLifecycle) integrationAccepted(g *lc.Graph, policy *lc.SyncFlowPo
 		if spec.System == "" || names[spec.System] {
 			return true
 		}
-		if group != "" && g.GroupOf(spec.System) == group {
+		if scope != "" && (spec.System == scope || g.SystemTree.Contains(scope, spec.System)) {
 			return true
 		}
 	}

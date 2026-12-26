@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 export function catalogLabel(catalog) {
   if (!catalog?.family) return '';
   const purpose = catalog.family === 'simple-task' ? tr('一次性任务') : catalog.family;
-  return [catalog.system_group || tr('全局'), purpose].join(' · ');
+  return [catalog.system || tr('全局'), purpose].join(' · ');
 }
 
 // Compatibility bindings remain inspectable, never executable as a batch.
@@ -17,7 +17,7 @@ export function catalogRows(rows) {
       definitions.push(row);
       continue;
     }
-    const key = [item.system_group || 'global', item.family].join('/');
+    const key = [item.system || 'global', item.family].join('/');
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push(row);
   }
@@ -31,6 +31,6 @@ export function catalogRows(rows) {
       '">' + esc(tr('查看运行记录')) + '</a><ul>' + links + '</ul></details>');
   }
   const html = !sections.length ? '' : '<section class="card mb-3"><div class="card-b"><h3>' +
-    esc(tr('按系统组和用途归类的工作流')) + '</h3>' + sections.join('') + '</div></section>';
+    esc(tr('按系统作用域和用途归类的工作流')) + '</h3>' + sections.join('') + '</div></section>';
   return { definitions, html };
 }

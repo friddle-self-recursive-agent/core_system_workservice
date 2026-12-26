@@ -24,7 +24,6 @@ type EnvironmentStatus struct {
 type EnvironmentDoc struct {
 	Ref          string   `json:"ref" yaml:"ref"`
 	System       string   `json:"system,omitempty" yaml:"system,omitempty"`
-	SystemGroup  string   `json:"systemGroup,omitempty" yaml:"systemGroup,omitempty"`
 	Environments []string `json:"environments,omitempty" yaml:"environments,omitempty"`
 	DocScope     string   `json:"docScope,omitempty" yaml:"docScope,omitempty"`
 	Status       string   `json:"status,omitempty" yaml:"status,omitempty"` // active|reference|disabled
@@ -76,8 +75,8 @@ func (g *Graph) systemEnvironments(system string) []envDeclaration {
 }
 
 // environmentScan flattens all scanned environment documents. Scanning is
-// global because shared group documents and explicitly declared documents may
-// live in another system's directory or in a group document path.
+// global because shared ancestor-system documents and explicitly declared
+// documents may live in another system's directory.
 func (g *Graph) environmentScan() (map[string]EnvironmentDoc, []EnvironmentDoc, bool) {
 	if g == nil || g.EnvironmentDocs == nil {
 		return map[string]EnvironmentDoc{}, nil, false
@@ -99,9 +98,6 @@ func (g *Graph) environmentScan() (map[string]EnvironmentDoc, []EnvironmentDoc, 
 				d.System = key
 			}
 			if existing, ok := byRef[d.Ref]; ok {
-				if existing.SystemGroup == "" {
-					existing.SystemGroup = d.SystemGroup
-				}
 				if len(existing.Environments) == 0 {
 					existing.Environments = d.Environments
 				}
@@ -148,16 +144,20 @@ func lookupEnvironmentDoc(byRef map[string]EnvironmentDoc, ref string) (Environm
 	return match, found
 }
 
-func environmentDocRelevant(d EnvironmentDoc, system, group string) bool {
-	if d.System != "" && strings.EqualFold(strings.TrimSpace(d.System), system) {
+func (g *Graph) environmentDocRelevant(d EnvironmentDoc, system string) bool {
+	owner := strings.TrimSpace(d.System)
+	if owner == "" || system == "" {
+		return false
+	}
+	if strings.EqualFold(owner, system) {
 		return true
 	}
-	return group != "" && strings.EqualFold(strings.TrimSpace(d.SystemGroup), group)
+	return g.SystemTree.Contains(strings.ToLower(owner), system) || g.SystemTree.Contains(owner, system)
 }
 
 // EnvironmentsFor derives environment annotations for a system. Matching
-// environment documents (owned by the system, shared with its ServiceDesc
-// system_group, or explicitly declared) make that environment synced; declared
+// environment documents (owned by the system, inherited from an ancestor
+// system, or explicitly declared) make that environment synced; declared
 // environments without matching non-disabled docs remain pending.
 func (g *Graph) EnvironmentsFor(system string) []EnvironmentStatus {
 	if system == "" {
@@ -165,7 +165,6 @@ func (g *Graph) EnvironmentsFor(system string) []EnvironmentStatus {
 	}
 	decls := g.systemEnvironments(system)
 	byRef, allDocs, scanAvailable := g.environmentScan()
-	group := strings.ToLower(strings.TrimSpace(g.GroupOf(system)))
 	order := []string{}
 	docsByEnv := map[string][]string{}
 	declared := map[string]envDeclaration{}
@@ -206,7 +205,7 @@ func (g *Graph) EnvironmentsFor(system string) []EnvironmentStatus {
 		}
 	}
 	for _, doc := range allDocs {
-		if !environmentDocRelevant(doc, system, group) {
+		if !g.environmentDocRelevant(doc, system) {
 			continue
 		}
 		if strings.EqualFold(strings.TrimSpace(doc.Status), "disabled") {

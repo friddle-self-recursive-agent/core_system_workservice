@@ -24,7 +24,8 @@ func TestOneShotReuse(t *testing.T) {
 	on := true
 	for _, obj := range []repository.Object{
 		{Kind: "Workflow", Scope: "global", Name: "shared-check", Content: []byte(wfObjectYaml("shared-check", "global", &on, rcSpec.Phases, ""))},
-		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {serviceGroup: storefront}\n")},
+		{Kind: "ServiceDesc", Scope: "storefront", Name: "storefront", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: storefront, name: storefront}\nspec: {}\n")},
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {parent: storefront}\n")},
 		{Kind: "RuleScheme", Scope: "storefront", Name: sessionpolicy.WorkflowRunPolicy, Content: []byte(`apiVersion: core/v1
 kind: RuleScheme
 metadata: {scope: storefront, name: workflow_run_policy}
@@ -141,7 +142,8 @@ func TestWorkflowDesignDirectoryMatchesEachObject(t *testing.T) {
 	defer repo.Close()
 	on := true
 	for _, obj := range []repository.Object{
-		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {serviceGroup: team}\n")},
+		{Kind: "ServiceDesc", Scope: "team", Name: "team", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: team, name: team}\nspec: {}\n")},
+		{Kind: "ServiceDesc", Scope: "shop", Name: "shop", Content: []byte("apiVersion: core/v1\nkind: ServiceDesc\nmetadata: {scope: shop, name: shop}\nspec: {parent: team}\n")},
 		{Kind: "Workflow", Scope: "global", Name: "shared", Content: []byte(wfObjectYaml("shared", "global", &on, rcSpec.Phases, ""))},
 		{Kind: "Workflow", Scope: "shop", Name: "shared", Content: []byte(wfObjectYaml("shared", "shop", &on, rcSpec.Phases, ""))},
 		{Kind: "RuleScheme", Scope: "global", Name: sessionpolicy.WorkflowRunPolicy, Content: []byte(`apiVersion: core/v1
@@ -151,11 +153,11 @@ spec:
   type: rule
   oneShotRef: Workflow/global/simple-task
   designSections:
-    - {scope: system_group, key: delivery, title: 开发}
-    - {scope: system_group, key: logs, title: 运维}
+    - {scope: system, key: delivery, title: 开发}
+    - {scope: system, key: logs, title: 运维}
     - {scope: global, key: recovery, title: 恢复}
   legacyBindings:
-    - {sourceRef: Workflow/shop/shared, sourceRevision: 1, systemGroup: team, family: simple-task, designKey: delivery}
+    - {sourceRef: Workflow/shop/shared, sourceRevision: 1, system: team, family: simple-task, designKey: delivery}
     - {sourceRef: Workflow/global/shared, sourceRevision: 1, family: recovery, designKey: recovery}
 `)},
 	} {
@@ -185,7 +187,7 @@ spec:
 			}
 		}
 	}
-	if len(payload.DesignSections) != 3 || payload.DesignSections[0].Group != "team" || payload.DesignSections[1].Title != "运维" || got["shop"] != "team/delivery" || got["global"] != "global/recovery" {
+	if len(payload.DesignSections) != 3 || payload.DesignSections[0].System != "team" || payload.DesignSections[1].Title != "运维" || got["shop"] != "team/delivery" || got["global"] != "global/recovery" {
 		t.Fatal(payload.DesignSections, got)
 	}
 }

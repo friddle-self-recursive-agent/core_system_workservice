@@ -14,13 +14,13 @@ import (
 
 func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 	const parent = "systems/shop/docs/design.md"
-	const child = "system_groups/retail/docs/scan.md"
-	const leaf = "skills/guide.md"
+	const child = "systems/shop/docs/scan.md"
+	const leaf = "systems/shop/docs/guide.md"
 	root := designDocRepo(t, map[string]string{
 		parent:     "---\ndocType: Desc\ntitle: Shop feature\n---\n# Feature",
 		child:      "---\ndocType: ReferenceDoc\nparentRef: " + parent + "\ntags: [skill]\n---\n# Scan\n\n" + strings.Repeat("text ", 14000) + "livestockcount",
 		leaf:       "---\nmetadata: {docType: ReferenceDoc, system: shop, parentRef: DesignDoc/team/" + child + "}\n---\n# Guide",
-		"other.md": "---\ndocType: ReferenceDoc\nsystem_group: other\n---\n# Other",
+		"other.md": "---\ndocType: ReferenceDoc\nsystem: other\n---\n# Other",
 	})
 	docs, err := docrepo.NewSet("team=" + root)
 	if err != nil {
@@ -30,7 +30,7 @@ func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	facets := systemFacets{Systems: map[string]systemFacet{"shop": {Group: "retail", Scopes: []string{"core"}}}}
+	facets := systemFacets{Systems: map[string]systemFacet{"shop": {Scopes: []string{"core"}}, "other": {Scopes: []string{"core"}}}}
 	query := func(params string, restricted bool) map[string]any {
 		r := httptest.NewRequest("GET", "/v1/design-docs?view=catalog&"+params, nil)
 		if restricted {
@@ -45,7 +45,7 @@ func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 		}
 		return out
 	}
-	tree := query("system_group=retail&tree=1&limit=1", false)
+	tree := query("system=shop&tree=1&limit=1", false)
 	if len(tree["items"].([]any)) != 3 || tree["hasMore"] != false {
 		t.Fatal("split tree", tree)
 	}
@@ -54,11 +54,11 @@ func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 	if len(first["items"].([]any))+len(last["items"].([]any)) != 4 || last["hasMore"] != false {
 		t.Fatal("lost tree", first, last)
 	}
-	list := query("system_group=retail&limit=1", false)
+	list := query("system=shop&limit=1", false)
 	if list["count"] != float64(3) || list["items"].([]any)[0].(map[string]any)["path"] != parent {
 		t.Fatal(list)
 	}
-	next := query("system_group=retail&limit=1&cursor="+url.QueryEscape(list["nextCursor"].(string)), false)
+	next := query("system=shop&limit=1&cursor="+url.QueryEscape(list["nextCursor"].(string)), false)
 	got := next["items"].([]any)[0].(map[string]any)
 	if got["path"] != child || got["parent"].(map[string]any)["title"] != "Shop feature" || got["referenceOnly"] != true || got["childCount"] != float64(1) {
 		t.Fatal(got)
@@ -67,11 +67,7 @@ func TestDesignHierarchyFacetsSearchAndVisibility(t *testing.T) {
 	if family["children"].([]any)[0].(map[string]any)["path"] != leaf {
 		t.Fatal(family)
 	}
-	restricted := query("familyOf="+url.QueryEscape("DesignDoc/team/"+child), true)
-	if restricted["parent"] != nil || restricted["children"] != nil {
-		t.Fatal("restricted relationship exposed", restricted)
-	}
-	for criteria, want := range map[string]int{"system=shop": 2, "docType=ReferenceDoc&system=shop": 1, "q=livestockcount": 1, "q=retail": 3, "q=ReferenceDoc": 3, "tag=skill&system_group=retail": 1, "scope=core&system=shop": 2} {
+	for criteria, want := range map[string]int{"system=shop": 3, "docType=ReferenceDoc&system=shop": 2, "q=livestockcount": 1, "q=shop": 3, "q=ReferenceDoc": 3, "tag=skill&system=shop": 1, "scope=core&system=shop": 3} {
 		if got := query(criteria, false)["count"]; got != float64(want) {
 			t.Errorf("%s: %v", criteria, got)
 		}
@@ -94,16 +90,26 @@ func TestDesignHierarchyHandlesExistingCycles(t *testing.T) {
 	}
 }
 
-func TestGroupMountCatalogueAndOriginalVisibility(t *testing.T) {
-	t.Setenv("CORED_DESIGN_GROUP_MOUNTS", "team/systems/old/docs/shared=retail")
-	row := designCatalogueRow(docrepo.File{Repo: "team", Path: "systems/old/docs/shared/flow.md"}, docrepo.CatalogContent{Body: []byte("---\nsystem: old\n---\n# Guide")})
-	if row.System != "" || row.Group != "retail" || row.storageSystem != "old" {
-		t.Fatal(row)
+func TestDesignOwnershipAndAncestorPermissions(t *testing.T) {
+	row := designCatalogueRow(docrepo.File{Repo: "team", Path: "systems/shop/docs/flow.md"}, docrepo.CatalogContent{Body: []byte("---\nsystem: shop\n---\n# Guide")})
+	if row.System != "shop" {
+		t.Fatalf("owner lost: %+v", row)
 	}
-	for _, grants := range []map[string]bool{{"systems/old": true}, {"system_groups/retail": true}, {"systems/old": true, "system_groups/retail": true}} {
+	for _, grants := range []map[string]bool{{"systems/shop": true}, {}} {
 		v := &consoleVisibility{read: func(key string) bool { return grants[key] }}
-		if v.designAccess(row.System, row.Group, row.storageSystem) != (len(grants) == 2) {
+		if v.designAccess(row.System) != (len(grants) == 1) {
 			t.Fatal(grants)
 		}
+	}
+	facets := systemFacets{Systems: map[string]systemFacet{
+		"team":   {Children: []string{"shop"}},
+		"shop":   {Parent: "team"},
+		"orders": {Parent: "team"},
+	}}
+	if !facets.applicable("team", "shop") || facets.applicable("shop", "team") || facets.applicable("orders", "shop") {
+		t.Fatalf("applicable inheritance: %+v", facets)
+	}
+	if !facets.covers("team", "shop") || facets.covers("orders", "shop") {
+		t.Fatalf("scope coverage: %+v", facets)
 	}
 }

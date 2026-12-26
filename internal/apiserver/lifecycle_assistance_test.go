@@ -106,11 +106,11 @@ func (f *assistFixture) put(t *testing.T, objs ...*lc.Object) {
 	}
 }
 
-func (f *assistFixture) system(t *testing.T, name, group string, directEdit bool) {
+func (f *assistFixture) system(t *testing.T, name, parent string, directEdit bool) {
 	t.Helper()
 	f.put(t, lc.Body("ServiceDesc", name, name, lc.Map{
 		"goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md",
-		"serviceGroup": group, "directEdit": directEdit,
+		"parent": parent, "directEdit": directEdit,
 	}, nil, 0))
 }
 
@@ -171,6 +171,8 @@ func (f *assistFixture) status(t *testing.T, name string) lc.SystemStatus {
 
 func TestAssistantReportIntakePermissionsAndDepending(t *testing.T) {
 	f := newAssistFixture(t, "")
+	f.system(t, "team", "", false)
+	f.system(t, "ops", "", false)
 	f.system(t, "users", "team", false)
 	f.system(t, "payroll", "team", false)
 	f.system(t, "sso", "ops", false)
@@ -178,7 +180,7 @@ func TestAssistantReportIntakePermissionsAndDepending(t *testing.T) {
 	f.addRoles(t, map[string]string{
 		"sso-writer":   "systems/sso/*",
 		"users-writer": "systems/users/*",
-		"team-writer":  "system_groups/team/*",
+		"team-writer":  "systems/team/*",
 	})
 	admin := `{"user":"root","roles":["global/admin"]}`
 	ssoSub := `{"user":"sso-agent","roles":["sso-writer"]}`
@@ -206,11 +208,11 @@ func TestAssistantReportIntakePermissionsAndDepending(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "无需协助") {
 		t.Fatalf("raw apply admin pending report=%v", err)
 	}
-	// Same system_group direct path (workflow binding / group membership).
-	if code, out := f.do(t, "/v1/system/lifecycle/assistant-report", "POST", report("payroll", "users", 1), usersSub, true); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "同一系统组") {
+	// Same system subtree direct path (shared ancestor system).
+	if code, out := f.do(t, "/v1/system/lifecycle/assistant-report", "POST", report("payroll", "users", 1), usersSub, true); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "同属系统子树") {
 		t.Fatalf("same group intake=%d %v", code, out)
 	}
-	// system_group write permission direct path.
+	// ancestor system (subtree) write permission direct path.
 	if code, out := f.do(t, "/v1/system/lifecycle/assistant-report", "POST", report("payroll", "sso", 1), teamSub, true); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "无需协助") {
 		t.Fatalf("group write intake=%d %v", code, out)
 	}
@@ -218,11 +220,11 @@ func TestAssistantReportIntakePermissionsAndDepending(t *testing.T) {
 	if code, out := f.do(t, "/v1/system/lifecycle/assistant-report", "POST", report("framework", "sso", 1), ssoSub, true); code != 409 || !strings.Contains(fmt.Sprint(out["error"]), "directEdit") {
 		t.Fatalf("directEdit intake=%d %v", code, out)
 	}
-	// Explicit same-group workflow scope on edit-access.
+	// Explicit ancestor system workflow scope on edit-access.
 	if code, out := f.do(t, "/v1/system/lifecycle/edit-access", "POST", map[string]any{"system": "payroll", "source": "sso", "workflowScope": "team"}, ssoSub, true); code != 200 || out["direct"] != true {
 		t.Fatalf("edit-access workflow=%d %v", code, out)
 	}
-	// Permission-denied path: restricted writer reports for another group.
+	// Permission-denied path: restricted writer reports for another subtree.
 	if code, out := f.do(t, "/v1/system/lifecycle/edit-access", "POST", map[string]any{"system": "users"}, ssoSub, true); code != 200 || out["direct"] != false || out["action"] != "proposal" {
 		t.Fatalf("edit-access proposal=%d %v", code, out)
 	}
@@ -276,8 +278,8 @@ func TestAssistantReportIntakePermissionsAndDepending(t *testing.T) {
 
 func TestAssistantReportVersionRulesAndCycle(t *testing.T) {
 	f := newAssistFixture(t, "    assistance: {maxVersion: 2}")
-	f.system(t, "a", "ga", false)
-	f.system(t, "b", "gb", false)
+	f.system(t, "a", "", false)
+	f.system(t, "b", "", false)
 	f.addRoles(t, map[string]string{
 		"a-writer": "systems/a/*",
 		"b-writer": "systems/b/*",
@@ -348,10 +350,10 @@ func setupAssistanceApprovalTarget(t *testing.T, f *assistFixture) {
 	f.put(t,
 		lc.Body("ServiceDesc", "users", "users", lc.Map{
 			"goalRef": "users/docs/goal.md", "descRef": "users/docs/desc.md",
-			"serviceGroup": "team", "schemeRef": "SystemScheme/users/default",
+			"parent": "", "schemeRef": "SystemScheme/users/default",
 		}, nil, 0),
 		lc.Body("ServiceDesc", "sso", "sso", lc.Map{
-			"goalRef": "sso/docs/goal.md", "descRef": "sso/docs/desc.md", "serviceGroup": "ops",
+			"goalRef": "sso/docs/goal.md", "descRef": "sso/docs/desc.md", "parent": "",
 		}, nil, 0),
 		lc.Body("Workflow", "global", "test", lc.Map{"enabled": true}, nil, 0),
 		lc.Body("SystemScheme", "users", "default", lc.Map{
@@ -463,8 +465,8 @@ func (f *assistFixture) completeAssistRun(t *testing.T, system string, version i
 
 func TestAssistanceLayeredResolutionVersionedRuns(t *testing.T) {
 	f := newAssistFixture(t, "    assistance: {maxVersion: 3}")
-	f.system(t, "a", "ga", false)
-	f.system(t, "b", "gb", false)
+	f.system(t, "a", "", false)
+	f.system(t, "b", "", false)
 	f.system(t, "c", "gc", false)
 	f.addRoles(t, map[string]string{
 		"a-writer": "systems/a/*",

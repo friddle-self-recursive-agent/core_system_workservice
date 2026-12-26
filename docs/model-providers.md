@@ -54,7 +54,7 @@ spec:
   strategy: roundRobin
 ```
 
-池内每个账号使用独立的 bearer Secret。Agent 的默认 Provider 与 `providers` 中的备用账号须完整覆盖池成员。专用执行器可用自己的 Provider 绑定，要求各账号的 Secret 引用、HTTPS 根地址、默认模型、系统组和信任级别与池内对应账号相同。执行器仍校验本地 ConnectorOps 及授权方式，账号池不接受工具凭据。工作方案固定 Pool、Selector、账号与执行器绑定的修订。健康变化不改变计划，配置变更须重新预览。
+池内每个账号使用独立的 bearer Secret。Agent 的默认 Provider 与 `providers` 中的备用账号须完整覆盖池成员。专用执行器可用自己的 Provider 绑定，要求各账号的 Secret 引用、HTTPS 根地址、默认模型、归属系统（`config.system`）和信任级别与池内对应账号相同。执行器仍校验本地 ConnectorOps 及授权方式，账号池不接受工具凭据。工作方案固定 Pool、Selector、账号与执行器绑定的修订。健康变化不改变计划，配置变更须重新预览。
 
 `GET /v1/model-providers` 返回 `modelPool: provider-health-v1` 时支持上述路由。先登记账号并完成连接测试，确认健康再启用。具备回显协议的连接器可针对单个成员复测。模型列表不改变健康状态。权重取自 Pool，游标在本进程内按池和选择器分别计数。预览、探测和终端续接不参与轮转。运行的模型快照按实际选择记账。
 

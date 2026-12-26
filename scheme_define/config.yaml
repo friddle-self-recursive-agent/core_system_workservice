@@ -149,7 +149,7 @@ types:
   AgentProviderSecret:
     - {name: Source, key: source, type: string}
   AgentProviderConfig:
-    - {name: SystemGroup, key: system_group, type: string}
+    - {name: System, key: system, type: string}
     - {name: BaseURL, key: baseUrl, type: string}
     - {name: DefaultModel, key: defaultModel, type: string}
     - {name: ReasoningEffort, key: reasoningEffort, type: string}

@@ -22,7 +22,7 @@ func TestProviderObjectsCarryTypeTagsAndSearchableSummary(t *testing.T) {
 	if len(hits) != 1 || hits[0].Doc.Name != "http_proxy" {
 		t.Fatalf("provider not found by descriptive query: %+v", hits)
 	}
-	codeDoc := ParseDoc(&repository.Object{Kind: schemelib.KindProvider, Scope: "global", Name: "short-drama-onedev", Content: []byte("apiVersion: core/v1\nkind: Provider\nmetadata: {name: short-drama-onedev, scope: global}\nspec:\n  config:\n    owner: short-drama\n    repositories: [drama-framework-lib]\n    system_group: short-drama\n")})
+	codeDoc := ParseDoc(&repository.Object{Kind: schemelib.KindProvider, Scope: "global", Name: "short-drama-onedev", Content: []byte("apiVersion: core/v1\nkind: Provider\nmetadata: {name: short-drama-onedev, scope: global}\nspec:\n  config:\n    owner: short-drama\n    repositories: [drama-framework-lib]\n    system: short-drama\n")})
 	if codeDoc == nil || !strings.Contains(codeDoc.Digest, "drama-framework-lib") || !strings.Contains(codeDoc.Digest, "git pull") {
 		t.Fatalf("code provider summary missing repository/git terms: %+v", codeDoc)
 	}

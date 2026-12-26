@@ -18,7 +18,8 @@ func TestSharedStagesKeepSeparateReviewedInputs(t *testing.T) {
 	}
 	flow := Body("Workflow", "team", "ship", Map{"enabled": true, "phases": []Map{{"name": "start", "phase": "Idle", "unit": "gate"}, {"name": "task", "phase": "Executing", "unit": "agent"}}, "planStages": stages}, nil, 0)
 	cfg := Body("SystemScheme", "app", "default", Map{"workflows": flows, "workflowInputs": inputs}, nil, 0)
-	put(t, ctx, repo, Body("ServiceDesc", "app", "app", Map{"schemeRef": "default", "initialState": "design", "serviceGroup": "team"}, nil, 0), cfg, flow)
+	put(t, ctx, repo, Body("ServiceDesc", "team", "team", Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0),
+		Body("ServiceDesc", "app", "app", Map{"schemeRef": "default", "initialState": "design", "parent": "team"}, nil, 0), cfg, flow)
 	g := read()
 	g.DeliveryBindings = func(obj *Object, system string) (delivery.Bindings, error) {
 		if system != "app" || ID(obj) != ref {

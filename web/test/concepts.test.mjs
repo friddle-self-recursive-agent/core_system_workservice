@@ -238,9 +238,9 @@ test('the built-in workflow link selects syncing only when available for the cho
 test('preview identifies the inherited workflow and separates per-system task inputs',async()=>{
   const {planHTML}=await import('../src/screens/concepts.js');
   const html=planHTML({operation:'state',target:'store',phase:'Blocked',stages:[
-    {kind:'development',system:'store',systemGroup:'team',workflow:'Workflow/team/ship',state:'AwaitingApproval'}
+    {kind:'development',system:'store',systemScope:'team',workflow:'Workflow/team/ship',state:'AwaitingApproval'}
   ],blockers:['workflowInputs.development.agents.build']});
-  assert.match(html,/系统组 team/);
+  assert.match(html,/系统作用域 team/);
   assert.match(html,/href="#\/obj\/Workflow\/team\/ship"/);
   assert.match(html,/workflowInputs\.development\.agents\.build/);
   assert.doesNotMatch(html,/data-step=/);

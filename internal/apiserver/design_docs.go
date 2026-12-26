@@ -475,22 +475,22 @@ func registerDesignDocRoutesWithBatch(mux *http.ServeMux, designDocs DesignDocs,
 			writeDesignDocErr(w, err)
 			return
 		}
-		desc := contextidx.DescribeRepoDesignDoc(d.Repo, d.Path, catalogDocBytes(d))
-		if (desc.StorageSystem != "" || scheme.IsReferenceDoc(desc.DocType)) && !visibility(r.Context()).designAccess(desc.System, desc.SystemGroup, desc.StorageSystem) {
+		desc := contextidx.DescribeDesignDoc(d.Path, catalogDocBytes(d))
+		if scheme.IsReferenceDoc(desc.DocType) && !visibility(r.Context()).designAccess(desc.System) {
 			writeDesignDocErr(w, docrepo.ErrNotFound)
 			return
 		}
 		if r.URL.Query().Get("format") == "pdf" {
 			if view := visibility(r.Context()); view != nil {
 				row := designCatalogueRow(docrepo.File{Repo: d.Repo, Path: d.Path, BuiltinEditable: d.BuiltinEditable}, docrepo.CatalogContent{Body: catalogDocBytes(d)})
-				if row.System == "" && row.Group == "" {
+				if row.System == "" {
 					facets := readSystemFacets(r.Context(), objects, sch)
 					row.System = facets.owner(row.Scope)
 					if row.System == "" && !row.ReadOnly {
 						row.System = facets.owner(d.Path)
 					}
 				}
-				if !view.designAccess(row.System, row.Group, row.storageSystem) {
+				if !view.designAccess(row.System) {
 					writeJSON(w, http.StatusForbidden, map[string]string{"error": "没有此文档的导出权限"})
 					return
 				}
@@ -505,7 +505,7 @@ func registerDesignDocRoutesWithBatch(mux *http.ServeMux, designDocs DesignDocs,
 		snap := designSnapshotOfWithEnv(drafts, repo, path, desc.DocType, sidecarContent, d.Sha, desc.Environments)
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
-			"docType": desc.DocType, "referenceOnly": snap.ReferenceOnly, "system": desc.System, "system_group": desc.SystemGroup,
+			"docType": desc.DocType, "referenceOnly": snap.ReferenceOnly, "system": desc.System,
 			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
 			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}

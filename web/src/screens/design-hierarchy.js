@@ -22,8 +22,7 @@ export function hierarchyMeta(file,filters) {
 }
 
 export function referenceRoute(filters, parent) {
-  const target = parent ? {ref:'DesignDoc/'+parent.repo+'/'+parent.path} :
-    {system: filters.system || '',system_group: filters.system ? '' : filters.system_group || ''};
+  const target = parent ? {ref:'DesignDoc/'+parent.repo+'/'+parent.path} : {system: filters.system || ''};
   return listRoute('fork', {docType:'ReferenceDoc',...target});
 }
 

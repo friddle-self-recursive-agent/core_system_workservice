@@ -41,33 +41,38 @@ type Node struct {
 }
 type System struct {
 	SystemStatus
-	Name   string `json:"name"`
-	Scope  string `json:"scope"`
-	Source string `json:"source"`
-	Root   string `json:"root"`
+	Name     string   `json:"name"`
+	Scope    string   `json:"scope"`
+	Source   string   `json:"source"`
+	Root     string   `json:"root"`
+	Parent   string   `json:"parent,omitempty"`
+	Children []string `json:"children,omitempty"`
+	Depth    int      `json:"depth,omitempty"`
 }
 type Graph struct {
-	bootstrap        *BootstrapProfile
-	bootstrapMissing bool
-	DeliveryBindings func(*Object, string) (delivery.Bindings, error) `json:"-"`
-	Lifecycle        scheme.LifecycleRules                            `json:"lifecycle"`
-	Plans            []PlanEntry                                      `json:"plans,omitempty"`
-	Kinds            []scheme.Kind                                    `json:"kinds"`
-	DocTypes         []scheme.DocType                                 `json:"docTypes,omitempty"`
-	EventTypes       []scheme.EventType                               `json:"eventTypes,omitempty"`
-	Nodes            []*Node                                          `json:"nodes"`
-	GroupWorkflows   map[string]map[string][]string                   `json:"groupWorkflows,omitempty"`
-	Systems          []System                                         `json:"systems"`
-	Events           []string                                         `json:"events"`
-	Routes           []scheme.DispatchRule                            `json:"routes"`
-	Warnings         []string                                         `json:"warnings,omitempty"`
-	Index            map[string]*Node                                 `json:"-"`
-	Reverse          map[string][]string                              `json:"-"`
-	bySystem         map[string]System
-	objects          map[string]*Object
-	specs            map[string]Map
-	managed          map[string]string
-	reports          []assistance.Report
+	bootstrap            *BootstrapProfile
+	bootstrapMissing     bool
+	DeliveryBindings     func(*Object, string) (delivery.Bindings, error) `json:"-"`
+	Lifecycle            scheme.LifecycleRules                            `json:"lifecycle"`
+	Plans                []PlanEntry                                      `json:"plans,omitempty"`
+	Kinds                []scheme.Kind                                    `json:"kinds"`
+	DocTypes             []scheme.DocType                                 `json:"docTypes,omitempty"`
+	EventTypes           []scheme.EventType                               `json:"eventTypes,omitempty"`
+	Nodes                []*Node                                          `json:"nodes"`
+	SystemWorkflows      map[string]map[string][]string                   `json:"systemWorkflows,omitempty"`
+	SystemTree           SystemTree                                       `json:"systemTree"`
+	Systems              []System                                         `json:"systems"`
+	Events               []string                                         `json:"events"`
+	Routes               []scheme.DispatchRule                            `json:"routes"`
+	Warnings             []string                                         `json:"warnings,omitempty"`
+	Index                map[string]*Node                                 `json:"-"`
+	Reverse              map[string][]string                              `json:"-"`
+	bySystem             map[string]System
+	stageWorkflowChoices map[string]map[string]StageWorkflowChoice
+	objects              map[string]*Object
+	specs                map[string]Map
+	managed              map[string]string
+	reports              []assistance.Report
 	// EnvironmentDocs is injected by the apiserver from design-repo metadata;
 	// nil means no scan (declarations are still consulted).
 	EnvironmentDocs map[string][]EnvironmentDoc `json:"-"`
@@ -103,7 +108,7 @@ func facts(s Map) []string {
 			res = append(res, fmt.Sprintf("分类 = %s · 记录数 = %d", cat, len(asList(inv["records"]))))
 		}
 	}
-	for _, f := range strings.Fields("state requirementsRef goalRef descRef designRef serviceGroup domains type kind protocol version operations defaultWorkflows pages triggers stages dependencies workflows providerRef connector schemeRef capabilityRefs docs instances provides requires externalRefs phases documentType") {
+	for _, f := range strings.Fields("state requirementsRef goalRef descRef designRef parent domains type kind protocol version operations defaultWorkflows pages triggers stages dependencies workflows providerRef connector schemeRef capabilityRefs docs instances provides requires externalRefs phases documentType") {
 		v := s[f]
 		list, _ := v.([]any)
 		if list == nil {
@@ -164,6 +169,8 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 	sort.Slice(g.Kinds, func(i, j int) bool { return g.Kinds[i].Name < g.Kinds[j].Name })
 	aliases := WorkflowAliases{}
 	sources := []System{}
+	parents := map[string]string{}
+	registered := map[string]bool{}
 	for _, kind := range g.Kinds {
 		k := kind.Name
 		if k == schemelib.KindChangePlan {
@@ -205,6 +212,8 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			if k == schemelib.KindServiceDesc {
 				owner = o.Name
 				aliases.Add(text(s[schemelib.ServiceDescFieldWorkflowScope]), owner)
+				registered[owner] = true
+				parents[owner] = systemParent(o.Content, s)
 				g.bySystem[owner] = System{Name: owner, Scope: o.Scope, Source: schemelib.KindServiceDesc, Root: id, SystemStatus: InitialStatus(s)}
 			}
 
@@ -252,7 +261,12 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		}
 		n.Owner = aliases[n.Owner]
 	}
-	g.indexGroupWorkflows(aliases)
+	treeMax := 6
+	if sch != nil {
+		treeMax = sch.TreeLimits().SystemMaxDepth
+	}
+	g.SystemTree = buildSystemTree(parents, registered, treeMax)
+	g.indexSystemWorkflows(aliases)
 	for key, sys := range g.bySystem {
 		if sys.Source == schemelib.KindServiceDesc {
 			for _, entry := range g.Plans {
@@ -263,6 +277,16 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 		g.Systems = append(g.Systems, sys)
 	}
 	sort.Slice(g.Systems, func(i, j int) bool { return g.Systems[i].Name < g.Systems[j].Name })
+	for i := range g.Systems {
+		sys := &g.Systems[i]
+		if sys.Source != schemelib.KindServiceDesc {
+			continue
+		}
+		sys.Parent = g.SystemTree.Parent[sys.Name]
+		sys.Children = g.SystemTree.Children[sys.Name]
+		sys.Depth = g.SystemTree.Depth(sys.Name)
+		g.bySystem[sys.Name] = *sys
+	}
 	for _, n := range g.Nodes {
 		if n.Managed {
 			continue

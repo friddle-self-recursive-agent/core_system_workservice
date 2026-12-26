@@ -3,6 +3,7 @@ import { t } from '../core/i18n.js';
 import { authGeneration } from '../core/auth-navigation.js';
 import { icon } from '../library/icons.js';
 import { mentionFilter, mentionModel } from './mention-adapters.js';
+import { systemTreeLabel, systemTreeOrder } from '../core/system-tree.js';
 
 const composers = new WeakMap();
 const text = key => esc(t(key));
@@ -71,22 +72,13 @@ function agentPicker(form, data, c) {
 }
 
 function scopePicker(form, data, c) {
-  const systems = Object.entries(data.systems || {}).sort(([a], [b]) => a.localeCompare(b));
-  const groups = [...new Set(systems.map(([, group]) => group).filter(Boolean))].sort();
-  const { system_group: group, system } = c.selection;
-  form.innerHTML = select('group', '系统组', option('', t('全部系统组'), group) + groups.map(g => option(g, g, group)).join('')) +
-    select('system', '系统', '');
-  const draw = selected => {
-    const group = form.elements.group.value;
-    form.elements.system.innerHTML = option('', t('全部可见系统'), selected) +
-      systems.filter(([, g]) => !group || g === group).map(([name]) => option(name, name, selected)).join('');
-  };
-  form.elements.group.onchange = () => draw('');
-  draw(system);
+  const rows = systemTreeOrder(data.systems || {});
+  const { system } = c.selection;
+  form.innerHTML = select('system', '系统', option('', t('全部可见系统'), system) +
+    rows.map((row) => option(row.name, systemTreeLabel(row), system)).join(''));
   return () => {
     const system = form.elements.system.value;
-    const system_group = form.elements.group.value || data.systems?.[system] || '';
-    Object.assign(c.selection, { system_group, system });
+    Object.assign(c.selection, { system });
     const applies = ref => !ref || ['global', system].includes(mentionModel(ref)?.scope);
     if (!applies(c.selection.agentRef)) c.selection.agentRef = '';
     c.dirty = true;
@@ -140,9 +132,9 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
     b.title = value;
   }
   function paint() {
-    const { agentRef, system, system_group } = c.selection;
+    const { agentRef, system } = c.selection;
     buttonLabel('agent', last(agentRef) || 'Agent');
-    buttonLabel('scope', [system_group, system].filter(Boolean).join(' / ') || t('范围'));
+    buttonLabel('scope', system || t('范围'));
     refs.replaceChildren();
     const seen = new Set();
     for (const hit of ta.value.matchAll(/@\{([^{}\r\n]+)\}/g)) {
@@ -163,8 +155,8 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
         panel.replaceChildren(slot);
         slot.textContent = t('加载中…');
         try {
-          const { system, system_group } = c.selection;
-          const check = await ctx.api.contextFind(item.ref, 1, { view: 'mentions', ref: item.ref, system, system_group }, ctx.signal);
+          const { system } = c.selection;
+          const check = await ctx.api.contextFind(item.ref, 1, { view: 'mentions', ref: item.ref, system }, ctx.signal);
           if (!valid(n)) return;
           if (!check?.ok || !check.data?.hits?.some(hit => hit.ref === item.ref)) throw new Error(t('当前范围内无法使用此对象'));
           await item.open({ item, ctx, panel: slot, close, chooseAgent(agent) {
@@ -246,8 +238,8 @@ export function mountChatComposer(el, ta, ctx, draft = {}) {
     const results = showFilters(filter);
     timer = setTimeout(async () => {
       try {
-        const { system, system_group } = c.selection;
-        const r = await ctx.api.contextFind(token.query.trimStart(), filter.selector ? 50 : 20, { view: 'mentions', system, system_group }, ctx.signal);
+        const { system } = c.selection;
+        const r = await ctx.api.contextFind(token.query.trimStart(), filter.selector ? 50 : 20, { view: 'mentions', system }, ctx.signal);
         if (!valid(n)) return;
         if (!r?.ok) throw new Error(r?.error || t('加载失败'));
         items = (r.data?.hits || []).map(hit => ({ ...mentionModel(hit.ref), title: hit.title }))

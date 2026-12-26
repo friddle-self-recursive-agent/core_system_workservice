@@ -49,7 +49,7 @@ func (d *deps) readModeDesign(ref string, limit int) (sessionchat.WorkflowSource
 	if side, serr := docs.ReadSidecar(repo, path+".metadatainfo"); serr == nil && side != nil {
 		sidecar = side.ContentStr
 	}
-	desc := contextidx.DescribeRepoDesignDoc(repo, path, catalogDocBytes(doc))
+	desc := contextidx.DescribeDesignDoc(path, catalogDocBytes(doc))
 	snap := docstatus.SnapshotOf(desc.DocType, sidecar, doc.Sha, false, "", "")
 	text := doc.ContentStr
 	if snap.ReferenceOnly || snap.DocScope == "devops" {

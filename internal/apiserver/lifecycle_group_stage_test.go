@@ -32,8 +32,9 @@ func TestGroupStageDispatchKeepsSystemAndContext(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	write(lc.Body("ServiceDesc", "team", "team", lc.Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0))
 	for _, system := range []string{"books", "music"} {
-		write(lc.Body("ServiceDesc", system, system, lc.Map{"serviceGroup": "team", "schemeRef": "default", "initialState": "design"}, nil, 0))
+		write(lc.Body("ServiceDesc", system, system, lc.Map{"parent": "team", "schemeRef": "default", "initialState": "design"}, nil, 0))
 		write(lc.Body("SystemScheme", system, "default", lc.Map{"workflows": lc.Map{}}, nil, 0))
 	}
 	profiles := lc.Map{}

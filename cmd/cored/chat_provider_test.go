@@ -33,7 +33,7 @@ spec:
     baseUrl: https://git.tools.yicoson.cn
     owner: short-drama
     repositories: [drama-framework-lib]
-    system_group: short-drama
+    system: short-drama
 `)},
 	}}}
 	for q, want := range map[string]string{"网络代理": "Provider/global/http_proxy", "代理": "Provider/global/http_proxy", "drama-framework-lib": "Provider/global/short-drama-onedev", "git pull": "Provider/global/short-drama-onedev"} {

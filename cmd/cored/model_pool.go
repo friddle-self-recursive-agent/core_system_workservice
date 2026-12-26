@@ -179,7 +179,7 @@ func (a modelSelections) modelPool(ctx context.Context, src sessionpolicy.Reader
 }
 
 func sameModel(a, b agentCLIProvider) bool {
-	return a.Spec.TrustLevel == b.Spec.TrustLevel && a.Spec.Config.BaseURL == b.Spec.Config.BaseURL && a.Spec.Config.DefaultModel == b.Spec.Config.DefaultModel && a.Spec.Config.SystemGroup == b.Spec.Config.SystemGroup
+	return a.Spec.TrustLevel == b.Spec.TrustLevel && a.Spec.Config.BaseURL == b.Spec.Config.BaseURL && a.Spec.Config.DefaultModel == b.Spec.Config.DefaultModel && a.Spec.Config.System == b.Spec.Config.System
 }
 
 // The general selector also supports legacy fallbacks. Never ignore a filter

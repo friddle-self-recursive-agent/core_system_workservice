@@ -387,7 +387,7 @@ func providerPublicConfig(config map[string]any) map[string]any {
 		u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
 		return u.String()
 	}
-	for _, key := range []string{"kind", "type", "owner", "account", "system_group", "defaultModel"} {
+	for _, key := range []string{"kind", "type", "owner", "account", "system", "defaultModel"} {
 		if s, ok := config[key].(string); ok && strings.TrimSpace(s) != "" {
 			out[key] = strings.TrimSpace(s)
 		}

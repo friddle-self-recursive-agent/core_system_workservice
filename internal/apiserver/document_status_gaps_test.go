@@ -11,7 +11,7 @@ func seedGroupSystem(t *testing.T, f *docFeatureFixture, name, group string, env
 	t.Helper()
 	spec := map[string]any{
 		"initialState": "insync", "goalRef": name + "/docs/goal.md", "descRef": name + "/docs/desc.md",
-		"serviceGroup": group,
+		"parent": group,
 	}
 	sysSpec := map[string]any{"workflows": map[string]any{}}
 	if len(environments) > 0 {
@@ -89,11 +89,11 @@ func applyGuideUpdate(t *testing.T, f *docFeatureFixture, path, body string) {
 func TestSharedGroupEnvironmentDocumentDrivesGroupSystems(t *testing.T) {
 	const shared = "DesignDoc/team/systems/friddle/docs/short-drama/36-dev-environment.md"
 	f := newDocFeatureFixture(t, map[string]string{
-		"systems/friddle/docs/short-drama/36-dev-environment.md": "---\nsystem_group: short-drama\ndocScope: devops\nenvironments: [dev]\ndocType: Desc\n---\n# 测试环境\n",
+		"systems/friddle/docs/short-drama/36-dev-environment.md": "---\nsystem: friddle\ndocScope: devops\nenvironments: [dev]\ndocType: Desc\n---\n# 测试环境\n",
 		"systems/drama-web/docs/guide.md":                        "---\nsystem: drama-web\ndocType: Desc\n---\n# Guide\n\nold\n",
 	})
-	seedGroupSystem(t, f, "friddle", "short-drama", map[string]any{"name": "dev"})
-	seedGroupSystem(t, f, "drama-web", "short-drama", map[string]any{"name": "dev"}, map[string]any{"name": "test"})
+	seedGroupSystem(t, f, "friddle", "", map[string]any{"name": "dev"})
+	seedGroupSystem(t, f, "drama-web", "friddle", map[string]any{"name": "dev"}, map[string]any{"name": "test"})
 
 	// Applying an active document triggers one plan; the shared group environment
 	// document contributes to all systems in the same ServiceDesc group.
@@ -128,12 +128,12 @@ func TestSharedGroupEnvironmentDocumentDrivesGroupSystems(t *testing.T) {
 func TestDisabledSharedGroupEnvironmentDocumentNotCounted(t *testing.T) {
 	const shared = "DesignDoc/team/systems/friddle/docs/short-drama/36-dev-environment.md"
 	f := newDocFeatureFixture(t, map[string]string{
-		"systems/friddle/docs/short-drama/36-dev-environment.md":              "---\nsystem_group: short-drama\ndocScope: devops\nenvironments: [dev]\ndocType: Desc\n---\n# 测试环境\n",
+		"systems/friddle/docs/short-drama/36-dev-environment.md":              "---\nsystem: friddle\ndocScope: devops\nenvironments: [dev]\ndocType: Desc\n---\n# 测试环境\n",
 		"systems/friddle/docs/short-drama/36-dev-environment.md.metadatainfo": "disabled: true\n",
 		"systems/drama-web/docs/guide.md":                                     "---\nsystem: drama-web\ndocType: Desc\n---\n# Guide\n\nold\n",
 	})
-	seedGroupSystem(t, f, "friddle", "short-drama", map[string]any{"name": "dev"})
-	seedGroupSystem(t, f, "drama-web", "short-drama", map[string]any{"name": "dev"})
+	seedGroupSystem(t, f, "friddle", "", map[string]any{"name": "dev"})
+	seedGroupSystem(t, f, "drama-web", "friddle", map[string]any{"name": "dev"})
 
 	live := envStatusByName(graphSystemEnvs(t, f, "drama-web"))
 	if dev, ok := live["dev"]; !ok || dev.Status != "pending" || len(dev.Docs) != 0 {
@@ -160,8 +160,8 @@ func TestExplicitlyDeclaredSharedEnvironmentDocumentNotPending(t *testing.T) {
 		"systems/friddle/docs/shared-test-env.md": "---\nsystem: friddle\ndocType: Desc\ndocScope: devops\nenvironments: [test]\n---\n# Shared test env\n",
 		"systems/drama-web/docs/guide.md":         "---\nsystem: drama-web\ndocType: Desc\n---\n# Guide\n\nold\n",
 	})
-	seedGroupSystem(t, f, "friddle", "other-group", map[string]any{"name": "test"})
-	seedGroupSystem(t, f, "drama-web", "short-drama",
+	seedGroupSystem(t, f, "friddle", "", map[string]any{"name": "test"})
+	seedGroupSystem(t, f, "drama-web", "",
 		map[string]any{"name": "test", "docs": []string{shared}},
 		map[string]any{"name": "prod"},
 	)
@@ -187,7 +187,7 @@ func TestApplyFrontmatterClassificationAndSidecarPrecedence(t *testing.T) {
 		"systems/app/docs/conflict.md":              "---\nsystem: app\ndocType: ReferenceDoc\ndocScope: devops\nenvironments: [dev]\n---\n# Conflict\n\nold\n",
 		"systems/app/docs/conflict.md.metadatainfo": "status: active\ndocScope: general\nenvironments:\n  - test\n",
 	})
-	seedGroupSystem(t, f, "app", "team", map[string]any{"name": "dev"}, map[string]any{"name": "test"})
+	seedGroupSystem(t, f, "app", "", map[string]any{"name": "dev"}, map[string]any{"name": "test"})
 	plansBefore := len(f.plans(t))
 
 	// 1) New document with frontmatter docScope=devops: no ChangePlan, recognized by env scan.

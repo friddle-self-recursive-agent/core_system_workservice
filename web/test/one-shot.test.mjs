@@ -50,7 +50,7 @@ test('The workflow filter always precedes the visible tabs and each catalog entr
     assert.equal(app.querySelector('details'), null);
     assert.equal(app.querySelectorAll('[data-wf-tab]').length, count+1);
   }
-  const catalog={family:'simple-task',system_group:'team'};
+  const catalog={family:'simple-task',system:'team'};
   const rows=catalogRows([{name:'a',catalog},{name:'b',catalog},{name:'c'}]);
   assert.deepEqual(rows.definitions,[{name:'c'}]);
   app.innerHTML=rows.html;

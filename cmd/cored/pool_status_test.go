@@ -223,7 +223,7 @@ func TestPoolStatusRound(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	account := "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:%s'}}, config: {baseUrl: '%s', defaultModel: flash, system_group: dev}}"
+	account := "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:%s'}}, config: {baseUrl: '%s', defaultModel: flash, system: dev}}"
 	names := []string{"one", "two", "manual", "off", "stale", "race", "new"}
 	rows := map[string]*repository.Object{}
 	add := func(kind, name, spec string) {
@@ -306,7 +306,7 @@ func TestPoolStatusUnclaimedProviderShapes(t *testing.T) {
 	}
 	add("Pool", "mixed", "{type: provider, members: [{ref: Provider/global/machine-a}, {ref: Provider/global/cli-a}]}")
 	add("Provider", "machine-a", "{kind: machine, endpoint: 'ssh://host', auth: {scheme: bearer, secret: {source: 'secret:k'}}, config: {}}")
-	add("Provider", "cli-a", "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:k'}}, config: {baseUrl: '"+srv.URL+"/v1', defaultModel: flash, system_group: dev}}")
+	add("Provider", "cli-a", "{connector: ConnectorOps/global/dsh, trustLevel: external, auth: {scheme: bearer, secret: {source: 'secret:k'}}, config: {baseUrl: '"+srv.URL+"/v1', defaultModel: flash, system: dev}}")
 	var lines []string
 	probes := &poolstatus.Registry{}
 	probes.Register(schemelib.KindProvider, modelAccountProbe{secrets: fakeResolver{vals: map[string]string{"secret:k": "kk"}}, client: srv.Client(),

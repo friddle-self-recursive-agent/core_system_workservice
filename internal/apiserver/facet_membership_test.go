@@ -42,7 +42,7 @@ spec:
     - {name: credentials, ref: "https://u:p@example.com"}
     - {name: unsafe, ref: "javascript:void(0)"}
 `)},
-		{Kind: "ServiceDesc", Scope: "base", Name: "base", Content: []byte("metadata: {serviceGroup: accounts}\nspec: {domains: [devops], workflowScope: old-base}\n")},
+		{Kind: "ServiceDesc", Scope: "base", Name: "base", Content: []byte("spec: {domains: [devops], workflowScope: old-base}\n")},
 		{Kind: "Ref", Scope: "global", Name: "reports-code", Content: []byte("metadata: {ownerRefs: [ServiceDesc/reports/reports]}\n")},
 		{Kind: "User", Scope: "global", Name: "operator"},
 	}}
@@ -53,8 +53,8 @@ spec:
 	if !slices.Equal(facets.names(), []string{"devops", "dev", "user", "core", "sales"}) || sch.Isolation("private") != "hard" {
 		t.Fatalf("navigation and isolation: %+v", facets)
 	}
-	if len(facets.Systems) != 2 || facets.owner("old-base") != "base" || facets.forObject("Workflow", "", "old-base").Group != "accounts" || facets.forObject("Workflow", "", "accounts").Group != "accounts" || facets.owner("accounts") != "" {
-		t.Fatal("an alias or shared group became a system", facets)
+	if len(facets.Systems) != 2 || facets.owner("old-base") != "base" || facets.owner("accounts") != "" {
+		t.Fatal("an alias became a system", facets)
 	}
 	v := facets.Systems["reports"]
 	if !slices.Equal(v.Scopes, []string{"dev", "sales"}) || len(v.Pages) != 2 || v.Pages[0].Embed || !v.Pages[1].Embed || v.Pages[0].Scope != "dev" {
@@ -62,7 +62,7 @@ spec:
 	}
 	ts := httptest.NewServer(New(sch, objects, nil, nil, nil, nil, nil, nil, nil))
 	defer ts.Close()
-	for query, want := range map[string]int{"scope=sales": 3, "scope=sales&system_group=accounts": 1, "scope=dev": 2, "scope=devops": 1, "scope=user": 1, "scope=reports": 1, "scope=core": 0} {
+	for query, want := range map[string]int{"scope=sales": 3, "scope=dev": 2, "scope=devops": 1, "scope=user": 1, "scope=reports": 1, "scope=core": 0} {
 		status, r := get(t, ts, "/v1/object-refs?view=browse&"+query)
 		if status != 200 || r["count"] != float64(want) {
 			t.Errorf("%s: want %d, got %v", query, want, r)

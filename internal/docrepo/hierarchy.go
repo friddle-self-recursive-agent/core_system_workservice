@@ -45,7 +45,13 @@ func (s *Set) documentClass(req ApplyRequest) (string, error) {
 	}
 	repo := req.Repo
 	seen := map[string]bool{ObjectKey(repo, req.Path): true}
+	depthLimit := s.maxHierarchyDepth()
+	depth := 1
 	for parent != "" {
+		depth++
+		if depth > depthLimit {
+			return "", fmt.Errorf("%w: 文档 parentRef 层级超过上限 %d（可经 spec.runtime.docHierarchy.maxDepth 调整）", ErrInvalid, depthLimit)
+		}
 		key, err := ParentKey(repo, parent)
 		if err != nil {
 			return "", err

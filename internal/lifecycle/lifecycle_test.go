@@ -23,6 +23,7 @@ spec:
     - {kind: Workflow, builtin: true, storage: "global/workflows/<name>.yaml | systems/<s>/workflows/<name>.yaml"}
     - {kind: Provider, builtin: true, storage: global/providers/<name>.yaml}
     - {kind: Task, storage: "global/tasks/<name>.yaml | systems/<s>/tasks/<name>.yaml"}
+    - {kind: RuleScheme, storage: "global/ruleschemes/<name>.yaml | systems/<s>/ruleschemes/<name>.yaml"}
 `
 
 func fixture(t *testing.T) (context.Context, *repository.SQLiteRepo, func() *Graph) {
@@ -254,16 +255,17 @@ func TestGeneratedPlanRoundTrip(t *testing.T) {
 
 func TestStorageScopesDoNotRegisterSystems(t *testing.T) {
 	ctx, r, read := fixture(t)
-	put(t, ctx, r, Body("ServiceDesc", "shop", "shop", Map{"serviceGroup": "retail", "workflowScope": "old-shop"}, nil, 0),
+	put(t, ctx, r, Body("ServiceDesc", "retail", "retail", Map{"goalRef": "retail/docs/goal.md", "descRef": "retail/docs/desc.md"}, nil, 0),
+		Body("ServiceDesc", "shop", "shop", Map{"parent": "retail", "workflowScope": "old-shop"}, nil, 0),
 		Body("Workflow", "retail", "release", Map{"enabled": true}, nil, 0),
 		Body("Workflow", "old-shop", "watch", Map{"enabled": true}, nil, 0),
 		Body("Provider", "old-shop", "agent", Map{}, nil, 0),
 		Body("Workflow", "archive", "collect", Map{"enabled": true}, nil, 0))
 	g := read()
-	if len(g.Systems) != 1 || g.Systems[0].Name != "shop" {
+	if len(g.Systems) != 2 || g.Systems[0].Name != "retail" || g.Systems[1].Name != "shop" {
 		t.Fatalf("unexpected systems: %+v", g.Systems)
 	}
-	for _, scope := range []string{"old-shop", "retail", "archive"} {
+	for _, scope := range []string{"old-shop", "archive"} {
 		if _, ok := g.System(scope); ok {
 			t.Fatalf("scope %s registered as system", scope)
 		}
@@ -274,11 +276,11 @@ func TestStorageScopesDoNotRegisterSystems(t *testing.T) {
 		}
 	}
 	w := g.Index["Workflow/retail/release"]
-	if w == nil || w.Owner != "" || !g.AcceptsWorkflow("shop", w) || len(g.SystemsFor([]string{w.ID})) != 0 {
-		t.Fatalf("wrong group binding: %+v", w)
+	if w == nil || w.Owner != "retail" || !g.AcceptsWorkflow("shop", w) || !slices.Equal(g.SystemsFor([]string{w.ID}), []string{"retail"}) {
+		t.Fatalf("wrong subtree binding: %+v", w)
 	}
 	p, err := g.PlanSync("*")
-	if err != nil || len(p.Systems) != 1 || p.Systems[0].Name != "shop" {
+	if err != nil || len(p.Systems) != 2 || p.Systems[0].Name != "retail" || p.Systems[1].Name != "shop" {
 		t.Fatalf("unexpected sync target: %+v %v", p.Systems, err)
 	}
 }

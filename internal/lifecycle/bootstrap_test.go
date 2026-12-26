@@ -19,7 +19,7 @@ func testBootstrap(t *testing.T) string {
 		stages[key] = Map{"work": Map{"type": "agentwork", "refDocs": []string{"DesignDoc/demo/rules.md", "DesignDoc/demo/environment.md"}},
 			"workflow": Map{"enabled": true, "phases": []Map{{"unit": "agent", "agentRef": "Agent/global/worker", "agentWorkRef": kind + "/app/" + key}}}}
 	}
-	data, _ := json.Marshal(Map{"group": "demo", "domain": "app.dev.test", "repository": "web", "directories": []string{"app/"}, "namespace": "demo-dev", "environmentRef": "DesignDoc/demo/environment.md", "stages": stages})
+	data, _ := json.Marshal(Map{"systemScope": "demo", "domain": "app.dev.test", "repository": "web", "directories": []string{"app/"}, "namespace": "demo-dev", "environmentRef": "DesignDoc/demo/environment.md", "stages": stages})
 	if err := os.WriteFile(filepath.Join(dir, "app.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func testBootstrap(t *testing.T) string {
 }
 func TestBootstrapLifecycle(t *testing.T) {
 	ctx, r, read := fixture(t)
-	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "serviceGroup": "demo"}, nil, 0),
+	put(t, ctx, r, Body("ServiceDesc", "demo", "demo", Map{"goalRef": "demo/docs/goal.md", "descRef": "demo/docs/desc.md"}, nil, 0), Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "parent": "demo"}, nil, 0),
 		Body("SystemScheme", "app", "default", Map{"approval": Map{"mode": "human", "authLevel": 3}, "source": Map{"proposedRepository": "web", "proposedDirectories": []string{"app/"}},
 			"workflows": Map{"development": "Workflow/app/existing"}}, nil, 0), Body("Workflow", "app", "existing", Map{"enabled": true}, nil, 0))
 	put(t, ctx, r, Body("Workflow", "demo", "shared", Map{"enabled": true}, nil, 0))
@@ -68,11 +68,11 @@ func TestBootstrapLifecycle(t *testing.T) {
 		t.Fatal("foreign repository")
 	}
 	g.bootstrap.Repository = "web"
-	g.bootstrap.Group = "other"
+	g.bootstrap.SystemScope = "other"
 	if plan(g).Phase != "Blocked" {
 		t.Fatal("foreign group")
 	}
-	g.bootstrap.Group = "demo"
+	g.bootstrap.SystemScope = "demo"
 	g.bootstrap.Directories = []string{"elsewhere/"}
 	if plan(g).Phase != "Blocked" {
 		t.Fatal("unexpected paths")
@@ -94,7 +94,7 @@ func TestBootstrapLifecycle(t *testing.T) {
 
 func TestBootstrapBindReviewedWorkflowWithoutCloning(t *testing.T) {
 	ctx, r, read := fixture(t)
-	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "serviceGroup": "demo"}, nil, 0),
+	put(t, ctx, r, Body("ServiceDesc", "demo", "demo", Map{"goalRef": "demo/docs/goal.md", "descRef": "demo/docs/desc.md"}, nil, 0), Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "parent": "demo"}, nil, 0),
 		Body("SystemScheme", "app", "default", Map{"approval": Map{"mode": "human", "authLevel": 3}, "source": Map{"proposedRepository": "web", "proposedDirectories": []string{"app/"}}}, nil, 0),
 		Body("Workflow", "global", "shared", Map{"enabled": true}, nil, 0))
 	g := read()
@@ -136,7 +136,7 @@ func TestBootstrapBindReviewedWorkflowWithoutCloning(t *testing.T) {
 
 func TestBootstrapSystemTemplatesByDefault(t *testing.T) {
 	ctx, r, read := fixture(t)
-	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "serviceGroup": "demo"}, nil, 0),
+	put(t, ctx, r, Body("ServiceDesc", "demo", "demo", Map{"goalRef": "demo/docs/goal.md", "descRef": "demo/docs/desc.md"}, nil, 0), Body("ServiceDesc", "app", "app", Map{"initialState": "design", "schemeRef": "default", "parent": "demo"}, nil, 0),
 		Body("SystemScheme", "app", "default", Map{"approval": Map{"mode": "human", "authLevel": 3}, "source": Map{"proposedRepository": "web", "proposedDirectories": []string{"app/"}},
 			"workflows": Map{"development": "Workflow/app/existing"}}, nil, 0), Body("Workflow", "app", "existing", Map{"enabled": true}, nil, 0))
 	dir := testBootstrap(t)
@@ -171,11 +171,11 @@ func TestBootstrapSystemTemplatesByDefault(t *testing.T) {
 		t.Fatal("foreign repository")
 	}
 	g.bootstrap.Repository = "web"
-	g.bootstrap.Group = "other"
+	g.bootstrap.SystemScope = "other"
 	if plan(g).Phase != "Blocked" {
 		t.Fatal("foreign group")
 	}
-	g.bootstrap.Group = "demo"
+	g.bootstrap.SystemScope = "demo"
 	g.bootstrap.Directories = []string{"elsewhere/"}
 	if plan(g).Phase != "Blocked" {
 		t.Fatal("unexpected paths")

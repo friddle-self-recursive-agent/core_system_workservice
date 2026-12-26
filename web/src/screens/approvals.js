@@ -2103,8 +2103,8 @@ async function hydrateLedger(ctx, host) {
   const systems = form.elements.namedItem('system');
   if (ctx.api.systemFacets) void read(() => ctx.api.systemFacets()).then(res => {
     if (!slot.isConnected || !res?.ok) return;
-    systems.insertAdjacentHTML('beforeend', Object.keys(res.data?.systems || {}).sort()
-      .filter(key => key !== system).map(key => option(key,key,false)).join(''));
+    systems.insertAdjacentHTML('beforeend', systemTreeOrder(res.data?.systems || {})
+      .filter(row => row.name !== system).map(row => option(row.name, systemTreeLabel(row), false)).join(''));
   });
   const search = reset => {
     ledgerView = reset ? initialLedgerView() : {...ledgerView, q:form.elements.namedItem('q').value.trim(), system:systems.value, who:'', page:0};

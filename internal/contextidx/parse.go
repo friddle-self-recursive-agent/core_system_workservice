@@ -330,7 +330,7 @@ func providerFields(root *yaml.Node) (spec, cfg *yaml.Node, kind, typ, group str
 	if typ == "" {
 		typ = strings.ToLower(strings.TrimSpace(scalarOf(cfg, "type")))
 	}
-	group = strings.TrimSpace(scalarOf(cfg, "system_group"))
+	group = strings.TrimSpace(scalarOf(cfg, "system"))
 	if group == "" {
 		group = strings.TrimSpace(scalarOf(spec, "system"))
 	}
@@ -361,7 +361,7 @@ func providerTags(root *yaml.Node) []Tag {
 		out = append(out, Tag{Tag: typ, TagType: "provider"})
 	}
 	if group != "" {
-		out = append(out, Tag{Tag: group, TagType: "system_group"})
+		out = append(out, Tag{Tag: group, TagType: "system"})
 	}
 	return out
 }
@@ -404,7 +404,7 @@ func providerDigest(root *yaml.Node) string {
 		parts = append(parts, "可访问仓库 "+strings.Join(repos, " "))
 	}
 	if group != "" {
-		parts = append(parts, "系统组 "+group)
+		parts = append(parts, "归属系统 "+group)
 	}
 	if connector != "" {
 		parts = append(parts, "连接器 "+connector)

@@ -123,8 +123,8 @@ test('设计目录按组和全局呈现职责，展开时只读取该组的真�
   const reads = [];
   const grouped = {
     designSections: [
-      { system_group: 'team', key: 'dev', title: '开发', description: '申请同步' },
-      { system_group: 'team', key: 'logs', title: '运维' },
+      { system: 'team', key: 'dev', title: '开发', description: '申请同步' },
+      { system: 'team', key: 'logs', title: '运维' },
       { key: 'repair', title: '保姆' },
     ],
     workflows: [{ ...workflow, objects: [

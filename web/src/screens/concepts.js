@@ -1,5 +1,6 @@
 import { planRunLink, planReason } from './plan-run-links.js';
 import { systemRows, directory, bindDirectory, systemDetail, bindDetail } from './system-management.js';
+import { systemTreeOrder } from '../core/system-tree.js';
 import yaml from 'js-yaml';
 import { activityLabel } from './system-activity.js';
 import { openConceptDocument } from './concept-document.js';
@@ -166,14 +167,14 @@ export function planHTML(p, logged = false) {
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
     <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
-    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_group/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(13) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${s.systemGroup ? esc(t('系统组') + ' ' + s.systemGroup) + ' · ' : ''}${s.systemGroup && s.workflow && !s.run ? objectLink(s.workflow) : esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
+    ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_capacity/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(16) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${s.systemScope ? esc(t('系统作用域') + ' ' + s.systemScope) + ' · ' : ''}${s.systemScope && s.workflow && !s.run ? objectLink(s.workflow) : esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
       `<button class="btn btn-secondary" data-step="${i}" data-ref="${esc(p.receipt)}" data-rev="${Number(p.revision)}" data-retry="${s.state === 'Failed'}">${s.state === 'Running' ? '核对运行结果' : s.state === 'Failed' ? '重试此阶段' : '批准执行此阶段'}</button>` : esc(i === next && label ? label : s.state)}</div>`).join('')}
     </section>`;
 }
 
 function controls(data) {
-  const systems = (data.systems || []).map(s => s.name);
+  const systems = systemTreeOrder(data.systems || []).map(s => s.name);
   const providers = (data.nodes || []).filter(n => n.kind === 'Provider').map(n => n.id);
   const opts = values => values.map(v => option(v)).join('');
   return `<details class="cg-actions"><summary>系统操作与变更预览</summary>
@@ -193,7 +194,7 @@ function controls(data) {
     </div>
     <label><input type="checkbox" name="task"> ${esc(t('另建跟踪任务（可选）'))}</label>
     <label data-refresh-only hidden><input type="checkbox" name="force"> 放弃在途运行（force）</label>
-    <input class="inp" name="group" aria-label="系统组" placeholder="限定系统组（目标填 * 时生效）" hidden>
+    <input class="inp" name="group" aria-label="系统子树" placeholder="限定系统子树作用域（目标填 * 时生效）" hidden>
     <button class="btn btn-primary" type="submit">生成计划</button>
     <textarea class="inp" name="content" rows="6" aria-label="系统声明" placeholder="粘贴 YAML 声明，或使用已绑定的 Git 仓库" hidden></textarea>
     </form><p class="faint" data-guide></p><div data-preview aria-live="polite"></div></details>`;
@@ -314,8 +315,8 @@ export async function render(el, ctx) {
     f.scheme.hidden = op === 'state' ? f.state.value !== 'syncing' : !['replace', 'delete'].includes(op);
     for (const node of form.querySelectorAll('[data-refresh-only]')) node.hidden = op !== 'refresh';
     f.group.hidden = op !== 'refresh';
-    $('[data-guide]').textContent = wantsCycle ? t('按系统组匹配阶段工作流，使用当前系统的上下文和任务输入。跟踪任务只用于记录进度。') :
-      op === 'refresh' ? '按当前输入重新规划并开启新一轮。目标填系统名或 *；限定系统组时目标填 *。等待运行回执时需勾选 force。' :
+    $('[data-guide]').textContent = wantsCycle ? t('按系统子树匹配阶段工作流，使用当前系统的上下文和任务输入。跟踪任务只用于记录进度。') :
+      op === 'refresh' ? '按当前输入重新规划并开启新一轮。目标填系统名或 *；限定系统子树时目标填 *。等待运行回执时需勾选 force。' :
       op === 'sync' ? '输入 * 预览全部系统。仅更新受管文档，遇到手工修改时停止。' :
       op === 'publish' ? '仅将声明发布到绑定的 Git 仓库。' : op === 'replace' ? '先核对能力和下游影响，再逐阶段迁移。原 Provider 将保留。' : '预览后再确认写入。';
   }

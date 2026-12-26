@@ -12,7 +12,7 @@ type AgentProviderAuth struct {
 	Secret AgentProviderSecret `json:"secret" yaml:"secret"`
 }
 
-const AgentProviderConfigFieldSystemGroup = "system_group"
+const AgentProviderConfigFieldSystem = "system"
 const AgentProviderConfigFieldBaseURL = "baseUrl"
 const AgentProviderConfigFieldDefaultModel = "defaultModel"
 const AgentProviderConfigFieldReasoningEffort = "reasoningEffort"
@@ -20,7 +20,7 @@ const AgentProviderConfigFieldCredentialFiles = "credentialFiles"
 const AgentProviderConfigFieldProbeHeaders = "probeHeaders"
 
 type AgentProviderConfig struct {
-	SystemGroup     string            `json:"system_group" yaml:"system_group"`
+	System          string            `json:"system" yaml:"system"`
 	BaseURL         string            `json:"baseUrl" yaml:"baseUrl"`
 	DefaultModel    string            `json:"defaultModel" yaml:"defaultModel"`
 	ReasoningEffort string            `json:"reasoningEffort" yaml:"reasoningEffort"`

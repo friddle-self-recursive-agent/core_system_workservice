@@ -1,10 +1,10 @@
 # Rule规则 · 可导入规则
 
-`RuleScheme/<作用域>/sync_flow_policy` 用 `spec.syncFlow` 控制确定性同步流程：`maxSyncing`（缺省 1）、`order`（`fifo`/`name`）与 `waves`（`{id, title, targets, systemGroup, maxSyncing, gate}`；`gate` 可为 `all_insync` 或 `integration_acceptance`，后者要求已通过验收报告）。系统、系统组可覆盖全局规则。流程控制全部由 Scheme 与 Go 调度器计算，不调用 Agent/LLM；`workflow_run_policy` 的工作流阶段并发限制仍独立生效。
+`RuleScheme/<系统作用域>/sync_flow_policy` 用 `spec.syncFlow` 控制确定性同步流程：`maxSyncing`（缺省 1）、`order`（`fifo`/`name`）与 `waves`（`{id, title, targets, system, maxSyncing, gate}`；`gate` 可为 `all_insync` 或 `integration_acceptance`，后者要求已通过验收报告）。系统作用域规则沿系统树向上继承并可覆盖全局规则。流程控制全部由 Scheme 与 Go 调度器计算，不调用 Agent/LLM；`workflow_run_policy` 的工作流阶段并发限制仍独立生效。
 
-- **sync_flow_policy**：`RuleScheme/<系统|组|global>/sync_flow_policy` 的 `spec.syncFlow` 声明同步准入与波次门禁。`maxSyncing` 限制同时同步的系统数（缺省 1）；`waves` 按顺序定义目标、组、并发和门禁，未匹配的系统进入最后逐系统波次。等待中的系统合并待同步修订，不派发阶段；满足门禁与名额后提升为 `syncing`。
+- **sync_flow_policy**：`RuleScheme/<系统|global>/sync_flow_policy` 的 `spec.syncFlow` 声明同步准入与波次门禁。`maxSyncing` 限制同时同步的系统数（缺省 1）；`waves` 按顺序定义目标、系统子树作用域、并发和门禁，未匹配的系统进入最后逐系统波次。等待中的系统合并待同步修订，不派发阶段；满足门禁与名额后提升为 `syncing`。
 
-`RuleScheme/global/workflow_run_policy` 可用 `spec.systemGroupLimits` 分组限制 SystemLoop 并发。每项填一个唯一的 `systemGroup` 和正整数 `maxConcurrent`。例如 `[{systemGroup: example, maxConcurrent: 5}]` 使该组最多同时执行五个阶段。未列出的组沿用现有调度规则。降低上限时已派发的工作继续，空位恢复后再受理新阶段。普通一次性任务和其他系统组不占该组名额。
+`RuleScheme/global/workflow_run_policy` 可用 `spec.systemLimits` 按系统子树限制 SystemLoop 并发。每项填一个唯一的 `system` 和正整数 `maxConcurrent`。例如 `[{system: team, maxConcurrent: 5}]` 使 team 及其全部后代最多同时执行五个阶段。挂在祖先系统上的限制递归覆盖后代；未列出的系统沿用现有调度规则。降低上限时已派发的工作继续，空位恢复后再受理新阶段。普通一次性任务和其他子树不占该名额。
 
 [规则设计](#/agent-design?tab=rule) 使用对象 `RuleScheme`（`spec.type: rule`，旧对象省略 `type` 同样兼容；人话标题「Rule规则」），把多份说明和机器可检查的约束保存为一个版本化对象。只需要解释背景时，在工作方案的 refRules 直接引用文档。需要复用限制时，通过 imports 导入规则方案，两者可以同时使用。
 
@@ -35,12 +35,12 @@ Worker 可用 `documentDiffRefs` 指定需要查阅相邻版本差异的 Doc 或
 
 ## 工作流复用
 
-内置 `RuleScheme/global/workflow_run_policy` 通过 `spec.oneShotRef` 选择已登记的 Workflow。默认依次查找目标系统、所属系统组和全局的同名规则，只有未配置时才查下一层。系统可以指向自身、所属组或全局，组可以指向自身或全局，全局只能指向全局。停用规则会关闭对应入口。具体流程的启用状态、系统准入、角色权限和工作区检查仍然生效。新安装的普通任务默认直接进入 `Workflow/global/simple-task`。已有实例保留已保存的版本，停用时不另找执行器。
+内置 `RuleScheme/global/workflow_run_policy` 通过 `spec.oneShotRef` 选择已登记的 Workflow。默认沿系统树依次查找目标系统、各级祖先系统和全局的同名规则，只有未配置时才查下一层。系统规则可以指向自身、祖先系统作用域或全局；祖先系统规则可以指向自身、更上级祖先或全局；全局只能指向全局。停用规则会关闭对应入口。具体流程的启用状态、系统准入、角色权限和工作区检查仍然生效。新安装的普通任务默认直接进入 `Workflow/global/simple-task`。已有实例保留已保存的版本，停用时不另找执行器。
 
-全局规则的 `spec.sharedWorkflowsOnly` 默认为 `false`，未填写时保留系统级 Workflow 和初始化模板。实例显式设置为 `true` 才将新建、编辑和初始化限制到 global 和已登记的 system_group，普通任务按组、全局的顺序选择入口。组名按 ServiceDesc 登记核对。只有实例的全局运行规则能设置此项。切换归属限制不改变普通任务的出厂入口，也不改写历史和已有计划。
+全局规则的 `spec.sharedWorkflowsOnly` 默认为 `false`，未填写时保留系统级 Workflow 和初始化模板。实例显式设置为 `true` 才将新建、编辑和初始化限制到 global 和已登记的系统作用域（作用域为系统名，自动覆盖其子树），普通任务沿系统树向祖先和全局选择入口。系统名按 ServiceDesc 登记核对。只有实例的全局运行规则能设置此项。切换归属限制不改变普通任务的出厂入口，也不改写历史和已有计划。
 
-全局规则的 `legacyBindings` 保存已核对的存量对应关系。每项包含 `sourceRef`、`sourceRevision`、`systemGroup` 和 `family`。来源引用必须唯一，组为空表示全局。目录和运行查询按组与用途归并。引用、版本或组别不符时仍显示原始条目。归入 `simple-task` 只影响历史查询，新任务仍要重新核对一次性入口。这里不能授权运行、替换审批、修改执行节点或删除历史。恢复上一版规则可撤回本次整理。
+全局规则的 `legacyBindings` 保存已核对的存量对应关系。每项包含 `sourceRef`、`sourceRevision`、`system` 和 `family`。来源引用必须唯一，`system` 为空表示全局。目录和运行查询按系统作用域与用途归并。引用、版本或作用域不符时仍显示原始条目。归入 `simple-task` 只影响历史查询，新任务仍要重新核对一次性入口。这里不能授权运行、替换审批、修改执行节点或删除历史。恢复上一版规则可撤回本次整理。
 
-可选的 `designSections` 仅配置设计目录。每项填写 `scope`（`system_group` 或 `global`）、`key`、`title` 和可选的 `description`。组级栏目按已登记组逐组展示。`legacyBindings[].designKey` 指向相同作用域类型的栏目，独立于运行查询的 `family`。未设置栏目时保留逐份定义的视图。目录和归属限制可分别启用。
+可选的 `designSections` 仅配置设计目录。每项填写 `scope`（`system` 或 `global`）、`key`、`title` 和可选的 `description`。系统作用域栏目按已登记系统逐系统展示。`legacyBindings[].designKey` 指向相同作用域类型的栏目，独立于运行查询的 `family`。未设置栏目时保留逐份定义的视图。目录和归属限制可分别启用。
 
 在运行页填写意图和上下文。提交时核对预览的规则和工作流版本。申请只产生一条排队的 Run，不写 Workflow、AgentWorkScheme 或审批记录。来自历史运行的材料按来源编号查阅，不复制会话、授权、产物和验收结论。完整条件见 [工作流选择](workflow.md#先选流程再写本次意图)。

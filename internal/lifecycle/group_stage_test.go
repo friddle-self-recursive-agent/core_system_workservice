@@ -22,6 +22,7 @@ func TestGroupWorkflowPerStageWithSystemTaskInputs(t *testing.T) {
 	ctx, r, graph := fixture(t)
 	const ref = "Workflow/team/ship"
 	put(t, ctx, r, groupFlow("team", "ship", true), groupFlow("team", "disabled", false), groupFlow("elsewhere", "ship", true), groupFlow("global", "ship", true))
+	put(t, ctx, r, Body("ServiceDesc", "team", "team", Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0))
 	for _, sys := range []string{"store", "inventory"} {
 		inputs := Map{}
 		for _, stage := range []string{"development", "deployment", "verification"} {
@@ -30,7 +31,7 @@ func TestGroupWorkflowPerStageWithSystemTaskInputs(t *testing.T) {
 		if sys == "store" {
 			mapping(inputs["development"])["profile"] = "extra"
 		}
-		put(t, ctx, r, Body("ServiceDesc", sys, sys, Map{"serviceGroup": "team", "initialState": "design", "schemeRef": "default"}, nil, 0),
+		put(t, ctx, r, Body("ServiceDesc", sys, sys, Map{"parent": "team", "initialState": "design", "schemeRef": "default"}, nil, 0),
 			Body("SystemScheme", sys, "default", Map{"workflows": Map{}, "workflowInputs": inputs}, nil, 0))
 	}
 	g := graph()
@@ -81,7 +82,7 @@ func TestGroupWorkflowPerStageWithSystemTaskInputs(t *testing.T) {
 
 func TestGroupWorkflowConflictAndMissingInputs(t *testing.T) {
 	ctx, r, graph := fixture(t)
-	put(t, ctx, r, Body("ServiceDesc", "app", "app", Map{"initialState": "design", "serviceGroup": "team", "schemeRef": "default"}, nil, 0), Body("SystemScheme", "app", "default", Map{"workflows": Map{}}, nil, 0), groupFlow("team", "one", true))
+	put(t, ctx, r, Body("ServiceDesc", "team", "team", Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0), Body("ServiceDesc", "app", "app", Map{"initialState": "design", "parent": "team", "schemeRef": "default"}, nil, 0), Body("SystemScheme", "app", "default", Map{"workflows": Map{}}, nil, 0), groupFlow("team", "one", true))
 	plan := func(g *Graph) Plan {
 		g.DeliveryBindings = func(*Object, string) (delivery.Bindings, error) {
 			t.Fatal("unconfigured agent dispatched")
@@ -117,7 +118,10 @@ func sharedGates(name string, kinds ...string) *Object {
 
 func TestGroupBootstrapAndOperationsWithExplicitExceptions(t *testing.T) {
 	ctx, r, read := fixture(t)
-	put(t, ctx, r, sharedGates("prepare", "bootstrap"), sharedGates("ship", "development", "deployment", "verification"), sharedGates("maintain", "operations"), sharedGates("manual", "operations"),
+	put(t, ctx, r,
+		Body("ServiceDesc", "team", "team", Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0),
+		Body("ServiceDesc", "separate", "separate", Map{"goalRef": "separate/docs/goal.md", "descRef": "separate/docs/desc.md"}, nil, 0),
+		sharedGates("prepare", "bootstrap"), sharedGates("ship", "development", "deployment", "verification"), sharedGates("maintain", "operations"), sharedGates("manual", "operations"),
 		Body("Workflow", "global", "special", Map{"enabled": true}, nil, 0),
 		Body("ChangeScheme", "team", "upkeep", Map{"triggers": []string{"SystemChannel"}, "inputKinds": []string{"ServiceInstance"}, "stages": []string{"operations", "verification"},
 			"workflows": Map{"operations": "Workflow/team/maintain", "verification": "Workflow/team/ship"}}, nil, 0))
@@ -133,7 +137,7 @@ func TestGroupBootstrapAndOperationsWithExplicitExceptions(t *testing.T) {
 		case "foreign":
 			group = "separate"
 		}
-		put(t, ctx, r, Body("ServiceDesc", sys, sys, Map{"serviceGroup": group, "initialState": "design", "schemeRef": "default"}, nil, 0), Body("SystemScheme", sys, "default", Map{"workflows": bindings}, nil, 0))
+		put(t, ctx, r, Body("ServiceDesc", sys, sys, Map{"parent": group, "initialState": "design", "schemeRef": "default"}, nil, 0), Body("SystemScheme", sys, "default", Map{"workflows": bindings}, nil, 0))
 	}
 	g := read()
 	g.DeliveryBindings = func(o *Object, system string) (delivery.Bindings, error) {
@@ -159,7 +163,7 @@ func TestGroupBootstrapAndOperationsWithExplicitExceptions(t *testing.T) {
 			if len(p.Stages) != 4 || p.Stages[1].Kind != "development" {
 				t.Fatal("changed explicit chain", p.Stages)
 			}
-		} else if len(p.Stages) != 5 || p.Stages[1].Workflow != "Workflow/team/prepare" || p.Stages[1].SystemGroup != "team" || p.Stages[2].Workflow != "Workflow/team/ship" {
+		} else if len(p.Stages) != 5 || p.Stages[1].Workflow != "Workflow/team/prepare" || p.Stages[1].SystemScope != "team" || p.Stages[2].Workflow != "Workflow/team/ship" {
 			t.Fatal(p.Stages)
 		}
 		if op.Scheme != "ChangeScheme/team/upkeep" || len(op.Stages) != 2 || op.Stages[0].Workflow != "Workflow/team/maintain" || op.Stages[1].Kind != "verification" {
@@ -178,7 +182,8 @@ func TestGroupBootstrapAndOperationsWithExplicitExceptions(t *testing.T) {
 func TestSystemChangeSchemeOverridesGroupPolicy(t *testing.T) {
 	ctx, r, read := fixture(t)
 	put(t, ctx, r,
-		Body("ServiceDesc", "shop", "shop", Map{"initialState": "design", "serviceGroup": "team", "schemeRef": "default"}, nil, 0),
+		Body("ServiceDesc", "team", "team", Map{"goalRef": "team/docs/goal.md", "descRef": "team/docs/desc.md"}, nil, 0),
+		Body("ServiceDesc", "shop", "shop", Map{"initialState": "design", "parent": "team", "schemeRef": "default"}, nil, 0),
 		Body("SystemScheme", "shop", "default", Map{}, nil, 0),
 		Body("ChangeScheme", "team", "upkeep", Map{"triggers": []string{"SystemChannel"}, "stages": []string{"operations", "verification"}}, nil, 0),
 		Body("ChangeScheme", "shop", "check", Map{"triggers": []string{"SystemChannel"}, "stages": []string{"verification"}}, nil, 0),

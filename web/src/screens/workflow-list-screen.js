@@ -467,7 +467,7 @@ export function listScreen(el, ctx) {
     const { definitions: rows, html: catalog } = catalogRows(registry);
     state.titles = new Map(registry.map(w => [w.name, String(w.title || '').trim()]));
     for (const w of registry) {
-      if (w.catalog?.family) state.titles.set([w.catalog.system_group, w.catalog.family].filter(Boolean).join('/'), catalogLabel(w.catalog));
+      if (w.catalog?.family) state.titles.set([w.catalog.system, w.catalog.family].filter(Boolean).join('/'), catalogLabel(w.catalog));
     }
     paintRuns();
     const histRowsAll = allRows.filter(histOnly);

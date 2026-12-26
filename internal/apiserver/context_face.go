@@ -14,6 +14,7 @@ package apiserver
 import (
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
@@ -36,19 +37,28 @@ var _ contextIdxFace = (*contextidx.Index)(nil)
 // matches. User-defined tags are never an authorization source.
 func contextDocs(d *deps, r *http.Request, docs []contextidx.DocView) []contextidx.DocView {
 	q := r.URL.Query()
-	system, group, typ := q.Get("system"), q.Get("system_group"), q.Get("docType")
+	system, typ := q.Get("system"), q.Get("docType")
 	view := visibility(r.Context())
 	var facets systemFacets
-	if group != "" {
+	if system != "" || typ != "" {
 		facets = readSystemFacets(r.Context(), d.objects, d.sch)
+	}
+	applies := func(owner, target string) bool {
+		if target == "" {
+			return true
+		}
+		if owner == "" {
+			return false
+		}
+		if owner == target {
+			return true
+		}
+		return slices.Contains(facets.ancestors(target), owner)
 	}
 	out := make([]contextidx.DocView, 0, len(docs))
 	for _, doc := range docs {
 		if strings.HasPrefix(doc.Scope, "design/") {
-			if !view.designAccess(doc.System, doc.SystemGroup, doc.StorageSystem) || system != "" && system != doc.System || typ != "" && typ != doc.DocType {
-				continue
-			}
-			if group != "" && group != doc.SystemGroup && (doc.System == "" || group != facets.Systems[doc.System].Group) {
+			if !view.designAccess(doc.System) || system != "" && !applies(doc.System, system) || typ != "" && typ != doc.DocType {
 				continue
 			}
 			out = append(out, doc)
@@ -59,7 +69,7 @@ func contextDocs(d *deps, r *http.Request, docs []contextidx.DocView) []contexti
 		if !contextDocVisible(r, doc) {
 			continue
 		}
-		if system == "" && group == "" && typ == "" {
+		if system == "" && typ == "" {
 			out = append(out, doc)
 		}
 	}
@@ -141,7 +151,7 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 			k = 50
 		}
 		query := contextidx.FindQuery{Q: q.Get("q"), Tags: tags, K: k}
-		if visibility(r.Context()) != nil || q.Get("system_group") != "" || q.Get("system") != "" || q.Get("docType") != "" {
+		if visibility(r.Context()) != nil || q.Get("system") != "" || q.Get("docType") != "" {
 			query.Allowed = map[string]bool{}
 			for _, doc := range contextDocs(d, r, ctxIdx.Project("", "")) {
 				query.Allowed[doc.Kind+"/"+doc.Scope+"/"+doc.Name] = true
@@ -168,7 +178,7 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 				row["related"] = h.Doc.Related
 			}
 			if strings.HasPrefix(h.Doc.Scope, "design/") {
-				row["docType"], row["system"], row["system_group"] = h.Doc.DocType, h.Doc.System, h.Doc.SystemGroup
+				row["docType"], row["system"] = h.Doc.DocType, h.Doc.System
 			}
 			rows = append(rows, row)
 		}
