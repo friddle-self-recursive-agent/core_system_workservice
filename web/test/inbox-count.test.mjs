@@ -85,7 +85,7 @@ test('#510 approval page, badge and inbox agree across a verdict despite stale s
     const items = pendingItems(ctx);
     assert.equal(pendingCountOf(inbox), inbox.approvals.pending);
     assert.equal(items.length, pendingCountOf(inbox));
-    assert.equal(items.filter(it => ['permission','workflow'].includes(domainOf(it))).length, count);
+    assert.equal(items.filter(it => ['proposal','permission','workflow'].includes(domainOf(it))).length, count);
     if (count) assert.equal(items[0].kind, 'draft');
     if (count === 2) {
       assert.match(itemHtml(ctx,items[1],0),/A &lt;gate&gt;/);

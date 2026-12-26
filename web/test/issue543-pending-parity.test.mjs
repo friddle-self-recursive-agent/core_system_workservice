@@ -93,11 +93,13 @@ test('#543 ①五处同值：badge==权限tab+工作流tab==总览胶囊==inbox 
     assert.equal(n, 4);
     // 侧栏徽标与审批页/总览读同一 pendingCountOf —— 值必须等于投影行数。
     assert.equal(n, cachedPendingInbox().approvals.items.length, 'badge 值==inbox items.length');
-    // tab 计数（权限+工作流）=同一行集按域拆分的长度和——分家即劈叉回归。
+    // tab 计数（提案+权限+工作流）=同一行集按域拆分的长度和——分家即劈叉回归。
+    const prop = items.filter((it) => domainOf(it) === 'proposal');
     const perm = items.filter((it) => domainOf(it) === 'permission');
     const wf = items.filter((it) => domainOf(it) === 'workflow');
-    assert.equal(perm.length + wf.length, items.length, '两域合计=清单全长（零失域行）');
-    assert.equal(perm.length, 2, '权限域=草稿+提案（key 词形判域）');
+    assert.equal(prop.length + perm.length + wf.length, items.length, '三域合计=清单全长（零失域行）');
+    assert.equal(prop.length, 2, '提案域=草稿+提案（key 词形判域）');
+    assert.equal(perm.length, 0, '权限域=授权申请（本账无授权申请）');
     assert.equal(wf.length, 2, '工作流域=run+事件');
     // 总览胶囊：系统视角读同一缓存账同一函数。
     const elW = fakeEl(), elA = fakeEl();
@@ -165,8 +167,8 @@ test('#543 ③fetchPendingInbox 响应回写同闸：晚到旧响应不覆盖判
 test('#543 ④域/scope 同形：attention 占位行与真详情行同 key 同域同 scope', () => {
   const placeholder = { kind: 'attention', key: 'draft|Workflow|global|d1', attention: { scope: 'global', title: '草稿待审' } };
   const detail = { kind: 'draft', key: 'draft|Workflow|global|d1', draft: { kind: 'Workflow', scope: 'global', name: 'd1' } };
-  assert.equal(domainOf(placeholder), 'permission', '占位行按 key 词形判域');
-  assert.equal(domainOf(detail), 'permission', '详情行同域');
+  assert.equal(domainOf(placeholder), 'proposal', '占位行按 key 词形判域');
+  assert.equal(domainOf(detail), 'proposal', '详情行同域');
   assert.equal(pendingItemScope(placeholder), 'global');
   assert.equal(pendingItemScope(detail), 'global', '详情行 scope 与投影行一致（key 段位=构造单点）');
   const runPh = { kind: 'attention', key: 'run|wf-a#1', attention: { scope: 'svc-a' } };
@@ -185,5 +187,6 @@ test('#543 源码锚：badge/快照回写/响应回写三面同闸在册（词�
   assert.match(pc, /if \(inflight === request\) rememberPendingInbox\(data\)/, 'fetch 响应回写走同一闸');
   assert.doesNotMatch(pc, /classes\.ApprovalNeeded/, '第二口径（classes 回退）已退役——pendingCountOf 零 classes 读');
   const model = read('web/src/screens/approvals-model.js');
-  assert.match(model, /\^\(draft\|authreq\|proposal\)\\\|/, '域判别 key 词形在册');
+  assert.match(model, /\^\(draft\|proposal\)\\\|/, '提案域 key 词形在册');
+  assert.match(model, /\^authreq\\\|/, '权限域 key 词形在册');
 });

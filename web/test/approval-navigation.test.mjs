@@ -51,7 +51,7 @@ for (const path of ['activity/approvals','approvals']) {
   test(path+' 选中待审、展开历史均不导航，不重复读历史', async t => {
     const {el,ctx,one,navigations,requests} = setup(t,path,[draft('first'),draft('second')]);
     await (path.startsWith('activity') ? activity : approvals)(el,ctx);
-    assert.equal(one('[role=tab][aria-selected=true]').dataset.apTab,'permission');
+    assert.equal(one('[role=tab][aria-selected=true]').dataset.apTab,'proposal');
     assert.equal(el.querySelectorAll('[data-ap-sel]').length,2);
     const list = one('[data-ap-list]');
     list.scrollTop = 12;

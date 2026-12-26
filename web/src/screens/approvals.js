@@ -2363,19 +2363,25 @@ function approvalsScreen(el, ctx) {
   const extra = attentionItems(ctx) ? null : probeFocusRun(ctx, focus, rawItems); // #168：snapshot 窗口缺号时按 run 号现读兜底
   const allItems = extra ? [extra].concat(rawItems) : rawItems;
   /* 2026-12-17 用户令：权限的 approve 与 workflow 流程的 approve 一定要分开——
-   * domainOf 单点判别（permission=proposal/draft，批准=授权写入/内容生效；workflow=
-   * run 闸锚/ApprovalNeeded 事件/bind 裁决，批准=推进流程）。两域拆独立 tab、独立计数、
-   * 独立清单与判读对象，不再混排一张清单（写通路本就分叉：permission 走 apply
-   * console:approve|reject；workflow 走 ApprovalGranted/Rejected 事件）。 */
+   * domainOf 单点判别（permission=authreq 授权申请；workflow=run 闸锚/ApprovalNeeded 事件/bind
+   * 裁决，批准=推进流程）。2026-12-26 用户令：draft/proposal 是提案不是权限审批——
+   * 单独立「提案」tab（proposal 域），不再复用权限审批 tab。三域拆独立 tab、独立计数、
+   * 独立清单与判读对象，不再混排一张清单。 */
+  const propAll = allItems.filter((it) => domainOf(it) === 'proposal');
+  const propCount = approvalGroupsOf(propAll).filter(g => g.items[0]?.draft?.kind === 'DesignDoc')
+    .reduce((n,g) => n - g.items.length + 1, propAll.length);
   const permAll = allItems.filter((it) => domainOf(it) === 'permission');
-  const permCount = approvalGroupsOf(permAll).filter(g => g.items[0]?.draft?.kind === 'DesignDoc')
-    .reduce((n,g) => n - g.items.length + 1, permAll.length);
+  const permCount = permAll.length;
   const wfAll = allItems.filter((it) => domainOf(it) === 'workflow');
-  const domainTab = apTab === 'workflow' || (!apTab && !permAll.length && wfAll.length) ? 'workflow' : 'permission'; // 手选缺省=权限域
-  // 定位深链先跨两域找命中——命中项的决策域决定本 tab（run/事件→工作流；提案/草稿→权限）。
+  const domainCountOf = (domain) => domain === 'proposal' ? propCount : domain === 'permission' ? permCount : domain === 'workflow' ? wfAll.length : 0;
+  const domainItemsOf = (domain) => domain === 'proposal' ? propAll : domain === 'permission' ? permAll : wfAll;
+  const domainTab = ['proposal', 'permission', 'workflow'].includes(apTab)
+    ? apTab
+    : (['proposal', 'permission', 'workflow'].find((d) => domainCountOf(d) > 0) || 'proposal'); // 手选缺省=首个有待审项的域
+  // 定位深链先跨三域找命中——命中项的决策域决定本 tab。
   const focusMatched = focus ? allItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
-  const focusDomain = (focusMatched[0] && domainOf(focusMatched[0])) === 'workflow' ? 'workflow' : 'permission';
-  const domainItems = (focus && focusMatched.length ? focusDomain : domainTab) === 'workflow' ? wfAll : permAll;
+  const focusDomain = (focusMatched[0] && domainOf(focusMatched[0])) || domainTab;
+  const domainItems = domainItemsOf((focus && focusMatched.length ? focusDomain : domainTab));
   const matched = focus ? domainItems.filter((it) => matchesApprovalFocus(it, focus)) : [];
   const rest = focus ? domainItems.filter((it) => !matchesApprovalFocus(it, focus)) : domainItems;
   const items = matched.concat(rest);
@@ -2408,10 +2414,15 @@ function approvalsScreen(el, ctx) {
 
   const domainCountHtml = (n) => '<span class="ap-tab-n' + (n ? ' hot' : '') + '"><b>' + n + '</b></span>';
   const tabs = '<div class="ap-tabs" role="tablist" aria-label="' + esc(tr('人机协同分类')) + '">' +
+    // 2026-12-26 用户令：提案（待审草稿/待批提案）独立 tab，不再复用权限审批。
+    '<button type="button" class="ap-tab' + (tab === 'proposal' ? ' active' : '') + '" role="tab" data-ap-tab="proposal"' +
+      ' aria-selected="' + (tab === 'proposal' ? 'true' : 'false') + '" title="' +
+      esc(tr('批准=提案内容生效；驳回=不生效')) + '">' +
+      esc(tr('提案')) + domainCountHtml(propCount) + '</button>' +
     // 2026-12-17 用户令：权限审批与工作流决策拆独立 tab——计数各自独立，不混排不合并。
     '<button type="button" class="ap-tab' + (tab === 'permission' ? ' active' : '') + '" role="tab" data-ap-tab="permission"' +
       ' aria-selected="' + (tab === 'permission' ? 'true' : 'false') + '" title="' +
-      esc(tr('批准=这份内容/申请生效；驳回=不生效')) + '">' +
+      esc(tr('批准=权限申请生效；驳回=不生效')) + '">' +
       esc(tr('权限审批')) + domainCountHtml(permCount) + '</button>' +
     '<button type="button" class="ap-tab' + (tab === 'workflow' ? ' active' : '') + '" role="tab" data-ap-tab="workflow"' +
       ' aria-selected="' + (tab === 'workflow' ? 'true' : 'false') + '" title="' +
@@ -2443,18 +2454,21 @@ function approvalsScreen(el, ctx) {
   const individual = items.filter(item => !groupedDocs.has(item.key) && !grouped.has(item));
   const designGroup = batches.find(g => g.items[0]?.draft?.kind === 'DesignDoc' && g.items.includes(selIt));
   const rows = batchBarHtml(batches) + proposalDupBarHtml(dupGroups) + aggGroupHtml(ctx, aggs, selIt) + singlesHtml(ctx, individual, focus, selIt);
-  const showingPending = tab === 'permission' || tab === 'workflow';
+  const showingPending = tab === 'proposal' || tab === 'permission' || tab === 'workflow';
   const detail = !showingPending ? '' : designGroup ? designGroupDetail(designGroup) : selIt
     ? itemHtml(ctx, selIt, 0, !!focus && matchesApprovalFocus(selIt, focus), true)
     : emptyBox(tr('暂无待审事项'));
 
-  // 域语义横幅：本 tab 批准到底授权了什么——权限域与工作流域动作语义不同（R-INNER-1 同源分层）。
+  // 域语义横幅：本 tab 批准到底授权了什么——三域动作语义不同（R-INNER-1 同源分层）。
   const domainBanner = '<div class="small mb-1">' +
-    (tab === 'workflow'
+    (tab === 'proposal'
+      ? chip(tr('提案'), 'acc') + ' <span class="small faint">' +
+        esc(tr('批准后提案内容生效，驳回后不生效。')) + '</span>'
+      : tab === 'workflow'
       ? chip(tr('工作流决策'), 'acc') + ' <span class="small faint">' +
         esc(tr('批准后工作流继续，驳回后终止或保持等待。')) + '</span>'
       : chip(tr('权限审批'), 'acc') + ' <span class="small faint">' +
-        esc(tr('批准后申请生效，驳回后不生效。')) + '</span>') +
+        esc(tr('批准后权限申请生效，驳回后不生效。')) + '</span>') +
     '</div>';
   const approvalPanel = banner + (selIt ? (reviewForRun(selIt.run) || selIt.kind === 'authreq' ? '' : domainBanner) +
     '<div class="ap-grid">' +
@@ -2471,6 +2485,8 @@ function approvalsScreen(el, ctx) {
     inboxNoticeHtml(ctx.store.inbox?.(), allItems.length) +
     '<div class="ap-tab-panel" data-ap-panel="questions" role="tabpanel"' + (tab === 'questions' ? '' : ' hidden') + '>' +
       agentQuestionsPanelHtml(qs, qsel ? qsel.key : '') + '</div>' +
+    '<div class="ap-tab-panel" data-ap-panel="proposal" role="tabpanel"' + (tab === 'proposal' ? '' : ' hidden') + '>' +
+      (tab === 'proposal' ? approvalPanel : '') + '</div>' +
     '<div class="ap-tab-panel" data-ap-panel="permission" role="tabpanel"' + (tab === 'permission' ? '' : ' hidden') + '>' +
       (tab === 'permission' ? approvalPanel : '') + '</div>' +
     '<div class="ap-tab-panel" data-ap-panel="workflow" role="tabpanel"' + (tab === 'workflow' ? '' : ' hidden') + '>' +
@@ -2490,10 +2506,10 @@ function approvalsScreen(el, ctx) {
   if (tabList) tabList.scrollLeft = tabsScroll;
   // 判据注水只针对当前判读对象（右栏唯一容器——不点开就能读到判决/差异）。
   if (!designGroup && showingPending) hydrateApprovalDetail(ctx, selIt, el);
-  if (tab === 'permission' && selIt) void hydrateProposalReader(ctx, el, selIt);
+  if (tab === 'proposal' && selIt) void hydrateProposalReader(ctx, el, selIt);
   // #379：提案项强制 diff 区注水（右栏判读对象+左栏主卡都补——多个子流程各自 diff 可见；
   // 同类组收敛后左栏只出主卡，右栏判读对象即主卡，四链实证的「看不出区别」两面同补）。
-  if (tab === 'permission' && selIt?.kind === 'proposal') hydrateProposalDiff(ctx, selIt, el);
+  if (tab === 'proposal' && selIt?.kind === 'proposal') hydrateProposalDiff(ctx, selIt, el);
   el.querySelectorAll('[data-ap-pdiff-full]').forEach((x) => {
     x.addEventListener('click', (ev) => {
       ev.stopPropagation(); // 不触发左栏选行/卡片其余动作
@@ -2505,7 +2521,7 @@ function approvalsScreen(el, ctx) {
   });
   if (tab === 'ledger') void hydrateLedger(ctx, el);
   probeWriteCap(ctx); // #283：写权探针一次，只读会话按钮换提示形态后原位重绘
-  if (focus && matched.length && (tab === 'permission' || tab === 'workflow')) {
+  if (focus && matched.length && (tab === 'proposal' || tab === 'permission' || tab === 'workflow')) {
     const hit = el.querySelector('[data-ap-focused="1"]');
     if (hit && hit.scrollIntoView) hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }

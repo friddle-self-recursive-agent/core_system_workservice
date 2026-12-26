@@ -255,7 +255,7 @@ export function pendingItems(ctx) {
   // #543 同源同形：服务端投影行（唯一权威账）与本地详情按 key 合并——命中=真详情行
   // （kind=run/draft/proposal/authreq/event/bind），未命中=attention 占位行但 **key 保形**。
   // domainOf/pendingItemScope 按 key 词形判域——占位行不再因 kind 缺失而失域，
-  // 权限/工作流 tab 计数与徽标/胶囊读同一行集（一处长度，五处同值）。
+  // 提案/权限/工作流 tab 计数与徽标/胶囊读同一行集（一处长度，五处同值）。
   return rows.map(row => byKey.get(row.key) || {kind:'attention', key:row.key, attention:row});
 }
 
@@ -279,7 +279,7 @@ function approvalDetails(ctx) {
     .filter((x) => !ignored.has(x.key));
   // 2026-12-17 用户令（二次澄清）：授权申请（AgentAuthReq）=**agent 对 agent 的申请**，
   // 独立判定链，不与 proposal（文档提案）复用同一条链——独立 kind=authreq、独立卡面、
-  // 独立判定函数（approvals.js authreqDecisionApply）；只共用权限审批 tab 的归位。
+  // 独立判定函数（approvals.js authreqDecisionApply）；归位仍在权限审批 tab。
   const authReqs = (typeof ctx.store.objects === 'function' ? ctx.store.objects() : [])
     .filter((o) => o && o.kind === 'AgentAuthReq' && String(o.name || ''))
     .filter((o) => ['submitted', 'pending', ''].includes(String(o.status || '').toLowerCase()))
@@ -330,24 +330,30 @@ function approvalDetails(ctx) {
   return drafts.concat(runs, props, authReqs, evs, binds);
 }
 
-/** 待审项 → 决策域（2026-12-17 用户令：权限的 approve 与 workflow 流程的 approve 一定要分开）。
- *  'permission'=权限审批（proposal/draft——批准=授权写入/内容生效，裁决对象是「这份内容能否落」）；
+/** 待审项 → 决策域（2026-12-17 用户令：权限的 approve 与 workflow 流程的 approve 一定要分开；
+ * 2026-12-26 用户令：文档/对象提案不是权限审批，单独立「提案」tab，不再复用权限审批 tab）。
+ *  'proposal'=提案（draft 待审草稿 / proposal 待批提案——批准=内容生效，裁决对象是「这份内容能否落」）；
+ *  'permission'=权限审批（authreq=AgentAuthReq 授权申请——批准=授予权限）；
  *  'workflow'=工作流决策（run 闸锚/ApprovalNeeded 事件/bind 裁决——批准=推进流程，裁决对象是
- *  「流程往哪走」）。两域在 #/approvals 拆独立 tab、独立计数，不再混排一张清单。 */
+ *  「流程往哪走」）。三域在 #/approvals 拆独立 tab、独立计数，不再混排一张清单。 */
 export function domainOf(it) {
-  // #543：域判别单点按 **key 词形**（'draft|/authreq|/proposal|'=权限域，其余=工作流域）
+  // #543：域判别单点按 **key 词形**（'draft|/proposal|'=提案域；'authreq|'=权限域；其余=工作流域）
   // ——attention 占位行与真详情行同 key 形，两形态同域，tab 计数与徽标/胶囊不再因
   // 「服务端投影行没落本地详情」而分家。真 kind 行判据不变（显式 kind 优先，兼容旧夹具）。
-  if (it?.kind === 'attention') return /^(draft|authreq|proposal)\|/.test(it.key) ? 'permission' : 'workflow';
+  if (it?.kind === 'attention') {
+    if (/^(draft|proposal)\|/.test(it.key)) return 'proposal';
+    if (/^authreq\|/.test(it.key)) return 'permission';
+    return 'workflow';
+  }
   if (it && it.kind !== 'attention') {
     const k = String(it.key || '');
-    if (k && /^(draft|authreq|proposal)\|/.test(k)) return 'permission';
+    if (k && /^(draft|proposal)\|/.test(k)) return 'proposal';
+    if (k && /^authreq\|/.test(k)) return 'permission';
     if (k && /^(run|event|bind)\|/.test(k)) return 'workflow';
   }
   if (!it) return '';
-  // 2026-12-17 二次澄清：authreq（AgentAuthReq，agent 对 agent 的授权申请）单独判定链，
-  // 但归位仍在权限审批 tab（批准=授予权限，非流程推进）。
-  if (it.kind === 'authreq' || it.kind === 'proposal' || it.kind === 'draft') return 'permission';
+  if (it.kind === 'proposal' || it.kind === 'draft') return 'proposal';
+  if (it.kind === 'authreq') return 'permission';
   if (it.kind === 'run' || it.kind === 'event' || it.kind === 'bind') return 'workflow';
   return '';
 }

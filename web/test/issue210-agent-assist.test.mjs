@@ -183,21 +183,25 @@ test('#210 ③（旧宿主降级）：无 answerQuestion 时 POST /core-console/
   }
 });
 
-test('#210 ②：多 tab + 计数徽标 + 两面板独立（默认 0 询问落权限审批域）', async () => {
+test('#210 ②：多 tab + 计数徽标 + 两面板独立（默认 0 询问落有待审项的提案域）', async () => {
   await withDom(async () => {
     const el = fakeEl();
     approvalsRender(el, ctxOf());
     const html = el.innerHTML;
     assert.match(html, /<h1>审批事件<\/h1>/);
+    assert.match(html, /data-ap-tab="proposal"/);
     assert.match(html, /data-ap-tab="questions"/);
     assert.match(html, /data-ap-tab="permission"/);
     assert.match(html, /data-ap-tab="workflow"/);
     assert.match(html, /data-ap-panel="questions"[^>]*hidden/);
+    assert.match(html, /data-ap-panel="proposal"/);
     assert.match(html, /data-ap-panel="permission"/);
     assert.match(html, /data-ap-panel="workflow"/);
     assert.match(html, /智能体提问<\/button>/, '询问读取完成前不显示零值');
     assert.match(html, /data-ap-count[^>]*>.*?<b>1<\/b>/s, '待你处理总量=既有 pendingItems 口径（hidden 同源锚）');
-    assert.match(html, /data-ap-tab="permission"[^>]*>[\s\S]*?<b>1<\/b>/, '权限审批 tab 独立计数');
+    assert.match(html, /data-ap-tab="proposal"[^>]*aria-selected="true"/, '草稿待审默认落提案 tab');
+    assert.match(html, /data-ap-tab="proposal"[^>]*>[\s\S]*?<b>1<\/b>/, '提案 tab 独立计数');
+    assert.match(html, /data-ap-tab="permission"[^>]*>[\s\S]*?<b>0<\/b>/, '权限审批 tab 不混入提案计数');
   });
 });
 
@@ -213,7 +217,7 @@ test('#210 ②③：询问迟到时保持审批 tab，题面/选项/会话锚展
     approvalsRender(el, ctxOf());
     await new Promise((r) => setTimeout(r, 30));
     const html = el.innerHTML;
-    assert.match(html, /data-ap-tab="permission"[^>]*aria-selected="true"/, '异步读取询问不能改变审批选择');
+    assert.match(html, /data-ap-tab="proposal"[^>]*aria-selected="true"/, '异步读取询问不能改变审批选择');
     assert.match(html, /data-aq-sel="q\|session-1\|call-1"/);
     assert.match(html, /用哪个分支/);
     assert.match(html, /补测试/);
