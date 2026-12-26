@@ -18,7 +18,7 @@ documents:
     job: "?string"
     involved: "?string"
 lifecycle:
-  ServiceDesc: {schemeRef: "?ref", initialState: "?design"}
+  ServiceDesc: {schemeRef: "?ref", initialState: "?design", directEdit: "?bool"}
   Provider: {capabilityRefs: "?[]ref", system: "?string"}
 compatibility:
   Scope: {workbench: "?bool", systemPage: "?string", label: "?string"}

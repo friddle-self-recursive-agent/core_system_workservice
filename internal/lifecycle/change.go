@@ -63,6 +63,7 @@ func (s Stage) TrackingRun() bool {
 func (s Stage) Claimed() bool { return s.State == schemelib.StageStateDispatching || s.TrackingRun() }
 
 type Plan struct {
+	AssistVersion int                `json:"assistVersion,omitempty"`
 	Delivery      *delivery.Snapshot `json:"delivery,omitempty"`
 	Ref           string             `json:"ref,omitempty"`
 	Loop          *SystemLoop        `json:"systemLoop,omitempty"`
@@ -101,6 +102,10 @@ func (p Plan) Record(scope string, rv int64) *Object {
 		Ref: p.Ref, BindingDigest: p.BindingDigest, Operation: p.Operation, Target: p.Target,
 		Digest: p.Digest, Impact: p.Impact, Event: p.Event, Systems: p.Systems,
 		Changes: p.Changes, Replacement: p.Replacement, SchemeRef: p.Scheme,
+	}
+	if p.AssistVersion > 0 {
+		v := p.AssistVersion
+		spec.AssistVersion = &v
 	}
 	if p.Delivery != nil {
 		spec.Delivery = p.Delivery

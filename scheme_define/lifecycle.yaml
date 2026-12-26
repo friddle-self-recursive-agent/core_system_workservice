@@ -54,6 +54,7 @@ spec:
       builtin: false
       storage: global/change-plans/<name>.yaml | systems/<s>/change-plans/<name>.yaml
       spec:
+        assistVersion: ?int
         bindingDigest: ?string
         event: ?string
         systems: ?[]string
@@ -80,6 +81,21 @@ spec:
         runs: Workflow
         uses: ChangeScheme
       designRef: concepts/changeplan.md
+    - kind: AssistantReport
+      builtin: false
+      storage: "global/assistant-reports/<name>.yaml | systems/<s>/assistant-reports/<name>.yaml"
+      spec:
+        target: '!string'
+        source: '!string'
+        version: '!int'
+        status: '!pending|completed'
+        summary: '!string'
+        priority: '?low|normal|high|critical'
+        requestRef: '?ref'
+        evidence: '?[]ref'
+        workflowScope: '?string'
+      status: {}
+      designRef: concepts/system-lifecycle.md
     - kind: Doc
       builtin: true
       storage: systems/<s>/documents/<name>.yaml | systems/<s>/instances/<i>/documents/<name>.yaml

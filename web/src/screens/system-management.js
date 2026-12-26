@@ -14,7 +14,14 @@ const options = (values, selected) => sortedNames(values).map(v =>
   `<option value="${esc(v)}"${selected === v ? ' selected' : ''}>${esc(v)}</option>`).join('');
 const url = args => '#' + '/' + esc(listRoute('concepts', args));
 const filters = ({scope='', system_group='', q='', state=''}) => ({scope, system_group, q, state});
-const label = s => s.activity || s.stateLabel || s.state || '未登记状态';
+const assistSuffix = s => {
+  if (s.state !== 'depending') return '';
+  const version = s.assistVersion ? ' v' + Number(s.assistVersion) : '';
+  const deps = (s.assistDependsOn || []).map(d => d.system + (d.version ? ' v' + Number(d.version) : '')).filter(Boolean);
+  return version + (deps.length ? ' · ' + deps.join('、') : '');
+};
+export const systemStateLabel = s => (s.activity || s.stateLabel || s.state || '未登记状态') + assistSuffix(s);
+const label = systemStateLabel;
 
 export function systemRows(data, facets) {
   const labels = new Map((data.lifecycle?.states || []).map(r => [r.state, r.label]));
@@ -94,6 +101,7 @@ export function systemDetail(s, entry, rules, plan) {
       <span class="sys-state" data-status="${esc(s.state)}">${esc(label(s))}</span></div>
     <p>系统组　${esc(s.group || '未分组')}　·　Scope　${esc(s.scopes.join('、') || '—')}</p>
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
+    ${s.state==='depending' ? `<p class="sm-reason sm-assist">${esc(t('等待协助'))} · ${esc(t('版本'))} v${esc(String(s.assistVersion ?? '—'))}${(s.assistDependsOn || []).map(d => ` <span class="chip tiny mute">${esc(d.system)} · v${esc(String(d.version))}${d.report ? ' · ' + esc(d.report) : ''}</span>`).join('')}</p>` : ''}
     ${actionBar('system-actions', [
       {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},
       next.length && {label:'修改状态',attrs:'data-edit-state'},

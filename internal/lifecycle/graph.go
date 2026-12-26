@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/delivery"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -66,6 +67,7 @@ type Graph struct {
 	objects          map[string]*Object
 	specs            map[string]Map
 	managed          map[string]string
+	reports          []assistance.Report
 }
 
 func ID(o *Object) string { return o.Kind + "/" + o.Scope + "/" + o.Name }
@@ -225,6 +227,11 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			g.Index[id] = n
 			g.objects[id] = o
 			g.specs[id] = s
+			if k == assistance.KindAssistantReport {
+				if r, ok := assistance.ParseObject(o); ok {
+					g.reports = append(g.reports, r)
+				}
+			}
 		}
 	}
 	sort.Slice(g.Nodes, func(i, j int) bool { return g.Nodes[i].ID < g.Nodes[j].ID })

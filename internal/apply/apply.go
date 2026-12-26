@@ -68,6 +68,11 @@ type Options struct {
 	AutoValidate *bool
 }
 
+// ObjectPolicy optionally enforces a subject-dependent domain rule on a write
+// after structure/semantics admission (for example the cross-system assistance
+// permission gate). Rejections use ErrSpecInvalid semantics and are audited.
+type ObjectPolicy func(permission.Subject, *repository.Object) error
+
 // Result 一次 Apply 的结果。
 type Result struct {
 	ChangePlan    string
@@ -124,6 +129,8 @@ type Engine struct {
 	// 入库 → 自动作废必须原子，防两个不同对象同 anchor 的 ApplyDraft 同时通过 stale 检查双落。
 	draftLocks    sync.Map // anchor string -> *sync.Mutex
 	schemeRefresh sync.Mutex
+	// ObjectPolicy optional subject-dependent write policy (nil = no extra rule).
+	ObjectPolicy ObjectPolicy
 }
 
 // lockDraftAnchor 取同源锚互斥（进程内单写者；anchor 空=不锁）。返回解锁函数。
@@ -481,6 +488,12 @@ func (e *Engine) admit(ctx context.Context, objKey string, o *repository.Object,
 	e.specSemanticsMu.RUnlock()
 	if vf != nil {
 		if err := vf(o.Content); err != nil {
+			e.audit(opt, objKey, 0, "denied", err.Error(), sub)
+			return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
+		}
+	}
+	if e.ObjectPolicy != nil {
+		if err := e.ObjectPolicy(sub, o); err != nil {
 			e.audit(opt, objKey, 0, "denied", err.Error(), sub)
 			return fmt.Errorf("%w: %v", ErrSpecInvalid, err)
 		}

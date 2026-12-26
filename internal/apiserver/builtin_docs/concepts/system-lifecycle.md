@@ -1,4 +1,4 @@
-# System 的七种状态与执行规则
+# System 的八种状态与执行规则
 
 在「系统管理」展开[系统组](servicedesc.md#系统管理目录)，点击系统进入详情。选择动作会先显示计划、影响范围与阻塞项，只有确认同一份计划才会改变系统。确认权限属于系统管理员。工作流的运行权限、预算和审批仍各自生效。
 
@@ -18,6 +18,7 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 | insync 已同步 | syncing、disable | 生成 ChangePlan，按策略批准 Apply | 允许 |
 | syncing 同步中 | disable | 同一对象保留最新版本，等待当前运行结束再规划 | 仅允许当前计划派发 |
 | outofsync 未同步 | syncing、design、disable | 留存失败原因；新输入提交后按最新版本重新规划 | 禁止 |
+| depending 等待协助 | syncing、disable | 记录协助依赖与版本，等待依赖版本完成 | 禁止 |
 | disable 已停用 | design、syncing、predelete | 保存变更，恢复时重新规划 | 暂停 |
 | predelete 待删除 | disable、delete | 冻结声明，核查外部依赖 | 禁止 |
 | delete 已删除 | 无 | 保留可追溯记录，不恢复执行 | 禁止 |
@@ -25,6 +26,40 @@ SystemLoop 按 ServiceDesc 登记的系统组和全局运行规则分配并发�
 只有引擎能把 syncing 归结为 insync 或 outofsync。审批等待、具体阶段和运行编号在 ChangePlan 上显示。等待审批仍是 syncing。停用会阻止新派发，已交给外部系统的任务可能继续执行。恢复和重试都按最新输入重新规划，旧回执不能继续批准。
 
 删除采用两次独立确认。运行中的系统先停用，再进入待删除。设计中可直接进入待删除。存在跨系统引用时阻止最终删除。delete 是逻辑终态，保留登记、历史和外部资源。仓库与数据清理属于单独的管理动作。
+
+## 跨系统协助与 depending
+
+默认对话中的 Agent 具有系统访问权，同一 `system_group` 内的工作流也可以直接派生子代理、读取该组的设计、规则、目标和验收资料并修改同组系统。因此同组或已授权范围内的跨系统修改不需要进入 `depending`。跨系统修改按以下顺序判定：
+
+1. 当前主体对目标系统有 `systems/<系统名>` 写权限，或对目标系统所属系统组有 `system_groups/<组名>` 写权限，或工作流绑定在目标系统所属系统组（工作流 scope 即该 `system_group`），视为可直接修改，不进入 `depending`，也可不提交提案。默认全访问配置（如 `global/admin`）属于此路径。
+2. 目标系统在 ServiceDesc 的 `spec.directEdit: true` 显式声明框架或共享库例外时，绕过提案与协助流程，按既有对象写权限直接修改；该字段默认 `false`，只有框架/共享库类系统主动开启。
+3. 其余情形没有直接修改权限：将变更作为 [Proposal](work-reports.md) 提交给目标系统的负责方，或提交 `AssistantReport` 请求协助。`POST /v1/system/lifecycle/edit-access` 用当前主体返回 `direct` 或 `proposal` 判定与原因，本身不改变状态，可用于调用前核对。
+
+### AssistantReport 与状态联动
+
+`AssistantReport` 对象声明 `target`（需要协助的目标系统）、`source`（上报或协助的系统）、`version`（正整数协助版本）、`status`（`pending` 或 `completed`）、`summary`，可选 `priority`、`requestRef`、`evidence` 与 `workflowScope`。推荐入口：
+
+```json
+{"target":"users","source":"sso","version":1,"summary":"单点登录联调失败，请协助修改用户系统"}
+```
+
+`POST /v1/system/lifecycle/assistant-report` 解析当前认证主体，并经与 `POST /v1/apply` 相同的 apply 引擎写入：通过对象结构与语义校验、源系统作用域写权限、乐观锁，落审计与 SystemChannel 事件。报告对象保存在 `source` 作用域（`AssistantReport/<source>/<name>`），因此只需源系统的写权限，不会要求目标系统的写权限。完整海报也可经 `POST /v1/apply` 写入 `kind: AssistantReport`，SystemChannel 事件会触发同一状态核对。
+
+- 有直接修改权限时，`pending` 报告被拒绝并说明「无需协助」，不进入 `depending`（默认全访问配置不会产生 `depending`）。
+- 无直接修改权限时，保存报告并使 `target` 进入 `depending`。状态回执的 `systemLoop.assistVersion` 记录依赖版本，`systemLoop.assistDependsOn` 列出 `{system, version, report}`，把目标系统、协助版本与原始报告关联起来，可经 `GET /v1/concepts` 与 `GET /v1/objects/AssistantReport` 追溯。系统状态、详情和变更计划页显示 `depending`、协助版本与依赖来源。
+- `depending` 期间禁止新业务任务，已有在途运行保留原回执。目标依赖完成为 `syncing` 后按最新输入重新规划；`ChangePlan` 顶层与 `systemLoop` 的 `assistVersion` 标出本次运行承载的协助版本。
+
+### 版本、上限与死锁
+
+协助版本按 `(target, source)` 依赖边单调递增：新的 `pending` 请求版本必须大于该边已有版本。完成按累计语义计算：版本 V 完成即满足该边上所有 `version <= V` 的待决请求；较新的版本可以先完成，不需要等待低版本。版本上限由 SystemLifecycleScheme 的 `assistance.maxVersion` 给出（缺省 100），可在根 Scheme 的 `spec.runtime.assistance.maxVersion` 或 `GET/POST /v1/scheme/tunable` 的 `assistance.maxVersion` 调整。超过上限的请求直接拒绝并说明上限，不回绕、不落库。
+
+目标系统的运行按协助版本推进；只有已完成且状态回到 `insync` 的版本化计划才计入来源系统的已完成版本。依赖树按层释放：来源系统完成所需版本后，目标从 `depending` 生成新的 `syncing` 计划；该计划携带对应 `assistVersion`，其完成再释放下一层。解析只依据已提交报告与已完成计划回执，因此重复提交、重复核对与乱序完成均得到同一结果（幂等确定）。
+
+待决依赖构成 `target → source` 有向图。提交会形成环（如 A→B→A）时写入被拒绝并给出 `协助依赖成环：A → B → A`；状态核对发现既有环时也以相同原因阻塞，不进入 `depending`。
+
+### 协助审批与自动通过
+
+协助计划默认沿用 SystemScheme / ChangeScheme 的审批策略与现有流程（`auto`、`agent`、`human` 与 `authLevel`），不额外自动通过。只有显式开启 `assistance.autoApprove`（缺省 `false`，可经根 Scheme 的 `spec.runtime.assistance.autoApprove` 或 `/v1/scheme/tunable` 的 `assistance.autoApprove` 配置）后，`assistVersion > 0` 的协助计划待审阶段才会自动全部通过。自动通过沿用现有审批账与通知链：写入 `approval_log` 的 `granted` 行（`fieldManager=assistance:auto`、`judgedBy=cored:assistance`），并发布既有 `ApprovalGranted` 事件。停用、重排和失败恢复后，旧批准不续用。
 
 ## 一个变更入口
 

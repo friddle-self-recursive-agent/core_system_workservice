@@ -46,6 +46,10 @@ type LifecycleRules struct {
 			BackoffSeconds []int `json:"backoffSeconds" yaml:"backoffSeconds"`
 		} `json:"launchFailure" yaml:"launchFailure"`
 	} `json:"recovery" yaml:"recovery"`
+	Assistance struct {
+		MaxVersion  int  `json:"maxVersion" yaml:"maxVersion"`
+		AutoApprove bool `json:"autoApprove" yaml:"autoApprove"`
+	} `json:"assistance" yaml:"assistance"`
 	States     []SystemStateRule `json:"states"`
 	Operations []SystemOperation `json:"operations"`
 }

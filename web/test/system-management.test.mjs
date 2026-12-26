@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Window } from 'happy-dom';
 import { render } from '../src/screens/concepts.js';
+import { systemStateLabel } from '../src/screens/system-management.js';
 
 const systems = [
   {name:'alpha',scope:'alpha',state:'syncing',stateReceipt:'ChangePlan/alpha/p1'},
@@ -247,4 +248,19 @@ test('group workflows are visible once before a system has any runs',async t=>{
   assert.doesNotMatch(panel.textContent,/private/);
   assert.match(q('[name=task]').parentElement.textContent,/跟踪任务（可选）/);
   assert.equal(q('[name=task]').checked,false);
+});
+
+test('depending state shows assistance version and dependency source in directory and detail', async t => {
+  assert.equal(systemStateLabel({state:'depending',stateLabel:'等待协助',assistVersion:2,assistDependsOn:[{system:'sso',version:2}]}), '等待协助 v2 · sso v2');
+  assert.equal(systemStateLabel({state:'insync',stateLabel:'已同步',assistVersion:2}), '已同步');
+  const dep = {name:'users',scope:'users',state:'depending',stateLabel:'等待协助',stateReceipt:'ChangePlan/users/p1',
+    assistVersion:2,assistDependsOn:[{system:'sso',version:2,report:'AssistantReport/sso/assist-users-sso-v2'}]};
+  const data = {systems:[dep],lifecycle:{operations:[],states:[{state:'depending',label:'等待协助',next:['syncing','disable']}]},
+    plans:[],nodes:[]};
+  const {el,q}=await page(t,'?system=users',{concepts:async()=>({ok:true,data}),
+    systemFacets:async()=>({ok:true,data:{systems:{users:{system_group:'team',scopes:['users']}}}})});
+  assert.equal(q('.sm-summary .sys-state').textContent,'等待协助 v2 · sso v2');
+  assert.equal(q('.sm-summary .sys-state').dataset.status,'depending');
+  assert.match(q('.sm-assist').textContent,/等待协助 · 版本 v2/);
+  assert.match(q('.sm-assist .chip').textContent,/sso · v2 · AssistantReport\/sso\/assist-users-sso-v2/);
 });
