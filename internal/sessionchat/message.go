@@ -27,6 +27,7 @@ type messageTurn struct {
 	revision   *documentRevision
 	async      bool
 	intent     *turnIntent
+	requestID  string
 }
 
 func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,9 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !suggestion && s.queueBusyTurn(w, r, text, opts) {
+		return
+	}
 	if !suggestion && opts.ToAgent == "" && !mentionToken.MatchString(text) && s.handleDocumentTurn(w, r, text, "", nil) {
 		return
 	}
@@ -47,7 +51,18 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if sess == nil {
 		return
 	}
-	turn := messageTurn{sess: sess, text: text, scheme: sess.ChatSchemeRef, suggestion: suggestion}
+	if opts.RequestID == "" && r.Context().Value(queuedTurnKey{}) == nil {
+		opts.RequestID = fmt.Sprintf("msg-%d", s.now().UnixNano())
+	}
+	if r.Context().Value(queuedTurnKey{}) == nil {
+		ctx, cancel := context.WithCancel(r.Context())
+		r = r.WithContext(ctx)
+		s.mu.Lock()
+		sess.turnCancel = &turnCanceler{cancel: cancel}
+		s.mu.Unlock()
+		defer cancel()
+	}
+	turn := messageTurn{sess: sess, text: text, scheme: sess.ChatSchemeRef, suggestion: suggestion, requestID: opts.RequestID}
 	defer func() {
 		if !turn.async {
 			s.endTurn(sess)
@@ -64,12 +79,12 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 
 	turn.mode, turn.policy = mode, policy
 	if turn.recipient != nil {
-		if _, ok := mode.Active(ModeTalk); !ok {
+		if _, ok := mode.Active(ModeChat); !ok {
 			writeJSON(w, 422, map[string]string{"error": "当前方案未启用对话模式"})
 			return
 		}
-		turn.mode.Fixed = ModeTalk
-		turn.decision = &ModeDecision{Mode: ModeTalk, Source: "recipient"}
+		turn.mode.Fixed = ModeChat
+		turn.decision = &ModeDecision{Mode: ModeChat, Source: "recipient"}
 		s.replyTurn(w, r, &turn)
 		return
 	}
@@ -77,12 +92,6 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.routeTurn(w, r, &turn)
-}
-
-func (s *Service) endTurn(sess *Session) {
-	s.mu.Lock()
-	sess.turning = false
-	s.mu.Unlock()
 }
 
 func readMessageText(w http.ResponseWriter, r *http.Request) (string, TurnOptions, bool) {
@@ -104,6 +113,9 @@ func readMessageText(w http.ResponseWriter, r *http.Request) (string, TurnOption
 
 // Check and reserve the turn under one lock. Write errors only after unlocking.
 func (s *Service) beginMessage(w http.ResponseWriter, r *http.Request) *Session {
+	if sess, _ := r.Context().Value(queuedTurnKey{}).(*Session); sess != nil {
+		return sess
+	}
 	s.mu.Lock()
 	sess := s.sessionForRequest(r)
 	code, reason := http.StatusConflict, ""
@@ -135,20 +147,28 @@ func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 		}
 		s.replyTurn(w, r, t)
 		return
-	case mode.AllowsTask() && (explicitTaskSubmission(text) || chatWorkflowCommandLike(text)):
-		t.mode.Fixed = ModeTask
-		t.decision = &ModeDecision{Mode: ModeTask, Source: "explicit"}
 	case s.isWorkflowAuthoring(t.sess, text):
-		docMode, enabled := mode.Active(ModeDocEdit)
-		if !enabled || !mode.Gate(ModeDocEdit, CapabilityDocEdit) || !mode.AllowsTool(ModeDocEdit, ToolWorkflowAuthoring) {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 ChatMode 未启用工作流创建工具"})
+		docMode, ok := mode.Active(ModeChatEdit)
+		if !ok {
+			docMode, ok = mode.Active(ModeChat)
+		}
+		if !ok {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前没有启用的对话模式"})
 			return
 		}
 		s.workflowAuthoringTurn(w, r, t.sess, docMode, text)
 		return
 
 	default:
-		t.mode, t.decision = s.routeMessage(r.Context(), mode, text)
+		if selected := canonicalMode(t.sess.Mode); selected != "" {
+			if _, ok := mode.Active(selected); ok {
+				t.mode = mode
+				t.decision = &ModeDecision{Mode: selected, Source: "session"}
+			}
+		}
+		if t.decision == nil {
+			t.mode, t.decision = s.routeMessage(r.Context(), mode, text)
+		}
 		// Creating or confirming a draft can handle the whole turn without a provider.
 		if t.mode.Gate("", CapabilityDocEdit) && t.mode.AllowsTool("", ToolDocumentEdit) && s.tryObjectTurn(w, r, t) {
 			return
@@ -200,6 +220,9 @@ func (s *Service) appendUserLocked(t *messageTurn) string {
 	data := map[string]any{
 		"source":  map[string]any{"kind": "user"},
 		"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: text}},
+	}
+	if t.requestID != "" {
+		data["requestId"] = t.requestID
 	}
 	t.addComposerData(data)
 	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, data)
@@ -319,8 +342,7 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": taskErr.Error()})
 		return
 	}
-	mode, _ := t.mode.Active(ModeTask)
-	task, err := submitChatTask(r.Context(), submitter, sessionID, request, mode.Workflows)
+	task, err := submitChatTask(r.Context(), submitter, sessionID, request, []string{SimpleTaskWorkflow})
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 		return
@@ -370,6 +392,10 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 	// only after the user's message and turn/start have been saved.
 	if !suggestion && !fromReferences && r.URL.Query().Get("async") == "1" {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+		handle := &turnCanceler{cancel: cancel}
+		s.mu.Lock()
+		sess.turnCancel = handle
+		s.mu.Unlock()
 		t.async = true
 		go func() {
 			defer cancel()
@@ -397,6 +423,11 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if llmErr != nil {
+		if ctx.Err() == context.Canceled {
+			s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, map[string]any{"turn": turn, "reason": "interrupted"})
+			s.save(sess)
+			return userSeq, llmErr
+		}
 		s.appendEvent(sess, schemelib.ChatEventTypeNoticeError, map[string]any{"message": llmErr.Error()})
 		s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, failedTurn(turn, llmErr))
 		s.save(sess)
@@ -569,7 +600,7 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 		ask = nil
 	}
 	// 只读工具环：模式声明 ∩ 执行面支持才下发（ask 问句照旧随行；建议/改稿回合不进环）。
-	tools := declaredChatTools(activeMode(mode, t.decision))
+	tools := s.declaredChatTools(activeMode(mode, t.decision))
 	if suggestion || t.revision != nil {
 		tools = nil
 	} else {

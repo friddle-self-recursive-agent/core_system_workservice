@@ -462,7 +462,7 @@ func registerSessionDocEditRoutes(d *deps, mux *http.ServeMux) {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 				return
 			}
-			if !mode.Gate("", sessionchat.CapabilityDocEdit) {
+			if !mode.Gate(sessionchat.ModeChatEdit, sessionchat.CapabilityDocEdit) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "当前 chat 模式未启用文档编辑"})
 				return
 			}

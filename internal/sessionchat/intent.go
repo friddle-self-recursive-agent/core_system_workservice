@@ -24,6 +24,7 @@ type turnIntent struct {
 	workflow    string
 	run         int64
 	runWorkflow string
+	proposal    map[string]any
 }
 
 func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {
@@ -54,12 +55,9 @@ func (i *turnIntent) available() []string {
 	return names
 }
 
-func (i *turnIntent) canDraft() bool {
-	return i.current.Name == ModeDocEdit && i.route.allowsDocumentEdit()
-}
-func (i *turnIntent) canPropose() bool {
-	return i.current.Name == ModeTask && i.route.AllowsTask()
-}
+func (i *turnIntent) canDraft() bool { return i.route.allowsDocumentEdit() || i.route.anyActive() }
+
+func (i *turnIntent) canPropose() bool { return i.route.AllowsTask() }
 
 func (i *turnIntent) offer() []json.RawMessage {
 	var schemas []json.RawMessage
@@ -67,7 +65,7 @@ func (i *turnIntent) offer() []json.RawMessage {
 		raw, _ := json.Marshal(names)
 		schemas = append(schemas, json.RawMessage(fmt.Sprintf(`{"type":"function","function":{"name":"switch_chat_mode","description":"根据当前用户意图切换本轮对话模式，不修改对象或派发任务。","parameters":{"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":%s}}}}}`, raw)))
 	}
-	if len(i.documents) > 0 && slices.Contains(i.current.Tools, ToolContextFind) {
+	if len(i.documents) > 0 {
 		refs := make([]string, 0, len(i.documents))
 		for ref := range i.documents {
 			refs = append(refs, ref)
@@ -112,39 +110,39 @@ func intentCall(choice completionChoice, round int) (chatToolCallRequest, bool) 
 	return chatToolCallRequest{ID: raw.ID, Name: name, WireName: name, Arguments: raw.Function.Arguments}, name == "switch_chat_mode" || name == "present_document" || name == "propose_workflow" || name == "open_document"
 }
 
+// changeIntent records a mode-switch request as an ask card. The active mode
+// only changes after the user clicks the card in the console.
 func (s *Service) changeIntent(ctx context.Context, sess *Session, turn, round int, i *turnIntent, call chatToolCallRequest, model string) (string, error) {
-	var args struct{ Mode string }
-	if json.Unmarshal([]byte(call.Arguments), &args) != nil || args.Mode == i.current.Name || i.route.Fixed != "" {
+	var args struct{ Mode, Reason string }
+	if json.Unmarshal([]byte(call.Arguments), &args) != nil || i.route.Fixed != "" {
 		return "", errUnexecutedCall
 	}
-	next, ok := i.route.Active(args.Mode)
+	target := canonicalMode(args.Mode)
+	if target == "" || target == i.current.Name {
+		return "", errUnexecutedCall
+	}
+	next, ok := i.route.Active(target)
 	if !ok {
 		return "", errUnexecutedCall
 	}
-	route := i.route
-	route.Fixed = next.Name
-	sources, err := s.turnSources(ctx, route)
+	sources, err := s.turnSources(ctx, i.route)
 	if err != nil {
 		return "", err
 	}
-	var prompt strings.Builder
-	fmt.Fprintf(&prompt, "当前模式 %s。%s", next.Name, next.Prompt)
 	refs := make([]WorkflowSource, 0, len(sources))
 	for _, source := range sources {
-		fmt.Fprintf(&prompt, "\n[%s @ %s]\n%s", source.Ref, source.Revision, source.Text)
 		refs = append(refs, WorkflowSource{Ref: source.Ref, Revision: source.Revision})
 	}
 	id := fmt.Sprintf("mode-%s-%d-%d", sess.ID, turn, round)
 	argument, _ := json.Marshal(map[string]string{"mode": next.Name})
-	decision := &ModeDecision{Mode: next.Name, Source: "function_call", Model: model}
+	notice := fmt.Sprintf("已向用户展示「%s」模式切换卡片；用户点击后才会切换。当前仍为 %s 模式，请继续按当前模式回答，不要重复请求切换。", next.Title, i.current.Name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess.ModeDecision = decision
+	i.proposal = map[string]any{"mode": next.Name, "title": next.Title, "from": i.current.Name, "reason": strings.TrimSpace(args.Reason), "model": model}
 	s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "arguments": string(argument)})
-	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "from": i.current.Name, "modeDecision": decision, "sources": refs, "content": string(argument)})
+	s.appendEvent(sess, schemelib.ChatEventTypeToolResult, map[string]any{"channel": "intent", "name": call.Name, "turn": turn, "callId": id, "from": i.current.Name, "sources": refs, "content": string(argument), "modeProposal": i.proposal})
 	s.save(sess)
-	i.current = next
-	return prompt.String(), nil
+	return notice, nil
 }
 
 type relatedDraft struct {
@@ -185,7 +183,7 @@ func (i *turnIntent) present(call chatToolCallRequest) (string, error) {
 	}
 	switch call.Name {
 	case "open_document":
-		if i.documents[args.Ref] == nil || !slices.Contains(i.current.Tools, ToolContextFind) {
+		if i.documents[args.Ref] == nil {
 			return "", errUnexecutedCall
 		}
 		i.document, i.related = i.documents[args.Ref], nil
@@ -273,6 +271,9 @@ func (i *turnIntent) attach(assistant map[string]any) {
 		assistant["documentPreview"] = doc
 	} else if i.document != nil {
 		assistant["documentPreview"] = i.document
+	}
+	if i.proposal != nil {
+		assistant["modeProposal"] = i.proposal
 	}
 	if i.workflow != "" {
 		assistant["proposedWorkflow"] = i.workflow

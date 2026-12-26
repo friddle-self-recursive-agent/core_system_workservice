@@ -31,30 +31,33 @@ func TestModeAdapterScopeAndLiveRemoval(t *testing.T) {
 	}
 	adapter := ModeAdapter{Objects: objects}
 	global, err := adapter.Resolve(ctx, "")
-	if err != nil || global.Fixed != "" || global.Gate("", CapabilityDocEdit) {
+	if err != nil || global.Fixed != "" || !global.Gate(ModeChat, CapabilityDocEdit) {
 		t.Fatalf("global=%+v err=%v", global, err)
 	}
+	if _, ok := global.Active(ModeChatEdit); ok {
+		t.Fatalf("disabled chat-edit mode must stay inactive: %+v", global)
+	}
 	scoped, err := adapter.Resolve(ctx, "sales")
-	if err != nil || scoped.Fixed != ModeTask || !scoped.Gate("", CapabilityDocEdit) ||
-		!scoped.Gate(ModeTask, CapabilityTaskCreate) || scoped.Gate(ModeDirect, CapabilityCredentialInput) {
+	if err != nil || scoped.Fixed != ModeChat || !scoped.Gate(ModeChat, CapabilityDocEdit) ||
+		!scoped.Gate(ModeChat, CapabilityTaskCreate) {
 		t.Fatalf("sales=%+v err=%v", scoped, err)
 	}
-	if prompt := scoped.prompt(); !strings.Contains(prompt, "固定") || strings.Contains(prompt, ModeTalk) {
+	if prompt := scoped.prompt(); !strings.Contains(prompt, "固定") {
 		t.Fatalf("unexpected fixed-mode prompt %q", prompt)
 	}
 	other, err := adapter.Resolve(ctx, "support")
-	if err != nil || other.Fixed != "" || other.Gate("", CapabilityDocEdit) {
+	if err != nil || other.Fixed != "" || !other.Gate(ModeChat, CapabilityDocEdit) {
 		t.Fatalf("support=%+v err=%v", other, err)
 	}
 
 	objects["global"] = append(objects["global"], modeObject("talk-package", "mode: talk\nenable: true\nroute: fixed"))
 	installed, err := adapter.Resolve(ctx, "")
-	if err != nil || installed.Fixed != ModeTalk || installed.Gate("", CapabilityTaskCreate) {
+	if err != nil || installed.Fixed != ModeChat || !installed.Gate(ModeChat, CapabilityTaskCreate) {
 		t.Fatalf("installed=%+v err=%v", installed, err)
 	}
 	delete(objects, "global")
 	removed, err := adapter.Resolve(ctx, "")
-	if err != nil || removed.Fixed != "" || !removed.Gate(ModeDocEdit, CapabilityDocEdit) {
+	if err != nil || removed.Fixed != "" || !removed.Gate(ModeChatEdit, CapabilityDocEdit) {
 		t.Fatalf("removed=%+v err=%v", removed, err)
 	}
 }
@@ -89,14 +92,14 @@ func TestTalkPackageTracksObjectLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	mode, err := adapter.Resolve(ctx, "global")
-	if err != nil || mode.Fixed != ModeTalk || mode.Gate("", CapabilityDocEdit) {
+	if err != nil || mode.Fixed != ModeChat || !mode.Gate(ModeChat, CapabilityDocEdit) {
 		t.Fatalf("installed=%+v err=%v", mode, err)
 	}
 	if _, err := repo.Delete(obj.Kind, obj.Scope, obj.Name, rv, "test", ""); err != nil {
 		t.Fatal(err)
 	}
 	mode, err = adapter.Resolve(ctx, "global")
-	if err != nil || mode.Fixed != "" || !mode.Gate("", CapabilityDocEdit) {
+	if err != nil || mode.Fixed != "" || !mode.Gate(ModeChatEdit, CapabilityDocEdit) {
 		t.Fatalf("uninstalled=%+v err=%v", mode, err)
 	}
 }
@@ -110,9 +113,9 @@ func TestModeContextOverlayRespectsExplicitEmptyTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mode, ok := route.Active(ModeDocEdit)
+	mode, ok := route.Active(ModeChatEdit)
 	if !ok || len(mode.RefDocs) != 1 || mode.Prompt != "read first" ||
-		route.AllowsTool(ModeDocEdit, ToolWorkflowAuthoring) || mode.Tools == nil || mode.Workflows == nil {
+		!route.AllowsTool(ModeChatEdit, ToolWorkflowAuthoring) || !route.AllowsTool(ModeChat, ToolDocumentEdit) {
 		t.Fatalf("unexpected effective configuration: %+v", mode)
 	}
 }

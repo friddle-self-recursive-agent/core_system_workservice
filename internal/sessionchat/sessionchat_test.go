@@ -500,19 +500,24 @@ func TestAsyncTurnSurvivesDisconnect(t *testing.T) {
 	if first.Code != 202 || time.Since(then) > time.Second || !strings.Contains(first.Body.String(), "requestId") {
 		t.Fatalf("expected early receipt: %d %s", first.Code, first.Body.String())
 	}
-	if send().Code != 409 {
-		t.Fatal("parallel message accepted")
+	second := send()
+	if second.Code != 202 || !strings.Contains(second.Body.String(), `"queued":true`) ||
+		!strings.Contains(second.Body.String(), "requestId") || first.Body.String() == second.Body.String() {
+		t.Fatalf("parallel message was not queued: %d %s", second.Code, second.Body.String())
+	}
+	st := httptest.NewRecorder()
+	mux.ServeHTTP(st, httptest.NewRequest(http.MethodGet, path+"/state", nil))
+	if !strings.Contains(st.Body.String(), `"running":true`) || !strings.Contains(st.Body.String(), `"queueDepth":1`) {
+		t.Fatalf("state did not expose running queue: %s", st.Body.String())
 	}
 	close(release)
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond * 10) {
 		tr := httptest.NewRecorder()
 		mux.ServeHTTP(tr, httptest.NewRequest(http.MethodGet, path, nil))
-		if strings.Contains(tr.Body.String(), "assistant/message") && strings.Contains(tr.Body.String(), "turn/end") {
-			if second := send(); second.Code != 202 || first.Body.String() == second.Body.String() {
-				t.Fatal("second turn missing unique receipt")
-			}
+		body := tr.Body.String()
+		if strings.Count(body, "assistant/message") == 2 && strings.Count(body, "turn/end") == 2 {
 			return
 		}
 	}
-	t.Fatal("background turn did not finish")
+	t.Fatal("queued turns did not finish")
 }

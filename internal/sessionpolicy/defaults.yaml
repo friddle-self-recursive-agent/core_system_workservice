@@ -25,7 +25,7 @@ MemorySchemeFull:
 ChatScheme:
   type: chat
   imports: [MemoryScheme/global/full]
-  modes: [talk, direct, task, doc-edit]
+  modes: [chat, chat-edit, chat-install-system, chat-system-control]
   designApply: confirm
   stages:
     s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}
@@ -57,7 +57,7 @@ SessionScheme:
 ChatModeScheme:
   type: chat
   sessionSchemeRef: SessionScheme/global/default
-  modes: [talk, direct, task, doc-edit]
+  modes: [chat, chat-edit, chat-install-system, chat-system-control]
   designApply: confirm
   stages:
     s1: {action: assemble, label: 背景装配, outputs: [ContextPack]}

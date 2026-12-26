@@ -170,24 +170,34 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	titles := map[string]string{"talk": "问答", "direct": "直接交互", "task": "提交任务", "doc-edit": "改文档", "debug": "记忆调试", "install": "安装引导"}
+	titles := map[string]string{
+		sessionchat.ModeChat:              "对话",
+		sessionchat.ModeChatEdit:          "文档编辑",
+		sessionchat.ModeChatInstallSystem: "安装组件",
+		sessionchat.ModeChatSystemControl: "系统状态",
+	}
 	for _, m := range route.Modes {
 		name := "chat-mode-" + m.Name
 		if key := installed[m.Name]; key != "" {
 			name = key
 		}
-		m.Title = titles[m.Name]
+		if title := titles[m.Name]; title != "" {
+			m.Title = title
+		}
 		m.Route = "prompt"
 		switch m.Name {
-		case "talk":
+		case sessionchat.ModeChat:
+			m.Workflows = []string{sessionchat.SimpleTaskWorkflow, sessionchat.BugReportWorkflow}
 			m.Prompt += "排查故障时按服务核对采集、诊断、变更和复验回执，注明运行编号和来源。仅用变更后的错误样本判断复发，区分迁移验证与业务复测。缺少证据时说明缺口，未指定时区时标明北京时间。"
-		case "task":
-			m.Workflows = []string{sessionchat.SimpleTaskWorkflow}
-			m.Prompt = "用户明确提交普通任务后，直接按任务入口执行，传递本次意图、上下文和验收条件。不得新建或修改工作流。正式交付仍由计划管理。"
-		case "doc-edit":
+		case sessionchat.ModeChatEdit:
 			if sch.WorkflowInstalled("main-codex-development", true) {
-				m.Workflows = []string{schemelib.KindWorkflow + "/global/main-codex-development"}
+				m.Workflows = append(m.Workflows, schemelib.KindWorkflow+"/global/main-codex-development")
 			}
+		case sessionchat.ModeChatInstallSystem:
+			// Installation is also available in normal chat; this preset only
+			// changes the console layout and guidance.
+		case sessionchat.ModeChatSystemControl:
+			// System status is shown as clickable cards in the console.
 		}
 		if err := save(schemelib.KindChatMode, name, m); err != nil {
 			return err

@@ -8,7 +8,7 @@ import { CHAT } from './chat-state.js';
 import { completedPreview, editablePreview, previewRoute, previewTarget } from './chat-document-change.js';
 import { wfRunRouteOf } from './workflow-actions.js';
 
-const modeNames = { talk: '对话', direct: '直接交互', task: '任务与工作流', 'doc-edit': '文档编辑', install: '安装', debug: '调试' };
+const modeNames = { chat: '对话', 'chat-edit': '文档编辑', 'chat-install-system': '安装组件', 'chat-system-control': '系统状态', talk: '对话', direct: '直接交互', task: '任务与工作流', 'doc-edit': '文档编辑', install: '安装', debug: '调试' };
 export const modeName = name => tr(Object.hasOwn(modeNames, name) ? modeNames[name] : name);
 
 export function intentHtml(n) {
@@ -21,18 +21,82 @@ function card(label, name, action) {
     '</span><strong dir="auto">' + esc(name) + '</strong></div>' + action + '</section>';
 }
 
+/** 卡片目标路由（纯函数）：设计文档、对象、服务、任务与运行都可点击打开。 */
+export function cardHref(c) {
+  const kind = String(c?.kind || '').toLowerCase();
+  const ref = String(c?.ref || '').trim();
+  const enc = (v) => encodeURIComponent(String(v == null ? '' : v));
+  const design = (value) => {
+    const m = /^DesignDoc\/([^/]+)\/(.+)$/.exec(String(value || '').trim());
+    return m ? '#/designdoc/' + enc(m[1]) + '/' + enc(m[2]) : '';
+  };
+  if (ref) {
+    const d = design(ref);
+    if (d) return d;
+    const parts = ref.split('/');
+    if (parts.length === 3 && /^[A-Z]/.test(parts[0])) return '#/obj/' + enc(parts[0]) + '/' + enc(parts[1]) + '/' + enc(parts[2]);
+  }
+  if (kind === 'run' || kind === 'workflow' || kind === 'task') {
+    if (c.workflow && Number(c.run) > 0) return '#/wf/' + enc(c.workflow) + '/r/' + Number(c.run);
+    if (kind === 'workflow' && (c.name || c.title)) return '#/wf/' + enc(c.name || c.title);
+  }
+  if (kind === 'doc') {
+    const d = design(ref);
+    if (d) return d;
+    if (c.name) return '#/obj/' + enc(c.kindName || 'Doc') + '/' + enc(c.scope || 'global') + '/' + enc(c.name);
+    return '#/designdoc';
+  }
+  if (c.name) return '#/obj/' + enc(c.kindName || (kind === 'service' ? 'ServiceDesc' : 'Doc')) + '/' + enc(c.scope || 'global') + '/' + enc(c.name);
+  if (c.workflow && Number(c.run) > 0) return '#/wf/' + enc(c.workflow) + '/r/' + Number(c.run);
+  return '';
+}
+
+/** 内部文档、服务、任务与运行的点击卡片组。 */
+export function cardsHtml(cards) {
+  const rows = (Array.isArray(cards) ? cards : []).filter((c) => c && typeof c === 'object').slice(0, 20);
+  if (!rows.length) return '';
+  return '<div class="chat-cards">' + rows.map((c) => {
+    const kind = String(c.kind || 'object');
+    const title = String(c.title || c.name || c.ref || c.workflow || kind);
+    const sub = [c.summary, c.workflow && c.run ? c.workflow + ' #' + c.run : ''].filter(Boolean).join(' · ');
+    const kindLabel = { doc: '文档', service: '服务', task: '任务', run: '运行', workflow: '工作流', object: '对象' }[kind] || kind;
+    const inner = '<span class="chat-card-kind">' + esc(tr(kindLabel)) + '</span>' +
+      '<span class="chat-card-title">' + esc(title) + '</span>' +
+      (sub ? '<span class="chat-card-sub">' + esc(sub) + '</span>' : '');
+    const href = cardHref(c);
+    return href ? '<a class="chat-card" href="' + esc(href) + '">' + inner + '</a>'
+      : '<div class="chat-card">' + inner + '</div>';
+  }).join('') + '</div>';
+}
+
+function modeProposalHtml(p) {
+  const target = String(p.mode || '');
+  const title = modeName(target);
+  return '<section class="chat-receipt chat-mode-ask"><div><span>' + esc(tr('建议切换模式')) +
+    '</span><strong dir="auto">' + esc(title) + '</strong>' +
+    (p.reason ? '<div class="small faint">' + esc(String(p.reason)) + '</div>' : '') + '</div>' +
+    '<button type="button" class="btn btn-primary sm" data-cc-mode-switch="' + esc(target) +
+    '" data-cc-mode-reason="' + esc(String(p.reason || '')) + '">' + esc(tr('切换到')) + ' ' + esc(title) + '</button></section>';
+}
+
 export function receiptHtml(n) {
+  const parts = [];
+  if (Array.isArray(n.cards) && n.cards.length) parts.push(cardsHtml(n.cards));
+  if (n.modeProposal && typeof n.modeProposal === 'object' && n.modeProposal.mode) parts.push(modeProposalHtml(n.modeProposal));
+  if (n.modeSwitch && typeof n.modeSwitch === 'object' && n.modeSwitch.mode) {
+    parts.push('<div class="chat-mode-note small">' + esc(tr('已切换模式：')) + esc(modeName(n.modeSwitch.mode)) + '</div>');
+  }
   if (n.documentPreview) {
     const label = n.documentPreview.path ? tr('设计文档') : previewTarget(n.documentPreview, CHAT.state).label + ' · ' + tr('草稿');
-    return card(label, n.documentPreview.title, btn(n.documentPreview.path ? '查看文档' : editablePreview(CHAT) ? '编辑草稿' : '预览草稿', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' }));
+    parts.push(card(label, n.documentPreview.title, btn(n.documentPreview.path ? '查看文档' : editablePreview(CHAT) ? '编辑草稿' : '预览草稿', { attrs: 'data-cc-preview-document="' + Number(n.seq) + '"' })));
   }
   if (n.proposedWorkflow) {
-    return card('待确认的工作流', n.proposedWorkflow, btn('填入运行命令', { attrs: 'data-cc-prepare-run="' + Number(n.seq) + '"' }));
+    parts.push(card('待确认的工作流', n.proposedWorkflow, btn('填入运行命令', { attrs: 'data-cc-prepare-run="' + Number(n.seq) + '"' })));
   }
   if (n.run && n.workflow) {
-    return card('工作流运行', n.workflow + '  #' + n.run, btn('查看运行', { route: wfRunRouteOf(n.workflow, n.run) }));
+    parts.push(card('工作流运行', n.workflow + '  #' + n.run, btn('查看运行', { route: wfRunRouteOf(n.workflow, n.run) })));
   }
-  return '';
+  return parts.join('');
 }
 
 export function previewDocument(doc, api, popup = false) {

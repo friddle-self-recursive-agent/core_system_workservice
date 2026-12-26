@@ -10,7 +10,7 @@ import (
 )
 
 func (r ModeRoute) allowsDocumentEdit() bool {
-	return r.Gate(ModeDocEdit, CapabilityDocEdit) && r.AllowsTool(ModeDocEdit, ToolDocumentEdit)
+	return r.Gate(ModeChatEdit, CapabilityDocEdit)
 }
 
 // CheckDocumentPreview checks the source of an editable draft. The user can

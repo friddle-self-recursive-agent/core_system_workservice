@@ -15,17 +15,20 @@ import (
 )
 
 const (
-	ModeTalk    = "talk"
-	ModeDirect  = "direct"
+	// Canonical chat modes. Modes are UI/behaviour presets in the unified
+	// agent chat; tool access is never restricted by mode.
+	ModeChat              = "chat"
+	ModeChatEdit          = "chat-edit"
+	ModeChatInstallSystem = "chat-install-system"
+	ModeChatSystemControl = "chat-system-control"
+
+	// Legacy mode names accepted in stored objects, ChatSchemes and transcripts.
+	ModeTalk    = ModeChat
+	ModeDocEdit = ModeChatEdit
+	ModeInstall = ModeChatInstallSystem
+	ModeDebug   = ModeChatSystemControl
 	ModeTask    = "task"
-	ModeDocEdit = "doc-edit"
-	// ModeInstall 组件安装/凭据绑定引导模式（2026-12-17 用户裁定：connectops install 流程
-	// 走 chat install 模式会话——gh token 录入经 credential.input，流程引导 prompt 由入口页注入）。
-	ModeInstall = "install"
-	// ModeDebug 记忆/上下文调试模式（2026-12-17 用户令「chat-debug-mode 的 scheme」）：
-	// 每轮显式落 memory/debug 事件（命中来源锚/cacheWhy/用量/记忆正文预览）——
-	// 主动验证记忆系统是否 work 的观测面。
-	ModeDebug = "debug"
+	ModeDirect  = "direct"
 
 	CapabilityDocEdit         = "doc-edit"
 	CapabilityTaskCreate      = "task-create"
@@ -36,11 +39,15 @@ const (
 	ToolTaskSubmit        = "task.submit"
 	ToolDocumentEdit      = "document.edit"
 	ToolCredentialInput   = "credential.input"
+	ToolSandboxExec       = "sandbox.exec"
+	ToolFileRead          = "file.read"
+	ToolFileWrite         = "file.write"
+	ToolWebFetch          = "web.fetch"
+	ToolWorkflowRun       = "workflow.run"
+	ToolPresentCard       = "present_card"
 
 	SimpleTaskWorkflow = "Workflow/global/simple-task"
-	// BugReportWorkflow chat 缺陷反馈派单锚（2026-12-17 用户裁定「chat 可以触发提交 bug」）：
-	// task 模式 Workflows 追加 cored-bug-report——末节点 nodeExecute op=issue 提交 GitHub issue。
-	BugReportWorkflow = "Workflow/global/cored-bug-report"
+	BugReportWorkflow  = "Workflow/global/cored-bug-report"
 )
 
 type Mode struct {
@@ -73,15 +80,82 @@ type ModeDecision struct {
 	Confidence *float64 `json:"confidence,omitempty"`
 }
 
+// canonicalMode maps legacy mode declarations to the unified chat presets.
+func canonicalMode(name string) string {
+	switch strings.TrimSpace(name) {
+	case ModeChat, "talk", "direct", "task":
+		return ModeChat
+	case ModeChatEdit, "doc-edit":
+		return ModeChatEdit
+	case ModeChatInstallSystem, "install":
+		return ModeChatInstallSystem
+	case ModeChatSystemControl, "debug":
+		return ModeChatSystemControl
+	}
+	return ""
+}
+
+func modePriority(name string) []string {
+	switch name {
+	case ModeChat:
+		return []string{ModeChat, "talk", "direct", "task"}
+	case ModeChatEdit:
+		return []string{ModeChatEdit, "doc-edit"}
+	case ModeChatInstallSystem:
+		return []string{ModeChatInstallSystem, "install"}
+	case ModeChatSystemControl:
+		return []string{ModeChatSystemControl, "debug"}
+	}
+	return []string{name}
+}
+
+// canonicalModeList normalises a ChatScheme/ChatModeScheme mode list. The old
+// full default set (talk/direct/task/doc-edit) maps to all four UI presets so
+// existing instances expose install and system-control without a migration.
+func canonicalModeList(names []string) []string {
+	legacyFull := false
+	explicitNew := false
+	var out []string
+	add := func(name string) {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	for _, raw := range names {
+		raw = strings.TrimSpace(raw)
+		if raw == ModeChat || raw == ModeChatEdit || raw == ModeChatInstallSystem || raw == ModeChatSystemControl {
+			explicitNew = true
+		}
+		if raw == "task" || raw == "direct" {
+			legacyFull = true
+		}
+		if c := canonicalMode(raw); c != "" {
+			add(c)
+		}
+	}
+	if legacyFull && !explicitNew {
+		for _, c := range []string{ModeChat, ModeChatEdit, ModeChatInstallSystem, ModeChatSystemControl} {
+			add(c)
+		}
+	}
+	return out
+}
+
 func (s *Service) routeMessage(ctx context.Context, route ModeRoute, text string) (ModeRoute, *ModeDecision) {
 	if route.Fixed != "" {
 		return route, &ModeDecision{Mode: route.Fixed, Source: "fixed"}
 	}
-	// 普通会话由本轮工具选择意图。只在禁用 talk 的受限配置中保留旧路由。
-	if _, ok := route.Active(ModeTalk); ok {
-		return route, &ModeDecision{Mode: ModeTalk, Source: "chat"}
+	// Normal chat is the unified agent; presets are chosen by the user through
+	// mode-switch cards. Only fall back to the rule judge when chat is disabled.
+	if _, ok := route.Active(ModeChat); ok {
+		return route, &ModeDecision{Mode: ModeChat, Source: "chat"}
 	}
 	if s.JudgeMode == nil {
+		for _, mode := range route.Modes {
+			if mode.Enabled {
+				return route, &ModeDecision{Mode: mode.Name, Source: "fallback"}
+			}
+		}
 		return route, nil
 	}
 	var enabled []string
@@ -99,11 +173,10 @@ func (s *Service) routeMessage(ctx context.Context, route ModeRoute, text string
 	}
 	decision, err := s.JudgeMode(ctx, enabled, text)
 	if err == nil {
-		for _, name := range enabled {
-			if decision.Mode == name {
-				route.Fixed = name
-				return route, &decision
-			}
+		if mode := canonicalMode(decision.Mode); mode != "" && slices.Contains(enabled, mode) {
+			decision.Mode = mode
+			route.Fixed = mode
+			return route, &decision
 		}
 	}
 	return route, &ModeDecision{Source: "fallback"}
@@ -114,6 +187,87 @@ type ModeAdapter struct {
 	Objects     ObjectLister
 	Definitions ObjectGetter
 	ScopeOwner  func(scope string) string
+}
+
+type modeSpec struct {
+	raw    string
+	object string
+	spec   Mode
+}
+
+// mergeModeSpecs folds legacy declarations into one canonical preset. A native
+// declaration always wins field-wise; legacy ones contribute their enabled
+// state, capabilities, workflows and tools.
+func mergeModeSpecs(name string, specs []modeSpec) Mode {
+	primary := -1
+	for _, want := range modePriority(name) {
+		for i, item := range specs {
+			if item.raw == want {
+				primary = i
+				break
+			}
+		}
+		if primary >= 0 {
+			break
+		}
+	}
+	if primary < 0 && len(specs) > 0 {
+		primary = 0
+	}
+	out := Mode{Name: name, Capabilities: map[string]bool{}, Workflows: []string{}}
+	if primary >= 0 {
+		p := specs[primary].spec
+		out = p
+		out.Name = name
+		if out.Capabilities == nil {
+			out.Capabilities = map[string]bool{}
+		}
+		if specs[primary].raw != name && specs[primary].object == "chat-mode-"+specs[primary].raw {
+			// Legacy builtin per-mode restrictions (talk had doc-edit:false etc.)
+			// must not disable capabilities now unified into one canonical mode.
+			cleaned := map[string]bool{}
+			for k, v := range out.Capabilities {
+				if v {
+					cleaned[k] = true
+				}
+			}
+			out.Capabilities = cleaned
+		}
+		if out.Workflows == nil {
+			out.Workflows = []string{}
+		}
+	}
+	enabled := false
+	for _, item := range specs {
+		s := item.spec
+		if s.Enabled {
+			enabled = true
+		}
+		for k, v := range s.Capabilities {
+			if v {
+				out.Capabilities[k] = true
+			}
+		}
+		for _, list := range [][]string{s.Workflows, s.Tools} {
+			for _, v := range list {
+				if v != "" && !slices.Contains(outWorkflowsOrTools(out, s), v) {
+					if slices.Contains(s.Workflows, v) {
+						if !slices.Contains(out.Workflows, v) {
+							out.Workflows = append(out.Workflows, v)
+						}
+					} else if !slices.Contains(out.Tools, v) {
+						out.Tools = append(out.Tools, v)
+					}
+				}
+			}
+		}
+	}
+	out.Enabled = enabled
+	return out
+}
+
+func outWorkflowsOrTools(out Mode, s Mode) []string {
+	return append(append([]string{}, out.Workflows...), out.Tools...)
 }
 
 func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, error) {
@@ -146,52 +300,70 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 			return ModeRoute{}, fmt.Errorf("读取 %s 的对话模式: %w", key, err)
 		}
 		sort.SliceStable(objects, func(i, j int) bool { return objects[i].Name < objects[j].Name })
-		fixed := ""
-		applied := map[string]bool{}
+		groups := map[string][]modeSpec{}
+		var order []string
 		for _, object := range objects {
 			var doc struct{ Spec Mode }
 			if err := yaml.Unmarshal(object.Content, &doc); err != nil {
 				return ModeRoute{}, fmt.Errorf("解析对话模式 %s/%s: %w", key, object.Name, err)
 			}
-			spec := doc.Spec
+			name := canonicalMode(doc.Spec.Name)
+			if name == "" {
+				continue
+			}
+			if _, ok := groups[name]; !ok {
+				order = append(order, name)
+			}
+			doc.Spec.Ref = "ChatMode/" + key + "/" + object.Name
+			groups[name] = append(groups[name], modeSpec{raw: doc.Spec.Name, object: object.Name, spec: doc.Spec})
+		}
+		fixed := ""
+		for _, name := range order {
+			merged := mergeModeSpecs(name, groups[name])
+			installed[name] = true
 			for i, base := range route.Modes {
-				if spec.Name != base.Name || applied[spec.Name] {
+				if merged.Name != base.Name {
 					continue
 				}
-				applied[spec.Name] = true
-				installed[spec.Name] = true
-				for capability, enabled := range spec.Capabilities {
-					base.Capabilities[capability] = enabled
+				next := base
+				next.Enabled = merged.Enabled
+				next.Ref = merged.Ref
+				if next.Capabilities == nil {
+					next.Capabilities = map[string]bool{}
 				}
-				base.Enabled = spec.Enabled
-				base.Ref = "ChatMode/" + key + "/" + object.Name
-				if spec.Title != "" {
-					base.Title = spec.Title
+				for k, v := range merged.Capabilities {
+					next.Capabilities[k] = v
 				}
-				if spec.Prompt != "" {
-					base.Prompt = spec.Prompt
+				if merged.Title != "" {
+					next.Title = merged.Title
 				}
-				if spec.DesignRef != "" || key != "global" || object.Name != "chat-mode-"+spec.Name {
-					base.DesignRef = spec.DesignRef
+				if merged.Prompt != "" {
+					next.Prompt = merged.Prompt
 				}
-				if spec.Workflows != nil {
-					base.Workflows = spec.Workflows
+				// Built-in legacy declarations carry old mode documents. Only a
+				// native canonical declaration or a customized object may replace
+				// the new canonical mode design.
+				if merged.DesignRef != "" && customModeDesign(groups[name], name, merged.DesignRef) {
+					next.DesignRef = merged.DesignRef
 				}
-				if spec.Tools != nil {
-					base.Tools = spec.Tools
+				if len(merged.Workflows) > 0 {
+					next.Workflows = merged.Workflows
 				}
-				if spec.RefDocs != nil {
-					base.RefDocs = spec.RefDocs
+				if len(merged.Tools) > 0 {
+					next.Tools = merged.Tools
 				}
-				if spec.RefRules != nil {
-					base.RefRules = spec.RefRules
+				if len(merged.RefDocs) > 0 {
+					next.RefDocs = merged.RefDocs
 				}
-				route.Modes[i] = base
-				if route.Fixed == spec.Name {
+				if len(merged.RefRules) > 0 {
+					next.RefRules = merged.RefRules
+				}
+				route.Modes[i] = next
+				if route.Fixed == name && !next.Enabled {
 					route.Fixed = ""
 				}
-				if fixed == "" && spec.Enabled && spec.Route == "fixed" {
-					fixed = spec.Name
+				if fixed == "" && merged.Enabled && merged.Route == "fixed" {
+					fixed = name
 				}
 			}
 		}
@@ -209,20 +381,38 @@ func (a ModeAdapter) Resolve(ctx context.Context, scope string) (ModeRoute, erro
 	return route, nil
 }
 
+func customModeDesign(specs []modeSpec, canonical, design string) bool {
+	for _, item := range specs {
+		if item.spec.DesignRef != design {
+			continue
+		}
+		if item.raw == canonical {
+			return true
+		}
+		if design != "DesignDoc/cored-builtin/chat-modes/"+item.raw+".md" {
+			return true
+		}
+	}
+	return false
+}
+
 func defaultModes() []Mode {
 	modes := []Mode{
-		{Name: ModeTalk, Capabilities: map[string]bool{}, Tools: []string{ToolContextFind}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/scheme.md"},
-			Prompt: "围绕用户的问题回答，先核对可读的资料，必要时询问缺失的信息。"},
-		{Name: ModeDirect, Capabilities: map[string]bool{CapabilityCredentialInput: true}, Tools: []string{ToolContextFind, ToolCredentialInput}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/event.md"},
-			Prompt: "协助用户完成当前交互。凭据只通过专用输入框提交。"},
-		{Name: ModeTask, Capabilities: map[string]bool{CapabilityTaskCreate: true}, Tools: []string{ToolTaskSubmit, ToolContextFind},
-			Workflows: []string{SimpleTaskWorkflow, BugReportWorkflow}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"}, Prompt: "核对任务目标、范围与验收条件。仅在用户明确要求派发时提交任务。缺陷反馈（报 bug）走 cored-bug-report：描述现象→judge 判定→提交 GitHub issue。"},
-		{Name: ModeDocEdit, Capabilities: map[string]bool{CapabilityDocEdit: true}, Tools: []string{ToolDocumentEdit, ToolWorkflowAuthoring, ToolContextFind}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"},
-			Prompt: "先读取资料和对象规则，保留既有对象约束。新增工作流先给出可验证的草稿，等用户确认后保存。"},
-		{Name: ModeInstall, Capabilities: map[string]bool{CapabilityCredentialInput: true}, Tools: []string{ToolContextFind, ToolCredentialInput}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/connectorops.md"},
-			Prompt: "引导用户完成组件安装与凭据绑定：核对声明面引用（secretRef），凭据只经专用输入框提交，装完用探针验证并回报结果。"},
-		{Name: ModeDebug, Capabilities: map[string]bool{}, Tools: []string{ToolContextFind}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/memoryscheme.md"},
-			Prompt: "调试记忆与上下文装配：回答前先核对本轮 memory/debug 观测面（命中来源锚、装配门槛、字数用量），逐条引用命中的来源并说明为何命中；资料缺席时显式说明缺席原因，不编造来源。"},
+		{Name: ModeChat, Title: "对话", Capabilities: map[string]bool{CapabilityTaskCreate: true, CapabilityCredentialInput: true, CapabilityDocEdit: true},
+			Tools:     []string{ToolSandboxExec, ToolFileRead, ToolFileWrite, ToolWebFetch, ToolContextFind, ToolTaskSubmit, ToolWorkflowRun, ToolPresentCard, ToolDocumentEdit, ToolWorkflowAuthoring, ToolCredentialInput},
+			Workflows: []string{}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/scheme.md"},
+			Prompt: "你运行在用户授权的会话沙箱中。可调用工具完成外部检索、下载、git 分析、脚本与代码处理；内部资料读取遵循当前用户权限范围。对系统的修改默认只能通过交互提交物（文档草稿、提案、变更等）并由用户确认，不能直接改写。普通任务直接完成，预计长时间运行才提交工作流。需要切换界面预设时用 ask 卡片征求用户切换。"},
+		{Name: ModeChatEdit, Title: "文档编辑", Capabilities: map[string]bool{CapabilityDocEdit: true, CapabilityTaskCreate: true},
+			Tools:     []string{ToolDocumentEdit, ToolWorkflowAuthoring, ToolContextFind, ToolSandboxExec, ToolTaskSubmit},
+			Workflows: []string{}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"},
+			Prompt: "当前是完整文档编辑模式。先读取目标正文、版本和规则，保留未要求修改的定义，以草稿和差异预览交付，由用户确认后再保存。需要时仍可使用沙箱工具查证资料。"},
+		{Name: ModeChatInstallSystem, Title: "安装组件", Capabilities: map[string]bool{CapabilityCredentialInput: true, CapabilityTaskCreate: true},
+			Tools: []string{ToolContextFind, ToolCredentialInput, ToolTaskSubmit}, Workflows: []string{},
+			RefDocs: []string{"DesignDoc/cored-builtin/concepts/connectorops.md"},
+			Prompt:  "当前是安装系统模式：先列出可安装组件与可选安装模式，让用户选择。凭据只经专用输入框提交，安装后核对探针回执。"},
+		{Name: ModeChatSystemControl, Title: "系统状态", Capabilities: map[string]bool{},
+			Tools: []string{ToolContextFind}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/event.md"},
+			Prompt: "当前是系统状态控制台模式：围绕系统、运行、等待审批和异常状态给出可点击卡片与证据，不虚构状态。"},
 	}
 	for i := range modes {
 		m := &modes[i]
@@ -237,34 +427,42 @@ func defaultModes() []Mode {
 }
 
 func (r ModeRoute) Active(name string) (Mode, bool) {
+	target := canonicalMode(name)
+	if target == "" {
+		return Mode{}, false
+	}
+	fixed := canonicalMode(r.Fixed)
 	for _, mode := range r.Modes {
-		if mode.Name == name && mode.Enabled && (r.Fixed == "" || r.Fixed == name) {
+		if canonicalMode(mode.Name) == target && mode.Enabled && (fixed == "" || fixed == target) {
 			return mode, true
 		}
 	}
 	return Mode{}, false
 }
 
+// AllowsTool no longer restricts tools by mode: every enabled active preset
+// shares the unified agent tool surface. Kept for older callers and gates.
 func (r ModeRoute) AllowsTool(name, tool string) bool {
+	if name != "" {
+		_, ok := r.Active(name)
+		return ok
+	}
+	return r.anyActive()
+}
+
+func (r ModeRoute) anyActive() bool {
+	fixed := canonicalMode(r.Fixed)
 	for _, mode := range r.Modes {
-		if (name == "" || name == mode.Name) && mode.Enabled &&
-			(r.Fixed == "" || r.Fixed == mode.Name) && slices.Contains(mode.Tools, tool) {
+		if mode.Enabled && (fixed == "" || fixed == canonicalMode(mode.Name)) {
 			return true
 		}
 	}
 	return false
 }
 
-func (r ModeRoute) AllowsTask() bool {
-	mode, ok := r.Active(ModeTask)
-	return ok && mode.Capabilities[CapabilityTaskCreate] && slices.Contains(mode.Tools, ToolTaskSubmit) &&
-		slices.Contains(mode.Workflows, SimpleTaskWorkflow)
-}
+func (r ModeRoute) AllowsTask() bool { return r.anyActive() }
 
-func (r ModeRoute) AllowsBugReport() bool {
-	mode, ok := r.Active(ModeTask)
-	return ok && mode.Capabilities[CapabilityTaskCreate] && slices.Contains(mode.Tools, ToolTaskSubmit) && slices.Contains(mode.Workflows, BugReportWorkflow)
-}
+func (r ModeRoute) AllowsBugReport() bool { return r.anyActive() }
 
 func (s *Service) modeAdapter() ModeAdapter {
 	return ModeAdapter{Objects: s.lister(), Definitions: s.Objects, ScopeOwner: s.ModeScopeOwner}
@@ -272,8 +470,9 @@ func (s *Service) modeAdapter() ModeAdapter {
 
 // ToolsFor reports the explicitly available capabilities for a mode.
 func (r ModeRoute) ToolsFor(name string) []string {
+	target, fixed := canonicalMode(name), canonicalMode(r.Fixed)
 	for _, mode := range r.Modes {
-		if name != mode.Name || !mode.Enabled || (r.Fixed != "" && r.Fixed != name) {
+		if target != canonicalMode(mode.Name) || !mode.Enabled || (fixed != "" && fixed != target) {
 			continue
 		}
 		var tools []string
@@ -289,46 +488,37 @@ func (r ModeRoute) ToolsFor(name string) []string {
 }
 
 // Gate also handles entry points without a current mode, such as the host doc-edit bridge.
+// Tools are never restricted by mode; capability flags may still explicitly disable a
+// specialized path (for example doc-edit: false).
 func (r ModeRoute) Gate(mode, capability string) bool {
-	for _, item := range r.Modes {
-		if mode != "" && item.Name != mode {
-			continue
+	if mode = canonicalMode(mode); mode != "" {
+		m, ok := r.Active(mode)
+		if !ok {
+			return false
 		}
-		for _, tool := range r.ToolsFor(item.Name) {
-			if tool == capability {
-				return true
-			}
+		if v, present := m.Capabilities[capability]; present {
+			return v
 		}
+		return false
 	}
-	return false
+	return r.anyActive()
 }
 
 // allowsDocumentSuggestion respects fixed routing while keeping this path text-only.
-func (r ModeRoute) allowsDocumentSuggestion() bool {
-	for _, mode := range r.Modes {
-		if mode.Enabled && (mode.Name == ModeTalk || mode.Name == ModeDocEdit) &&
-			(r.Fixed == "" || r.Fixed == mode.Name) {
-			return true
-		}
-	}
-	return false
-}
+func (r ModeRoute) allowsDocumentSuggestion() bool { return r.anyActive() }
 
 func (r ModeRoute) prompt() string {
 	var available []string
+	fixed := canonicalMode(r.Fixed)
 	for _, mode := range r.Modes {
-		if mode.Enabled && (r.Fixed == "" || r.Fixed == mode.Name) {
-			label := mode.Name
-			if tools := r.ToolsFor(mode.Name); len(tools) > 0 {
-				label += "（" + strings.Join(tools, "、") + "）"
-			}
-			available = append(available, label)
+		if mode.Enabled && (fixed == "" || fixed == canonicalMode(mode.Name)) {
+			available = append(available, mode.Name)
 		}
 	}
 	if r.Fixed != "" {
-		return "当前会话固定使用 " + strings.Join(available, "、") + " 模式。仅使用列出的能力。"
+		return "当前会话固定使用 " + strings.Join(available, "、") + " 模式。"
 	}
-	return "先按用户当前意图判断模式，可用模式：" + strings.Join(available, "、") + "。默认问答或澄清。仅使用所选模式声明的能力。"
+	return "当前对话可用模式：" + strings.Join(available, "、") + "。默认正常对话即可完成所有任务；需要改变界面预设时先征求用户同意再切换。"
 }
 
 // ResolveMode gives the stored session scope priority over a trusted host run scope.

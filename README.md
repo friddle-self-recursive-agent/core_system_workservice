@@ -59,7 +59,7 @@ go run ./cmd/corectl workflow check "$D" "$D/examples/nodes.yaml" "$D/examples/d
 | 步骤 | 默认行为 | 从哪里看 |
 | --- | --- | --- |
 | 选择资料 | 对话和工作方案共用 SessionScheme/global/default，引用默认规则与 full 记忆 | [类型定义](scheme_define/session.yaml) · [策略解析](internal/sessionpolicy/compose.go) |
-| 确定模式 | 默认允许 talk、direct、task、doc-edit。debug 和 install 需要额外配置 | [单轮路由](internal/sessionchat/modeadapter.go) · [模式清单](https://github.com/friddle-self-recursive-agent/core_system_instance/blob/main/runtime/chat-modes-instance.md) |
+| 确定模式 | 默认允许 chat、chat-edit、chat-install-system、chat-system-control。普通对话已具备统一工具面；模式只改变界面与行为预设，旧名称自动映射。 | [单轮路由](internal/sessionchat/modeadapter.go) · [模式清单](docs/chat-modes/README.md) |
 | 起草文档 | 默认先展示差异，正式提交时检查权限、版本和冲突 | [草稿](internal/draft/) · [Apply](internal/apply/apply.go) |
 | 委派任务 | 任务回执关联运行，执行者按 AgentWorkScheme 交付结果 | [任务桥接](cmd/cored/chat_task_bridge.go) · [执行会话](internal/workflow/agent_session.go) |
 | 复验 | 按本次派发、目标版本和证据判断，保留原始交互 | [验证回执](internal/workflow/connector_verification.go) · [归档](cmd/cored/session_raw_archive.go) |

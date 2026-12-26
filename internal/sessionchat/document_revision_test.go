@@ -56,11 +56,16 @@ func TestDocumentRevisionKeepsUserTextAndRoutesEveryTurn(t *testing.T) {
 		}
 	}
 	before := len(s.sessions()[id].Events)
-	for _, spec := range []string{"mode: talk\nenable: true\nroute: fixed", "mode: doc-edit\nenable: false", "mode: doc-edit\nenable: true\ntools: []", "mode: doc-edit\nenable: true\ncapabilities: {doc-edit: false}"} {
+	for _, spec := range []string{"mode: talk\nenable: true\nroute: fixed", "mode: doc-edit\nenable: false", "mode: doc-edit\nenable: true\ncapabilities: {doc-edit: false}"} {
 		s.Lister = modeObjects{"global": []*repository.Object{modeObject("mode", spec)}}
 		if code := post("再改"); code != 403 || len(s.sessions()[id].Events) != before {
 			t.Errorf("%s: status=%d", spec, code)
 		}
+	}
+	// Tool lists no longer gate access: document edit is a unified capability.
+	s.Lister = modeObjects{"global": []*repository.Object{modeObject("mode", "mode: doc-edit\nenable: true\ntools: []")}}
+	if code := post("再改"); code != 200 || len(s.sessions()[id].Events) == before {
+		t.Errorf("tools: [] should not block document edit: status=%d", code)
 	}
 }
 

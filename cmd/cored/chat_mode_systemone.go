@@ -75,7 +75,7 @@ func checkChatDecision(ctx context.Context, secrets *secretstore.Store, kind, ad
 	if err != nil {
 		return err
 	}
-	if _, err := judgeChatMode(ctx, driver, []string{sessionchat.ModeTalk, sessionchat.ModeDocEdit}, "请解释这个页面的作用。"); err != nil {
+	if _, err := judgeChatMode(ctx, driver, []string{sessionchat.ModeChat, sessionchat.ModeChatEdit}, "请解释这个页面的作用。"); err != nil {
 		return errors.New("JEV 连接验证失败，请核对地址、API Key 和决策模型权限")
 	}
 	if !save {
@@ -115,13 +115,10 @@ func judgeChatMode(ctx context.Context, driver connectors.OpsConnector, modes []
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	options := map[string]string{
-		sessionchat.ModeTalk:    "询问、解释、查找现成资料和链接、确认状态、普通闲聊或表达意图，未要求实际变更",
-		sessionchat.ModeDirect:  "明确要求即时直接交互，比如调用连接器、发消息、录入凭据等；不要把查文档或闲聊分到这里",
-		sessionchat.ModeTask:    "明确委托创建或运行可跟踪的工作任务或工作流；不要把询问进度当成提交任务",
-		sessionchat.ModeDocEdit: "明确要求创建、修改或确认保存文档和对象；查找或索要现有文档链接属于问答",
-		// debug 模式判据（2026-12-17 用户令「chat-debug-mode scheme + 主动测试记忆系统」）：
-		// 用户明确要求调试/验证系统自身机制——记忆命中、上下文装配、检索锚、观测细节。
-		sessionchat.ModeDebug: "明确要求调试或验证系统自身机制：记忆命中、上下文装配、检索锚、memory/debug 观测细节；只是普通询问资料不属于调试",
+		sessionchat.ModeChat:              "普通对话、询问、查资料、执行普通任务或日常操作",
+		sessionchat.ModeChatEdit:          "明确进入文档编辑或修改确认保存文档",
+		sessionchat.ModeChatInstallSystem: "明确要求安装组件、系统或配置安装选项",
+		sessionchat.ModeChatSystemControl: "明确查看系统状态、运行状态或控制面",
 	}
 	choices := make(map[string]string, len(modes))
 	for _, mode := range modes {

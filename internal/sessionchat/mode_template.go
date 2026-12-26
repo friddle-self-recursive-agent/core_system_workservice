@@ -87,24 +87,49 @@ func (a ModeAdapter) findChatModeService(ctx context.Context, owner string) (*re
 }
 
 func (r *ModeRoute) applyTemplateRequirements(requirements []templateModeRequirement, installed map[string]bool) error {
-	seen := map[string]bool{}
-	for _, requirement := range requirements {
-		name := string(requirement.Mode)
-		if seen[name] {
-			return fmt.Errorf("对话模式模板重复声明 %s", name)
+	// Legacy templates name several old modes that now map to one unified
+	// preset. Merge them with must > optional > disable precedence.
+	levels := map[string]string{}
+	var order []string
+	rank := func(level string) int {
+		switch level {
+		case scheme.RequireLevelMust:
+			return 3
+		case scheme.RequireLevelOptional:
+			return 2
+		case scheme.RequireLevelDisable:
+			return 1
 		}
-		seen[name] = true
+		return 0
+	}
+	for _, requirement := range requirements {
+		name := canonicalMode(string(requirement.Mode))
+		if name == "" {
+			return fmt.Errorf("对话模式模板包含未注册的模式 %q", requirement.Mode)
+		}
+		level := string(requirement.Level)
+		if level == "" {
+			level = scheme.RequireLevelMust
+		}
+		if rank(level) == 0 {
+			return fmt.Errorf("对话模式 %s 的模板要求 %q 无效", name, level)
+		}
+		if _, seen := levels[name]; !seen {
+			order = append(order, name)
+			levels[name] = level
+		} else if rank(level) > rank(levels[name]) {
+			levels[name] = level
+		}
+	}
+	for _, name := range order {
+		level := levels[name]
 		found := false
 		for i := range r.Modes {
 			mode := &r.Modes[i]
-			if mode.Name != name {
+			if canonicalMode(mode.Name) != name {
 				continue
 			}
 			found = true
-			level := requirement.Level
-			if level == "" {
-				level = scheme.RequireLevelMust
-			}
 			switch level {
 			case scheme.RequireLevelMust:
 				if !installed[name] || !mode.Enabled {
@@ -114,11 +139,9 @@ func (r *ModeRoute) applyTemplateRequirements(requirements []templateModeRequire
 				mode.Enabled = installed[name] && mode.Enabled
 			case scheme.RequireLevelDisable:
 				mode.Enabled = false
-			default:
-				return fmt.Errorf("对话模式 %s 的模板要求 %q 无效", name, level)
 			}
-			mode.Level = string(level)
-			if !mode.Enabled && r.Fixed == name {
+			mode.Level = level
+			if !mode.Enabled && canonicalMode(r.Fixed) == name {
 				r.Fixed = ""
 			}
 			break

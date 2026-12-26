@@ -47,12 +47,13 @@ func TestDocumentSuggestionTreatsTaskAndWorkflowTextAsContent(t *testing.T) {
 	}
 }
 
-func TestDocumentSuggestionRespectsFixedTaskMode(t *testing.T) {
-	route := ModeRoute{
-		Fixed: ModeTask,
-		Modes: []Mode{{Name: ModeTask, Enabled: true}, {Name: ModeTalk, Enabled: true}},
+func TestDocumentSuggestionFollowsActiveModes(t *testing.T) {
+	route := ModeRoute{Fixed: ModeChat, Modes: defaultModes()}
+	if !route.allowsDocumentSuggestion() {
+		t.Fatal("normal chat should allow text-only document suggestions")
 	}
-	if route.allowsDocumentSuggestion() {
-		t.Fatal("fixed task mode should reject text-only document suggestions")
+	disabled := ModeRoute{Modes: []Mode{{Name: ModeChat, Enabled: false}}}
+	if disabled.allowsDocumentSuggestion() {
+		t.Fatal("disabled modes must reject document suggestions")
 	}
 }

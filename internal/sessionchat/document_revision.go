@@ -64,13 +64,13 @@ func (s *Service) handleDocumentRevision(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 		return
 	}
-	if !mode.Gate(ModeDocEdit, CapabilityDocEdit) || !mode.AllowsTool(ModeDocEdit, ToolDocumentEdit) {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "当前会话策略未授权 doc-edit 模式的 document.edit，请检查 ChatScheme 和 ChatMode"})
+	if !mode.Gate(ModeChatEdit, CapabilityDocEdit) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "当前会话策略未授权文档编辑，请检查 ChatScheme 和 ChatMode"})
 		return
 	}
-	mode.Fixed = ModeDocEdit
+	mode.Fixed = ModeChatEdit
 	t.mode, t.policy = mode, policy
-	t.decision = &ModeDecision{Mode: ModeDocEdit, Source: "explicit"}
+	t.decision = &ModeDecision{Mode: ModeChatEdit, Source: "explicit"}
 	s.replyTurn(w, r, &t)
 }
 

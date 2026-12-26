@@ -29,11 +29,12 @@ type chatToolObjects interface {
 
 // coredChatTools 会话只读工具执行器（面缺席的 op Supports=false——schema 不下发）。
 type coredChatTools struct {
-	index   *contextidx.Index
-	runs    runtimestore.Store
-	events  *opslog.SQLiteStore
-	objects chatToolObjects
-	secrets *secretstore.Store
+	index         *contextidx.Index
+	runs          runtimestore.Store
+	events        *opslog.SQLiteStore
+	objects       chatToolObjects
+	secrets       *secretstore.Store
+	workspaceRoot string
 }
 
 func (t *coredChatTools) Supports(name string) bool {
@@ -48,6 +49,8 @@ func (t *coredChatTools) Supports(name string) bool {
 		return t.objects != nil
 	case "secret.status":
 		return t.secrets != nil
+	case sessionchat.ToolSandboxExec, sessionchat.ToolFileRead, sessionchat.ToolFileWrite, sessionchat.ToolWebFetch:
+		return t.workspaceRoot != ""
 	}
 	return false
 }
@@ -77,6 +80,14 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 		return t.opsRead(ctx, args)
 	case "secret.status":
 		return t.secretStatus()
+	case sessionchat.ToolSandboxExec:
+		return t.sandboxExec(ctx, sessionchat.ChatOrigin(ctx), args)
+	case sessionchat.ToolFileRead:
+		return t.sandboxFileRead(ctx, sessionchat.ChatOrigin(ctx), args)
+	case sessionchat.ToolFileWrite:
+		return t.sandboxFileWrite(ctx, sessionchat.ChatOrigin(ctx), args)
+	case sessionchat.ToolWebFetch:
+		return t.webFetch(ctx, sessionchat.ChatOrigin(ctx), args)
 	}
 	return "", fmt.Errorf("工具 %s 未接线", name)
 }
@@ -181,7 +192,7 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 			if (lookupHost == "" || lookupHost != host) && !strings.Contains(strings.ToLower("provider/"+ref+" "+p.Connector), query) {
 				continue
 			}
-			// Never serialize config, URLs, secret references or authentication values.
+			// Never serialize credentials, secret references or URL userinfo.
 			var binding string
 			if p.Auth != nil {
 				binding = p.Auth.SecretRef
@@ -189,11 +200,15 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 					binding = stringOf(p.Auth.Secret.Source)
 				}
 			}
-			matches = append(matches, map[string]any{
+			match := map[string]any{
 				"provider": "Provider/" + ref, "connector": p.Connector, "host": host,
 				"credentialDeclared": strings.HasPrefix(binding, "secret:") && len(binding) > len("secret:"),
 				"disabled":           p.Enabled != nil && !*p.Enabled,
-			})
+			}
+			for key, value := range providerPublicConfig(p.Config) {
+				match[key] = value
+			}
+			matches = append(matches, match)
 		}
 		rows = append(rows, ref)
 	}
@@ -259,4 +274,51 @@ func (t *coredChatTools) opsRead(ctx context.Context, args map[string]any) (stri
 	}
 	out, err := json.Marshal(map[string]any{"connectors": rows, "scope": "global", "count": len(rows), "catalogOnly": true})
 	return string(out), err
+}
+
+// providerPublicConfig exposes non-secret declaration fields needed to reach
+// code services and proxies. Authentication blocks and arbitrary config are
+// never returned; URLs are stripped of userinfo, queries and fragments.
+func providerPublicConfig(config map[string]any) map[string]any {
+	out := map[string]any{}
+	cleanURL := func(value any) string {
+		raw, _ := value.(string)
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" || u.User != nil || u.Scheme != "http" && u.Scheme != "https" {
+			return ""
+		}
+		u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
+		return u.String()
+	}
+	for _, key := range []string{"kind", "type", "owner", "account", "system_group"} {
+		if s, ok := config[key].(string); ok && strings.TrimSpace(s) != "" {
+			out[key] = strings.TrimSpace(s)
+		}
+	}
+	if repos, ok := config["repositories"].([]any); ok {
+		var list []string
+		for _, item := range repos {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				list = append(list, strings.TrimSpace(s))
+			}
+		}
+		if len(list) > 0 {
+			out["repositories"] = list
+		}
+	}
+	if proxy, ok := config["proxy"].(map[string]any); ok {
+		p := map[string]any{}
+		for _, key := range []string{"http", "https"} {
+			if s := cleanURL(proxy[key]); s != "" {
+				p[key] = s
+			}
+		}
+		if noProxy, ok := proxy["noProxy"]; ok {
+			p["noProxy"] = noProxy
+		}
+		if len(p) > 0 {
+			out["proxy"] = p
+		}
+	}
+	return out
 }

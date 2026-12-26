@@ -93,6 +93,7 @@ type TurnOptions struct {
 	ToAgent        string     `json:"toAgent,omitempty"`
 	Selection      *Selection `json:"selection,omitempty"`
 	SchemeOverride string     `json:"schemeOverride,omitempty"`
+	RequestID      string     `json:"requestId,omitempty"`
 }
 
 func (s *Service) prepareComposer(w http.ResponseWriter, r *http.Request, t *messageTurn, opts TurnOptions) bool {

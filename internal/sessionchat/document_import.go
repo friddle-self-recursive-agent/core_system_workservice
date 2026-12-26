@@ -112,7 +112,7 @@ func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, tex
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "请先回答会话中的问题"})
 		return true
 	}
-	if sess.turning {
+	if sess.turning && r.Context().Value(queuedTurnKey{}) == nil {
 		s.mu.Unlock()
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "请等当前处理结束"})
 		return true
@@ -142,11 +142,7 @@ func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, tex
 	pending := sess.DocumentDraft
 	sess.turning = true
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		sess.turning = false
-		s.mu.Unlock()
-	}()
+	defer s.endTurn(sess)
 
 	ctx := r.Context()
 	var reply string

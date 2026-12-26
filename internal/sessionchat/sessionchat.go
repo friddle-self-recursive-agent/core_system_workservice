@@ -219,9 +219,14 @@ type Session struct {
 	Draft        *SessionDraft           `json:"draft,omitempty"`
 	Review       *SessionReview          `json:"review,omitempty"`
 	ModeDecision *ModeDecision           `json:"modeDecision,omitempty"`
+	Mode         string                  `json:"mode,omitempty"` // selected UI/behaviour preset
 	Workflow     *workflowAuthoringState `json:"workflowAuthoring,omitempty"`
 	reviewing    bool
 	turning      bool
+	queue        []queuedTurn
+	turnCancel   *turnCanceler
+	currentTool  string
+	toolSince    int64
 }
 
 // ObjectGetter 文档对象读面（repository.ObjectSource 满足）。
@@ -501,7 +506,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 			items = append(items, map[string]any{
 				"id": sess.ID, "sessionId": sess.ID, "title": sess.Title,
 				"createdAt": sess.CreatedAt, "updatedAt": sess.UpdatedAt,
-				"blank": len(sess.Events) == 0 && sess.EditorRef == "", "running": false, "agentAvailable": true,
+				"blank": len(sess.Events) == 0 && sess.EditorRef == "", "running": sess.turning, "queueDepth": len(sess.queue), "agentAvailable": true,
 				"lastMessage": lastMessage, "source": "core-sessionchat",
 				"target": sess.Target, "agent": sess.Agent, "scope": sess.Scope,
 				"knowledge": knowledgeSummary(sess.Knowledge),
@@ -558,11 +563,22 @@ func (s *Service) Register(mux *http.ServeMux) {
 		}
 		projectReplies(out.Events, out.Scope)
 		out.Events = out.Events[overlap:]
+		state := map[string]any{"sessionId": out.ID, "running": out.turning, "archived": false,
+			"source": "core-sessionchat", "target": out.Target, "workflowAuthoring": out.Workflow != nil,
+			"queueDepth": len(out.queue), "currentTool": out.currentTool}
+		if modeName := storedActiveMode(&out); modeName != "" {
+			state["mode"] = modeName
+		}
+		if ts := out.toolSince; ts > 0 {
+			state["currentToolSince"] = ts
+		}
 		res := map[string]any{"sessionId": out.ID, "title": out.Title,
 			"target": out.Target, "prefill": out.Prefill, // #419 预装配形态随会话读面
 			"draft": out.Draft, "workflowAuthoring": out.Workflow, // #423 对象草稿指针随会话读面（对话→对象留痕）
-			"events": out.Events, "state": map[string]any{"sessionId": out.ID, "running": false, "archived": false,
-				"source": "core-sessionchat", "target": out.Target, "workflowAuthoring": out.Workflow != nil}}
+			"events": out.Events, "state": state}
+		if queued := queuedTurnViews(&out); len(queued) > 0 {
+			res["queued"] = queued
+		}
 		if textSince != "" {
 			res["transcriptSince"] = since
 			res["sessionSeq"] = out.Seq
@@ -578,13 +594,24 @@ func (s *Service) Register(mux *http.ServeMux) {
 		var workflowAuthoring, waiting bool
 		var target *Target
 		var decision *ModeDecision
+		var storedMode string
+		var running bool
+		var queueDepth int
+		var currentTool string
+		var toolSince int64
+		var queued []map[string]any
 		if sess != nil {
 			schemeRef = sess.ChatSchemeRef
 			agentRef, provider, selection = sess.AgentRef, sess.AgentProvider, sess.Selection
 			id, scope, target = sess.ID, sess.Scope, sess.Target
 			decision = sess.ModeDecision
+			storedMode = sess.Mode
 			workflowAuthoring = sess.Workflow != nil
 			waiting = waitingForAnswer(sess)
+			running = sess.turning
+			queueDepth = len(sess.queue)
+			currentTool, toolSince = sess.currentTool, sess.toolSince
+			queued = queuedTurnViews(sess)
 		}
 		s.mu.Unlock()
 		if sess == nil {
@@ -596,9 +623,20 @@ func (s *Service) Register(mux *http.ServeMux) {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sessionId": id, "running": false, "archived": false,
-			"source": "core-sessionchat", "agentRef": agentRef, "agentProvider": provider, "selection": selection, "target": target, "policy": policy, "chatMode": mode, "modeDecision": decision,
-			"chatRules": s.sessionRules(r.Context(), scope), "workflowAuthoring": workflowAuthoring, "waitingForAnswer": waiting})
+		activeMode := sessionActiveMode(storedMode, decision, mode)
+		out := map[string]any{"sessionId": id, "running": running, "queueDepth": queueDepth, "archived": false,
+			"mode": activeMode, "source": "core-sessionchat", "agentRef": agentRef, "agentProvider": provider, "selection": selection, "target": target, "policy": policy, "chatMode": mode, "modeDecision": decision,
+			"chatRules": s.sessionRules(r.Context(), scope), "workflowAuthoring": workflowAuthoring, "waitingForAnswer": waiting}
+		if currentTool != "" {
+			out["currentTool"] = currentTool
+		}
+		if toolSince > 0 {
+			out["currentToolSince"] = toolSince
+		}
+		if len(queued) > 0 {
+			out["queued"] = queued
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 
 	// #232：会话目标对象绑定（POST 落绑定 / GET 现读；kind 为空=解除绑定回自由会话）。
@@ -669,6 +707,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 	})
 
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/messages", s.handleMessage)
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/stop", s.stopTurn)
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/mode", s.switchMode)
 	mux.HandleFunc(suggestionRoute, s.handleMessage)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/document-revisions", s.handleDocumentRevision)
 	mux.HandleFunc("GET /v1/chat/document-session", s.handleDocumentSession)
@@ -858,7 +898,7 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	if interactive {
 		intent = newTurnIntent(mode, previousMode)
 		if intent != nil {
-			tools = declaredChatTools(intent.current)
+			tools = s.declaredChatTools(intent.current)
 			selected := mode
 			selected.Fixed = intent.current.Name
 			sources, sourceErr := s.turnSources(ctx, selected)
@@ -1094,7 +1134,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		schemas := s.chatToolSchemas(tools)
 		if len(schemas) > 0 {
 			instructions += chatToolInstruction()
-			if slices.Contains(tools, "log.read") && s.ChatTools.Supports("log.read") {
+			if slices.Contains(tools, "log.read") && s.ChatTools != nil && s.ChatTools.Supports("log.read") {
 				instructions += "\n追问已有运行的结果、报告或清单时，直接用 log_read(run=编号, view=\"result\") 读取正文，按 nextOffset 续读到末页。需要原始节点证据再指定 node。日志摘要和事件不代表正文，不能因摘要截断重跑任务。若 sourceTruncated 为真，明确说明归档本身不完整。"
 			}
 			offer = append(offer, schemas...)
@@ -1122,7 +1162,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			if err != nil {
 				return "", err
 			}
-			tools = declaredChatTools(intent.current)
+			tools = s.declaredChatTools(intent.current)
 			assistantMsgs, toolMsgs := toolMessages([]chatToolCallRequest{call}, []string{result}, choice)
 			messages = append(messages, assistantMsgs...)
 			messages = append(messages, toolMsgs...)
@@ -1131,19 +1171,24 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 		if handled, err := askCallOf(choice, ask); handled {
 			return "", err // ask 就位（nil=appendReply 落问句事件；err=形态违规，回合按失败落账）
 		}
-		if calls := parseChatToolCallsFull(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && s.ChatTools != nil && round < maxChatToolRounds {
-			// 只读工具环：执行→回执→续轮。调用与回执都进转录（tool/call+tool/result）。
+		if calls := parseChatToolCallsFull(choice.Message.ToolCalls); len(calls) > 0 && len(schemas) > 0 && round < maxChatToolRounds {
+			// 统一工具环：执行→回执→续轮。调用与回执都进转录（tool/call+tool/result）。
 			results := make([]string, 0, len(calls))
 			for _, call := range calls {
 				if call.Name == "" || !slices.Contains(tools, call.Name) {
-					results = append(results, fmt.Sprintf(`{"error":"未知工具 %s（不在只读目录）"}`, call.WireName))
+					results = append(results, fmt.Sprintf(`{"error":"未知工具 %s（不在工具目录）"}`, call.WireName))
 					continue
 				}
-				if !s.ChatTools.Supports(call.Name) {
+				if !s.chatToolAvailable(call.Name) {
 					results = append(results, fmt.Sprintf(`{"error":"工具 %s 未接线（当前部署不支持）"}`, call.Name))
 					continue
 				}
-				result := s.runChatTool(ctx, sess, turn, call, cfg.Model)
+				var result string
+				if isChatActionTool(call.Name) {
+					result = s.runChatAction(ctx, sess, turn, call, cfg.Model)
+				} else {
+					result = s.runChatTool(ctx, sess, turn, call, cfg.Model)
+				}
 				if intent != nil && call.Name == ToolContextFind {
 					intent.observeDocuments(result)
 				}
@@ -1163,7 +1208,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			if rawCalls := parseChatToolCallsFull(choice.Message.ToolCalls); len(rawCalls) > 0 && round < maxChatToolRounds {
 				results := make([]string, len(rawCalls))
 				for i, call := range rawCalls {
-					results[i] = fmt.Sprintf(`{"error":"工具 %s 不存在（只读目录：context_find/run_read/event_read/log_read/ops_read/provider_read/secret_status）"}`, call.WireName)
+					results[i] = fmt.Sprintf(`{"error":"工具 %s 不存在（可用工具见本轮工具列表）"}`, call.WireName)
 				}
 				assistantMsgs, toolMsgs := toolMessages(rawCalls, results, choice)
 				messages = append(messages, assistantMsgs...)
@@ -1173,7 +1218,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			// 轮次上限到点还想继续查：不按「不可执行调用」报错（那会让模型否认已拿到的
 			// 查询结果——sc-20261225-041449-2450 实证），改为收口轮：禁工具要求基于已获
 			// 资料作答，缺口明说。真·陌生工具（非目录名）仍走 errUnexecutedCall。
-			if round >= maxChatToolRounds && len(schemas) > 0 && s.ChatTools != nil && parseChatToolCalls(choice.Message.ToolCalls) != nil {
+			if round >= maxChatToolRounds && len(schemas) > 0 && parseChatToolCalls(choice.Message.ToolCalls) != nil {
 				messages = append(messages, map[string]any{"role": "system",
 					"content": "查询轮次已达上限。请立即基于以上工具回执直接作答，不得再调用工具，不得声称未查询——已执行的调用与回执都在上文。仍缺的资料如实列为缺口。"})
 				payload := map[string]any{"model": cfg.Model, "messages": messages, "temperature": 0.3}

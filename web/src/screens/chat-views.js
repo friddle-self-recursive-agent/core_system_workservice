@@ -279,8 +279,9 @@ function userMessageHtml(n) {
 function assistantMessageHtml(n, names, interactionBar) {
   // 无正文助手节点不渲染（工具轮次已在 mapTranscript 过滤，这里是纯空流防御）。
   // Structured delivery has a persistent home above the input. Keep ordinary answers in the transcript.
-  if (interactionBar && (n.documentPreview || n.taskIntake || n.completedEvent || n.proposedWorkflow)) return '';
-  const receipt = interactionBar ? '' : receiptHtml(n);
+  if (interactionBar && (n.documentPreview || n.taskIntake || n.completedEvent || n.proposedWorkflow) &&
+      !n.modeProposal && !(Array.isArray(n.cards) && n.cards.length)) return '';
+  const receipt = interactionBar ? receiptHtml({ cards: n.cards, modeProposal: n.modeProposal, modeSwitch: n.modeSwitch }) : receiptHtml(n);
   if (!n.text && !n.reasoning && !receipt) return '';
   const reasoning = n.reasoning ? reasoningFold(n.reasoning, names) : '';
   const prose = text => renderMarkdown(humanizeEnumLines(text));

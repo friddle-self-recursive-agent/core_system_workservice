@@ -23,6 +23,7 @@ import { paintRefs, paintDock, ensureDock, ensureCtxBar, refreshCtxChunks } from
 import { paintStageTabs, refreshStageTabs } from './chat-stage.js';
 import { toast } from './modal.js';
 import { CHAT, isBuiltinSession } from './chat-state.js';
+import { refreshModePanel } from './chat-mode-panel.js';
 import { hasHostFaces } from '../core/core-faces.js';
 import { loadRace, loadRetryHtml, isLoadTimeout, LOAD_TIMEOUT_MS } from '../core/load-guard.js';
 import { bindTarget, hydrateTarget, maybeAutoLand, paintTarget, syncTaskOutput } from './chat-target.js';
@@ -529,6 +530,7 @@ export async function refreshState(el, f) {
   } catch { /* 右栏缺席不阻塞主链路 */ }
   paintState(el);
   paintTarget(el);
+  void refreshModePanel(el);
 }
 
 export function mergeTranscriptRead(sessionId, previous, response) {
@@ -577,6 +579,14 @@ export async function refreshTranscript(el, f) {
     return;
   }
   const { incoming, events, cache } = mergeTranscriptRead(sid, previous, r.data);
+  if (Array.isArray(r.data?.queued)) {
+    const seenReq = new Set(events.filter((e) => e && e.type === 'user/message').map((e) => String((e.data && e.data.requestId) || '')));
+    for (const q of r.data.queued) {
+      const rid = String(q?.requestId || '');
+      if (!rid || seenReq.has(rid) || CHAT.pending.some((p) => p && p.requestId === rid)) continue;
+      CHAT.pending.push({ text: String(q.text || ''), requestId: rid, at: Date.now(), queued: true });
+    }
+  }
   const afterSeq = CHAT.lastNodes?.length ? (previous?.seq ?? CHAT.lastSeq) : CHAT.pending.length ? 0 : null;
   CHAT.transcriptCache = cache;
   if (r.data?.state?.workflowAuthoring !== undefined) {
@@ -638,10 +648,10 @@ export async function doSend(el, f, textOverride, retryUpload, retryOptions) {
     syncSendState(el);
     return;
   }
-  const options = retryOptions || composerOptions(el);
   let destination = CHAT.target;
   const afterSeq = (CHAT.lastNodes || []).reduce((max, node) => Math.max(max, Number(node.seq) || 0), 0);
   const requestId = upload?.key || ('cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8));
+  const options = { ...(retryOptions || composerOptions(el)), requestId };
   // #234：失败=会话内可见系统消息（原因含 HTTP 状态/错误词）+ toast。
   // #509：composer 已在入账时乐观清空——失败即回填草稿（dsh restore 等价），可编辑后重试。
   const fail = (reason) => {
@@ -704,7 +714,7 @@ export async function doSend(el, f, textOverride, retryUpload, retryOptions) {
     } else if (!upload && destination && destination === CHAT.target) {
       CHAT.destinationTurn = { text, afterSeq };
     }
-    if (note) note.textContent = r.data?.warning || tr('已发送。');
+    if (note) note.textContent = r.data?.queued ? tr('已加入队列，当前回复完成后自动发送。') : (r.data?.warning || tr('已发送。'));
     setTimeout(() => refreshTranscript(el, f), 900);
     setTimeout(() => refreshTranscript(el, f), 3000);
   } finally {

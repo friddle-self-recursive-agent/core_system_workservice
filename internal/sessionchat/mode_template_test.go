@@ -92,11 +92,11 @@ spec:
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/chat/sessions/sales-chat/state", nil))
 		return rec
 	}
-	if rec := readState(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "必选对话模式 talk") {
+	if rec := readState(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "必选对话模式 chat") {
 		t.Fatalf("session hid the missing required mode: %d %s", rec.Code, rec.Body)
 	}
 	adapter := svc.modeAdapter()
-	if _, err := adapter.Resolve(ctx, "sales-demo"); err == nil || !strings.Contains(err.Error(), "必选对话模式 talk") {
+	if _, err := adapter.Resolve(ctx, "sales-demo"); err == nil || !strings.Contains(err.Error(), "必选对话模式 chat") {
 		t.Fatalf("missing required talk mode: %v", err)
 	}
 	stock, err := os.ReadFile("../../docs/chat-modes/talk/mode.yaml")
@@ -106,16 +106,18 @@ spec:
 	talk := &repository.Object{Kind: "ChatMode", Scope: "sales-demo", Name: "chat-mode-talk",
 		Content: []byte(strings.Replace(string(stock), "scope: global", "scope: sales-demo", 1))}
 	rv := applyObj(talk)
-	if rec := readState(); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"fixed":"talk"`) {
+	if rec := readState(); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"fixed":"chat"`) {
 		t.Fatalf("session did not see the installed mode: %d %s", rec.Code, rec.Body)
 	}
 	route, err := adapter.Resolve(ctx, "sales-demo/instance")
-	if err != nil || route.Fixed != ModeTalk {
+	if err != nil || route.Fixed != ModeChat {
 		t.Fatalf("instance did not inherit installed scoped talk mode: %+v %v", route, err)
 	}
 	for _, mode := range route.Modes {
-		if (mode.Name == ModeTask && (mode.Enabled || mode.Level != "optional")) ||
-			(mode.Name == ModeDocEdit && (mode.Enabled || mode.Level != "disable")) {
+		if mode.Name == ModeChat && (!mode.Enabled || mode.Level != "must") {
+			t.Fatalf("template did not gate %+v", mode)
+		}
+		if mode.Name == ModeChatEdit && (mode.Enabled || mode.Level != "disable") {
 			t.Fatalf("template did not gate %+v", mode)
 		}
 	}
@@ -128,7 +130,7 @@ spec:
 		t.Fatal(err)
 	}
 	route, err = adapter.Resolve(ctx, "sales-demo")
-	if err != nil || route.Fixed != "" || route.Modes[0].Enabled || route.Gate(ModeDocEdit, CapabilityDocEdit) {
+	if err != nil || route.Fixed != "" || route.Modes[0].Enabled || route.Gate(ModeChatEdit, CapabilityDocEdit) {
 		t.Fatalf("optional removal did not restore the scoped prompt: %+v %v", route, err)
 	}
 }

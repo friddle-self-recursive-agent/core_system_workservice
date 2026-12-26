@@ -18,59 +18,48 @@ func (r *intentRuns) RunWorkflow(name, reason string) (int64, string, bool) {
 }
 
 func TestIntentConversation(t *testing.T) {
-	// Both native function_call and modern tool_calls have to resolve through
-	// the same mode gate. A later user message must not inherit a prior mode.
-	steps := []struct{ mode, tool, args string }{
-		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
-		{"doc-edit", "switch_chat_mode", `{"mode":"talk"}`},
-		{"talk", "switch_chat_mode", `{"mode":"doc-edit"}`},
-		{"doc-edit", "present_document", `{"title":"发布说明","docType":"ReferenceDoc","content":"# 验收步骤\n检查日志"}`},
-		{"talk", "switch_chat_mode", `{"mode":"task"}`},
-		{"task", "propose_workflow", `{"workflow":"release-check"}`},
-		{"talk", "", "继续讨论"},
-	}
 	index := 0
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Tools    []struct{ Function struct{ Name string } }
 			Messages []struct{ Role, Content string }
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || index >= len(steps) || len(req.Messages) < 2 {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || len(req.Messages) < 2 {
 			t.Errorf("unexpected completion %d", index)
 			w.WriteHeader(400)
 			return
-		}
-		step := steps[index]
-		index++
-		if !strings.Contains(req.Messages[0].Content, "当前模式 "+step.mode+"。") {
-			t.Errorf("round %d: wrong mode", index)
 		}
 		offered := map[string]bool{}
 		for _, tool := range req.Tools {
 			offered[tool.Function.Name] = true
 		}
-		if !offered["switch_chat_mode"] || offered["present_document"] != (step.mode == ModeDocEdit) || offered["propose_workflow"] != (step.mode == ModeTask) {
-			t.Errorf("round %d: %v", index, offered)
+		if !offered["switch_chat_mode"] || !offered["present_document"] || !offered["present_card"] {
+			t.Errorf("unified tools missing in round %d: %v", index+1, offered)
 		}
-		if step.mode == ModeDocEdit && !strings.Contains(req.Messages[len(req.Messages)-1].Content, "editor-context") {
-			t.Error("new mode sources missing")
-		}
-		fn := map[string]string{"name": step.tool, "arguments": step.args}
-		msg := map[string]any{}
-		switch {
-		case step.tool == "":
-			msg["content"] = step.args
-		case index == 1:
-			msg["function_call"] = fn
+		index++
+		var msg map[string]any
+		switch index {
+		case 1:
+			msg = map[string]any{"tool_calls": []any{map[string]any{"type": "function", "id": "switch-1",
+				"function": map[string]string{"name": "switch_chat_mode", "arguments": `{"mode":"chat-edit","reason":"需要完整编辑文档"}`}}}}
+		case 2:
+			// The switch request became a card; the mode must not have changed yet.
+			msg = map[string]any{"content": "建议切换到文档编辑模式，请点击卡片确认。"}
+		case 3:
+			msg = map[string]any{"tool_calls": []any{map[string]any{"type": "function", "id": "doc-1",
+				"function": map[string]string{"name": "present_document", "arguments": `{"title":"发布说明","docType":"ReferenceDoc","content":"# 验收步骤\n检查日志"}`}}}}
+		case 4:
+			msg = map[string]any{"tool_calls": []any{map[string]any{"type": "function", "id": "wf-1",
+				"function": map[string]string{"name": "propose_workflow", "arguments": `{"workflow":"release-check"}`}}}}
 		default:
-			msg["tool_calls"] = []any{map[string]any{"type": "function", "id": "same", "function": fn}}
+			msg = map[string]any{"content": "完成"}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": msg}}})
 	}))
 	defer model.Close()
 	s := New(t.TempDir(), fakeObjects{content: fmt.Sprintf(providerYAML, model.URL)}, fakeSecrets{val: "fixture"})
 	s.ModeSources = func(_ context.Context, m Mode) ([]WorkflowSource, error) {
-		if m.Name == ModeDocEdit {
+		if canonicalMode(m.Name) == ModeChatEdit {
 			return []WorkflowSource{{Ref: "edit", Text: "editor-context"}}, nil
 		}
 		return nil, nil
@@ -91,33 +80,54 @@ func TestIntentConversation(t *testing.T) {
 	}
 	send("帮我写一份发布文档")
 	events := sess.Events
-	doc, _ := events[len(events)-2].Data["documentPreview"].(map[string]string)
-	if doc["kind"] != "Doc" || doc["scope"] != "global" || doc["docType"] != "ReferenceDoc" {
-		t.Fatalf("missing document destination: %v", doc)
+	var proposal map[string]any
+	for _, ev := range events {
+		if ev.Type == "assistant/message" && ev.Data["modeProposal"] != nil {
+			proposal, _ = ev.Data["modeProposal"].(map[string]any)
+		}
 	}
-	if sess.ModeDecision.Mode != ModeDocEdit || sess.ModeDecision.Source != "function_call" || !strings.Contains(fmt.Sprint(doc), "检查日志") || sess.Target != nil {
+	if proposal == nil || proposal["mode"] != ModeChatEdit {
+		t.Fatalf("missing mode switch proposal: %v", events)
+	}
+	if activity := storedActiveMode(sess); activity != ModeChat {
+		t.Fatalf("mode changed before user click: %q", activity)
+	}
+	// Clicking the card switches the session mode and records it.
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/sessions/conversation/mode", strings.NewReader(`{"mode":"chat-edit"}`)))
+	if rec.Code != 200 || sess.Mode != ModeChatEdit {
+		t.Fatalf("mode switch failed: %d %s", rec.Code, rec.Body.String())
+	}
+	send("把正文改成检查日志")
+	doc, _ := sess.Events[len(sess.Events)-2].Data["documentPreview"].(map[string]string)
+	if doc["kind"] != "Doc" || doc["scope"] != "global" || doc["docType"] != "ReferenceDoc" ||
+		!strings.Contains(fmt.Sprint(doc), "检查日志") || sess.Target != nil {
 		t.Fatalf("invalid preview: %v", doc)
 	}
+	if sess.ModeDecision == nil || canonicalMode(sess.ModeDecision.Mode) != ModeChatEdit {
+		t.Fatalf("wrong decision: %+v", sess.ModeDecision)
+	}
+	eventSeq := sess.Events[len(sess.Events)-2].Seq
 	send("这份文档用哪个流程验证？")
-	if sess.ModeDecision.Mode != ModeTask || sess.Events[len(sess.Events)-2].Data["proposedWorkflow"] != "release-check" || runner.calls != 0 {
-		t.Fatal("suggestion must not run")
+	if sess.Events[len(sess.Events)-2].Data["proposedWorkflow"] != "release-check" || runner.calls != 0 {
+		t.Fatal("proposal must not run a workflow")
 	}
 	send("执行工作流 release-check")
 	receipt := sess.Events[len(sess.Events)-1]
-	if runner.calls != 1 || receipt.Data["run"] != int64(53) || receipt.Data["workflow"] != "release-check" {
+	if runner.calls != 1 || fmt.Sprint(receipt.Data["run"]) != "53" || receipt.Data["workflow"] != "release-check" {
 		t.Fatalf("wrong receipt %v", receipt)
 	}
 	send("讲讲执行工作流 release-check 的原理")
-	if runner.calls != 1 || sess.ModeDecision.Mode != ModeTalk || index != len(steps) {
-		t.Fatal("chat did not return to talk")
+	if runner.calls != 1 {
+		t.Fatal("ordinary discussion ran the workflow")
 	}
-	// A completed draft can still be opened after later turns switch intent.
+	// A completed draft can still be opened after later turns.
 	r := httptest.NewRequest("POST", "/v1/design-docs/apply", nil)
-	if err := s.CheckDocumentPreview(r, sess.ID, events[len(events)-2].Seq); err != nil {
+	if err := s.CheckDocumentPreview(r, sess.ID, eventSeq); err != nil {
 		t.Fatal(err)
 	}
 	sess.Creator = "other"
-	if err := s.CheckDocumentPreview(r, sess.ID, events[len(events)-2].Seq); err == nil {
+	if err := s.CheckDocumentPreview(r, sess.ID, eventSeq); err == nil {
 		t.Fatal("another user's preview was accepted")
 	}
 }
@@ -175,22 +185,24 @@ func TestChatSkipsAreExplicitAndResumeOnce(t *testing.T) {
 }
 
 func TestChatIntentBoundaries(t *testing.T) {
-	route := ModeRoute{Modes: defaultModes(), Fixed: ModeTalk}
+	route := ModeRoute{Modes: defaultModes(), Fixed: ModeChat}
 	intent := newTurnIntent(route, nil)
-	if len(intent.offer()) != 0 {
-		t.Fatal("fixed talk cannot switch")
+	for _, raw := range intent.offer() {
+		if strings.Contains(string(raw), "switch_chat_mode") {
+			t.Fatal("fixed mode cannot switch")
+		}
 	}
-	if _, err := intent.present(chatToolCallRequest{Name: "present_document", Arguments: `{"title":"x","content":"y"}`}); err == nil {
-		t.Fatal("wrong mode")
+	if _, err := intent.present(chatToolCallRequest{Name: "present_document", Arguments: `{"title":"x","content":"y"}`}); err != nil {
+		t.Fatalf("document draft should be allowed in unified chat: %v", err)
 	}
 	route.Fixed = ""
 	for n := range route.Modes {
-		if route.Modes[n].Name == ModeDocEdit {
+		if canonicalMode(route.Modes[n].Name) == ModeChatEdit {
 			route.Modes[n].Enabled = false
 		}
 	}
 	intent = newTurnIntent(route, nil)
-	if _, err := (&Service{}).changeIntent(context.Background(), nil, 1, 1, intent, chatToolCallRequest{Arguments: `{"mode":"doc-edit"}`}, ""); err == nil {
+	if _, err := (&Service{}).changeIntent(context.Background(), nil, 1, 1, intent, chatToolCallRequest{Arguments: `{"mode":"chat-edit"}`}, ""); err == nil {
 		t.Fatal("disabled mode")
 	}
 	var choice completionChoice

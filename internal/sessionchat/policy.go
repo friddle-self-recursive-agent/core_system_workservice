@@ -29,9 +29,10 @@ func (s *Service) resolveChat(ctx context.Context, scope, ref string) (ModeRoute
 		return route, nil, fmt.Errorf("对话无法满足 Worker 输入输出规则")
 	}
 	enabled := 0
+	allowedModes := canonicalModeList(policy.Plan.Modes)
 	for i := range route.Modes {
 		m := &route.Modes[i]
-		m.Enabled = m.Enabled && slices.Contains(policy.Plan.Modes, m.Name)
+		m.Enabled = m.Enabled && slices.Contains(allowedModes, m.Name)
 		if m.Enabled {
 			enabled++
 		}

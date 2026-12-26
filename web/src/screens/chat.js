@@ -35,6 +35,7 @@ import {
 } from './chat-apply.js';
 import { applyIncremental, refreshSessions, refreshTranscript, bindRetry, doSend, doStop, autoGrow, syncSendState, probeChatReady } from './chat-stream.js';
 import { bindMessageFiles, fileComposerHtml, mountFileComposer } from './chat-files.js';
+import { dispatchModeAction } from './chat-mode-actions.js';
 
 /* ---- 原导出面原样保留（main.js / events.js / 既有测试仍从本文件 import） ---- */
 export { blocksOf, mapTranscript, nodeKey } from './chat-nodes.js';
@@ -333,6 +334,7 @@ function screenShell(can, readOnly, editTarget, sessionId) {
       { label: '模型接入', more: true, attrs: 'data-cc-provider' },
     ]) +
     '</div></div><div class="chat-state-bar" data-cc-state></div>' +
+    '<div class="chat-mode-slot" data-cc-mode-panel hidden></div>' +
     (can ? '' : '<div class="card"><div class="card-h"><span class="h-title">' + esc(tr('会话')) + '</span></div><div class="card-b"><div class="small faint">' +
       esc(tr('对话功能尚未就绪——暂时无法显示转录或发送消息。')) + '</div></div></div>') +
     '<div data-sess-backlinks-slot class="chat-backlinks"></div>' +
@@ -485,6 +487,8 @@ function wireWorkspace(el, ctx) {
         else if (f) void doSend(el, f, tr('继续'));
         break;
       }
+      case 'mode-switch':
+      case 'mode-prompt': void dispatchModeAction(el, ctx, action, value, attr); break;
       case 'visual-check': void startChatVisualCheck(el, ctx); break;
       case 'review': void openChatReview(ctx); break;
       case 'input-secret': openChatSecretInput(el, ctx); break;

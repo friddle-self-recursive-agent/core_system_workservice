@@ -249,7 +249,7 @@ spec:
       builtin: true
       storage: "global/chat-modes/<name>.yaml | systems/<s>/chat-modes/<name>.yaml"
       spec:
-        mode: "!talk|direct|task|doc-edit|debug|install"
+        mode: "!talk|direct|task|doc-edit|debug|install|chat|chat-edit|chat-install-system|chat-system-control"
         enable: "!bool"
         capabilities: "{doc-edit: ?bool, task-create: ?bool, credential-input: ?bool}"
         route: "?prompt|fixed (=prompt)"
@@ -441,7 +441,7 @@ spec:
         appliesTo: "!workservice|servicedesc|serviceinstance|workspace|workflow"   # 五层模具（含 workflow 层——支撑真实 Workflow 模板入库，取代界面硬编码静态卡）
         provides: "?{capabilities: []string, category}"
         requires: "?{images: [{name, source, digest!}], storage: {kind: oss|nas|system|any, size: ?string, speed: ?hot|warm|cold}, ports: []int, compute: ?map, endpoints: ?map, systems: ?[]ref}"   # 要求集（类型偏好+大概空间+速度要求——禁止实际地址；镜像 source=取货地址要求可换源，digest 不变）
-        chatModes: "?[]{mode: !talk|direct|task|doc-edit|debug, level: ?must|optional|disable (=must)}"  # servicedesc 模板的会话模式要求
+        chatModes: "?[]{mode: !talk|direct|task|doc-edit|debug|install|chat|chat-edit|chat-install-system|chat-system-control, level: ?must|optional|disable (=must)}"  # servicedesc 模板的会话模式要求
         goals: "?[]string"                          # servicedesc 层：哪些 goal
         mold: "?map"                                # 层特有骨架（workservice=六面体 / servicedesc=goalRef+docs / instance=agentRefs+docs / workspace=project 组织 / workflow=phases+transitions+gates+rollback）
         install: "?[]{action}"                      # workservice 层：digest 必填；幂等；三段 undo

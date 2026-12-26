@@ -504,6 +504,9 @@ export function mapTranscript(events) {
         if ((draft || source) && typeof doc.title === 'string' && doc.title.trim()) result.documentPreview = doc;
         if (typeof data.proposedWorkflow === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(data.proposedWorkflow)) result.proposedWorkflow = data.proposedWorkflow;
         if (Number.isSafeInteger(data.run) && data.run > 0 && typeof data.workflow === 'string' && data.workflow) Object.assign(result, {run: data.run, workflow: data.workflow});
+        if (data.modeProposal && typeof data.modeProposal === 'object' && typeof data.modeProposal.mode === 'string') result.modeProposal = data.modeProposal;
+        if (Array.isArray(data.cards) && data.cards.length) result.cards = data.cards;
+        if (data.modeSwitch && typeof data.modeSwitch === 'object' && typeof data.modeSwitch.mode === 'string') result.modeSwitch = data.modeSwitch;
         nodes.push({ kind: 'assistant', seq, time, text: b.text, reasoning: b.reasoning, usage: data.usage ?? null, ...result });
         break;
       }
@@ -520,8 +523,11 @@ export function mapTranscript(events) {
         if (type === 'assistant/task' && receipt.run && typeof data.completedEvent === 'string' && data.completedEvent) {
           Object.assign(receipt, { completedEvent: data.completedEvent, runStatus: data.runStatus });
         }
-        if (!text && !receipt.run) continue;
-        nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null, ...receipt });
+        const cards = type === 'assistant/object' && Array.isArray(data.cards) ? data.cards : null;
+        const modeSwitch = type === 'assistant/object' && data.modeSwitch && typeof data.modeSwitch === 'object' && typeof data.modeSwitch.mode === 'string' ? data.modeSwitch : null;
+        if (!text && !receipt.run && !(cards && cards.length) && !modeSwitch) continue;
+        nodes.push({ kind: 'assistant', seq, time, text, reasoning: '', usage: null, ...receipt,
+          ...(cards && cards.length ? { cards } : {}), ...(modeSwitch ? { modeSwitch } : {}) });
         break;
       }
       case 'tool/call': {

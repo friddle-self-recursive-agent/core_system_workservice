@@ -4,7 +4,7 @@ import { t as tr } from '../core/i18n.js';
 import { pendingQuestionsFromTranscript, readAnswerPicks, answerPayloadOf, submitQuestionAnswer } from './agent-questions.js';
 
 // Workflow agent tool calls belong to the collaboration inbox. Only questions
-// explicitly issued by interactive chat can block this composer.
+// explicitly issued by interactive chat can block this composer and show an inline ask card.
 export function chatQuestion(events) {
   return pendingQuestionsFromTranscript(events.filter(e => e.type !== 'tool/call' || e.data?.channel === 'chat'))[0];
 }
@@ -25,35 +25,32 @@ function fields(q, i, questions) {
 const mounted = new WeakMap();
 export const waiting = el => mounted.has(el);
 
+/** 询问以对话内的内联卡片展示，不再弹出模态对话框。 */
 export function syncQuestion(el, faces, events, sessionId, refresh) {
   const row = chatQuestion(events);
   const current = mounted.get(el);
   if (current && current.id === sessionId && current.call === row?.callId) return;
   if (current) {
-    current.dialog.close();
     current.wrap.remove();
     mounted.delete(el);
   }
   const composer = el.querySelector('[data-cc-composer]');
   if (!row || !composer || !el.isConnected) return;
-  const wrap = el.ownerDocument.createElement('div');
-  wrap.className = 'chat-ask';
+  const wrap = el.ownerDocument.createElement('section');
+  wrap.className = 'chat-ask chat-ask-inline';
+  wrap.setAttribute('data-cc-ask', 'inline');
   const skipAll = () => btn(row.questions.length > 1 ? '全部忽略' : '忽略', { variant: 'ghost', attrs: 'data-ask-skip-all' });
-  wrap.innerHTML = btn('等待回答 · 查看问题') + skipAll() +
-    '<dialog aria-labelledby="chat-ask-title"><form><h2 id="chat-ask-title" tabindex="-1" autofocus>' + esc(tr('补充信息')) +
-    '</h2><div class="chat-ask-fields">' + row.questions.map(fields).join('') +
-    '</div><p role="alert"></p><footer>' + btn('稍后回答', { attrs: 'data-ask-later' }) + skipAll() +
-    btn('继续', { variant: 'primary', type: 'submit' }) + '</footer></form></dialog>';
+  wrap.innerHTML = '<div class="chat-ask-head"><strong>' + esc(tr('需要你补充信息')) + '</strong>' +
+    '<span class="small faint">' + esc(tr('在对话中选择或填写后继续')) + '</span></div>' +
+    '<form><div class="chat-ask-fields">' + row.questions.map(fields).join('') +
+    '</div><p role="alert"></p><footer>' + skipAll() +
+    btn('继续', { variant: 'primary', type: 'submit' }) + '</footer></form>';
   composer.before(wrap);
-  const dialog = wrap.querySelector('dialog');
-  const form = dialog.querySelector('form');
+  const form = wrap.querySelector('form');
   const alert = form.querySelector('[role=alert]');
   const submit = form.querySelector('[type=submit]');
-  const open = wrap.querySelector('button');
-  const entry = { id: sessionId, call: row.callId, wrap, dialog };
+  const entry = { id: sessionId, call: row.callId, wrap };
   mounted.set(el, entry);
-  open.onclick = () => { if (!dialog.open) dialog.showModal(); };
-  form.querySelector('[data-ask-later]').onclick = () => dialog.close();
   const skipped = new Set();
   for (const [i, button] of [...form.querySelectorAll('[data-ask-skip]')].entries()) {
     button.onclick = () => {
@@ -85,9 +82,8 @@ export function syncQuestion(el, faces, events, sessionId, refresh) {
       controls.forEach(control => { control.disabled = false; });
       submit.textContent = label;
       alert.textContent = result.error;
-      if (!dialog.open) dialog.showModal();
     } else {
-      dialog.close();
+      wrap.classList.add('answered');
       const note = el.querySelector('[data-cc-note]');
       if (note) note.textContent = result.resumed
         ? tr(answers.every(a => a.skipped) ? '已忽略' : '已提交')
@@ -97,5 +93,4 @@ export function syncQuestion(el, faces, events, sessionId, refresh) {
   }
   form.onsubmit = ev => { ev.preventDefault(); return send(false); };
   for (const button of wrap.querySelectorAll('[data-ask-skip-all]')) button.onclick = () => send(true);
-  open.click();
 }

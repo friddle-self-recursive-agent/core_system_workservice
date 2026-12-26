@@ -60,9 +60,9 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if route, err := sessionpolicy.ResolveOneShot(ctx, db, ""); err != nil || route.WorkflowRef != "Workflow/global/simple-task" || route.WorkflowRevision != 1 {
 		t.Fatal(route, err)
 	}
-	taskMode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-task")
+	taskMode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-chat")
 	if err != nil || !bytes.Contains(taskMode.Content, []byte("Workflow/global/simple-task")) {
-		t.Fatal("task mode must authorize the ordinary workflow", err)
+		t.Fatal("chat mode must authorize the ordinary workflow", err)
 	}
 	if !db.IsBuiltin("RuleScheme", "global", "system_doc_scheme") {
 		t.Fatal("missing system document rule")
@@ -70,7 +70,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if policy, err := sessionpolicy.DocumentRules(ctx, db, "shop"); err != nil || policy.Revision != 1 || len(policy.Rule.DocValidate.Types) != 7 {
 		t.Fatal(policy, err)
 	}
-	mode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-doc-edit")
+	mode, err := db.Get(ctx, "ChatMode", "global", "chat-mode-chat-edit")
 	if err != nil || !bytes.Contains(mode.Content, []byte("Workflow/global/main-codex-development")) {
 		t.Fatalf("missing Chat workflow: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if err != nil || cur.ResourceVersion != 2 || !bytes.Contains(cur.Content, []byte("enable: false")) {
 		t.Fatalf("lost override: %v", err)
 	}
-	initial, err := db.Builtin("ChatMode/global/chat-mode-doc-edit", 1)
+	initial, err := db.Builtin("ChatMode/global/chat-mode-chat-edit", 1)
 	if err != nil || !bytes.Contains([]byte(initial.Content), []byte("enable: true")) {
 		t.Fatalf("lost baseline: %v", err)
 	}

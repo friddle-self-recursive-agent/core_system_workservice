@@ -66,9 +66,8 @@ func TestChatCredentialIsLimitedToAuthenticatedRunGap(t *testing.T) {
 		t.Fatalf("secret was not persisted: %v", err)
 	}
 	svc.Lister = hostModeFixture{scope: "global"}
-	if rec := request("host-session", "secret:fixture-token", true); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), "未启用凭据输入") {
-		t.Fatalf("fixed talk mode did not gate credential input: %d %s", rec.Code, rec.Body)
+	if rec := request("host-session", "secret:fixture-token", true); rec.Code != http.StatusOK {
+		t.Fatalf("unified chat should allow credential input: %d %s", rec.Code, rec.Body)
 	}
 
 }
@@ -98,7 +97,7 @@ func TestHostChatModeUsesTrustedRunScope(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"scope":"sales"`) ||
-		!strings.Contains(rec.Body.String(), `"fixed":"talk"`) {
+		!strings.Contains(rec.Body.String(), `"fixed":"chat"`) {
 		t.Fatalf("mode route ignored trusted run scope: %d %s", rec.Code, rec.Body)
 	}
 	if strings.Contains(rec.Body.String(), `"designDocs"`) {
@@ -115,7 +114,7 @@ func TestHostChatModeUsesTrustedRunScope(t *testing.T) {
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil {
 		t.Fatalf("unable to read mode designs: %d %s", rec.Code, rec.Body)
 	}
-	if response.ChatMode.Scope != "sales" || response.ChatMode.Fixed != sessionchat.ModeTalk || response.ChatMode.Modes[0].Title != "Sales Q&A" {
+	if response.ChatMode.Scope != "sales" || response.ChatMode.Fixed != sessionchat.ModeChat || response.ChatMode.Modes[0].Title != "Sales Q&A" {
 		t.Fatalf("designs lost the session's scoped mode configuration: %+v", response.ChatMode)
 	}
 	for _, mode := range response.ChatMode.Modes {
@@ -123,8 +122,8 @@ func TestHostChatModeUsesTrustedRunScope(t *testing.T) {
 			t.Errorf("missing design document for %s", mode.Name)
 		}
 	}
-	if response.DesignDocs["talk"] != "# Sales Q&A 独立设计" {
-		t.Fatalf("scoped mode did not use its own design: %q", response.DesignDocs["talk"])
+	if response.DesignDocs[sessionchat.ModeChat] != "# Sales Q&A 独立设计" {
+		t.Fatalf("scoped mode did not use its own design: %q", response.DesignDocs)
 	}
 	if guide := response.GuideDesign; guide == nil || !strings.Contains(guide.Scheme, "kind: Scheme") ||
 		guide.Document != "# Guide design" || guide.Rules != "# Guide rules" {
