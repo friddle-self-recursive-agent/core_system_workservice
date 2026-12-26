@@ -23,6 +23,7 @@ import { designFilters, designListRoute, designOrigin, withDesignOrigin, designD
 import { bindDesignPreview, designPreviewHtml } from './design-preview.js';
 import { bindCatalogueTree, bindFamily, familyDisclosure, referenceRoute, typeLabel } from './design-hierarchy.js';
 import { designCatalogueHtml } from './design-catalogue.js';
+import { docStatusBadge, docVersionBadge, docScopeBadge, docStatusOf, docBaseStatusOf, docEnvironmentBadges, draftVersionBadge } from './design-status.js';
 
 const dd = { cache: new Map() }; // designdoc 工作台态（HEAD 现读——cache 仅防抖同屏重绘）
 
@@ -48,8 +49,12 @@ export function designDocActionsHtml(sel) {
     !readOnly && { label:'功能巡检', route:withDesignOrigin('designdoc-inspection/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path)),
       title:tr('异常/优化/失效 分 scope 核对，结论以建议写入') },
     repo === 'cored-builtin' && !readOnly && { label:'编辑、版本与还原', route:listRoute('builtins',{ref}) },
-    lifecycle && { label:sel.disabled ? '恢复文档' : '停用文档', attrs:'data-dd-toggle-disabled',
-      title:tr(sel.disabled ? '让文档重新出现在搜索与目录中' : '停用后不再出现在搜索与目录中，直链仍可读') },
+    lifecycle && { label:docBaseStatusOf(sel) === 'reference' ? '设为生效' : '设为参考',
+      attrs:'data-dd-set-status="' + (docBaseStatusOf(sel) === 'reference' ? 'active' : 'reference') + '"',
+      title:tr('切换文档状态（参考不触发系统同步；生效参与同步）') },
+    lifecycle && sel.draft && { label:'丢弃草稿', attrs:'data-dd-discard-draft', title:tr('丢弃待生效草稿，恢复为线上生效版本') },
+    lifecycle && { label:sel.disabled || docStatusOf(sel) === 'disabled' ? '恢复文档' : '停用文档', attrs:'data-dd-toggle-disabled',
+      title:tr(sel.disabled || docStatusOf(sel) === 'disabled' ? '让文档重新出现在搜索与目录中' : '停用后不再出现在搜索与目录中，直链仍可读') },
     lifecycle && { label:'删除文档', variant:'danger', attrs:'data-dd-delete',
       title:tr('物理删除正文与元数据（需输入文档名确认，不可恢复）') },
   ]) + '<span class="small" role="status" data-dd-export-status></span>';
@@ -93,16 +98,16 @@ async function hydrateDesignDoc(el, ctx, repo, path, attempt = 0) {
   const data = res.data && typeof res.data === 'object' ? res.data : {};
   const actions = el.querySelector('[data-dd-actions]');
   if (actions) {
-    actions.innerHTML = designDocActionsHtml({ repo, path, readOnly: data.readOnly, disabled: data.disabled === true });
+    actions.innerHTML = designDocActionsHtml({ ...data, repo, path, readOnly: data.readOnly === true, disabled: data.disabled === true });
     actions.querySelector('[data-dd-history]').addEventListener('click', () => showDesignDocumentHistory(ctx, repo, path));
     bindPDFExport(actions, ctx, repo, path, data.sha);
     bindDesignDocChat(el, ctx, { repo, path });
   }
-  mountDesignLifecycle(el, ctx, { repo, path, sha: data.sha, readOnly: data.readOnly === true, disabled: data.disabled === true },
+  mountDesignLifecycle(el, ctx, { ...data, repo, path, sha: data.sha, readOnly: data.readOnly === true, disabled: data.disabled === true },
     { reload: () => void hydrateDesignDoc(el, ctx, repo, path), deleted: () => ctx.go(designListRoute(designOrigin())) });
   const heading = el.querySelector('[data-dd-heading] h1');
   const detail = el.querySelector('[data-dd-ref]');
-  if (detail && data.referenceOnly) detail.insertAdjacentHTML('beforeend','<span class="chip tiny mute">'+esc(tr('参考资料')+' · '+tr('不触发系统同步'))+'</span>');
+  if (detail) detail.insertAdjacentHTML('beforeend', docStatusBadge(data) + ' ' + docVersionBadge(data) + ' ' + (docStatusOf(data) === 'draft' ? draftVersionBadge(data) : '') + (data.docScope ? ' ' + docScopeBadge(data) : '') + (data.environments?.length ? ' ' + docEnvironmentBadges(data) : ''));
   if (detail && data.readOnly) {
     detail.insertAdjacentHTML('beforeend', '<span class="chip tiny mute">' + esc(tr(data.source === 'builtin' || repo === 'cored-builtin' ? '内置文档 · 只读' : '只读')) + '</span>');
   }

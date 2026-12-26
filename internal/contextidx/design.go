@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
@@ -29,11 +30,13 @@ const DesignDocKind = "DesignDoc"
 
 // Keep the declared ownership separate from editable tags and storage scope.
 type DesignOwner struct {
-	StorageSystem string `json:"-"`
-	Summary       string `json:"-"`
-	DocType       string `json:"docType,omitempty"`
-	System        string `json:"system,omitempty"`
-	SystemGroup   string `json:"system_group,omitempty"`
+	StorageSystem string   `json:"-"`
+	Summary       string   `json:"-"`
+	DocType       string   `json:"docType,omitempty"`
+	System        string   `json:"system,omitempty"`
+	SystemGroup   string   `json:"system_group,omitempty"`
+	DocScope      string   `json:"docScope,omitempty"`
+	Environments  []string `json:"environments,omitempty"`
 }
 
 // DesignFile 设计文档清单行（docrepo.File 的窄口投影，装配层适配注入）。
@@ -91,7 +94,7 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	d.Tags = append(d.Tags, Tag{Tag: strings.Split(name, "/")[0], TagType: "area"})
 	// frontmatter docType tag（rule_eng.md docType: Rule → doc:rule）。
 	info := DescribeRepoDesignDoc(repo, path, content)
-	d.DesignOwner = DesignOwner{Summary: info.Summary, StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup}
+	d.DesignOwner = DesignOwner{Summary: info.Summary, StorageSystem: info.StorageSystem, DocType: info.DocType, System: info.System, SystemGroup: info.SystemGroup, DocScope: info.DocScope, Environments: info.Environments}
 	if dt := info.DocType; dt != "" {
 		d.Tags = append(d.Tags, Tag{Tag: strings.ToLower(dt), TagType: "doc"})
 	}
@@ -242,6 +245,67 @@ type disabledDesignSource interface {
 	Disabled(repo, path string) (bool, error)
 }
 
+// statusDesignSource 文档状态读源（可选口面——active|reference|disabled）。
+type statusDesignSource interface {
+	Status(repo, path string) (string, error)
+}
+
+// docScopeSource 文档范围读源（可选口面——侧车 docScope 元数据）。
+type docScopeSource interface {
+	DocScope(repo, path string) string
+}
+
+type environmentsSource interface {
+	Environments(repo, path string) []string
+}
+
+func designEnvironmentsOf(src DesignSource, repo, path string, content []byte) []string {
+	info := DescribeRepoDesignDoc(repo, path, content)
+	seen := map[string]bool{}
+	var out []string
+	add := func(list []string) {
+		for _, v := range list {
+			v = strings.ToLower(strings.TrimSpace(v))
+			if v != "" && !seen[v] {
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	add(info.Environments)
+	if s, ok := src.(environmentsSource); ok {
+		add(s.Environments(repo, path))
+	}
+	return out
+}
+
+func designDocScopeOf(src DesignSource, repo, path string, content []byte) string {
+	if scope, ok := src.(docScopeSource); ok {
+		if v := strings.TrimSpace(scope.DocScope(repo, path)); v != "" {
+			return strings.ToLower(v)
+		}
+	}
+	info := DescribeRepoDesignDoc(repo, path, content)
+	return strings.ToLower(strings.TrimSpace(info.DocScope))
+}
+
+func designStatusOf(src DesignSource, repo, path string, content []byte) string {
+	if state, ok := src.(statusDesignSource); ok {
+		if status, err := state.Status(repo, path); err == nil && status != "" {
+			return status
+		}
+	}
+	docType, _, _ := yamldoc.DocumentClass(content)
+	info := DescribeRepoDesignDoc(repo, path, content)
+	if docType == "" {
+		docType = info.DocType
+	}
+	if scheme.IsReferenceDoc(docType) {
+		return docstatus.Reference
+	}
+	return docstatus.Active
+}
+
 // refreshDesignDoc uses both the document and its metadata sidecar when available.
 // Disabled documents leave the index so keyword search never surfaces them; the
 // same event path re-adds them when they are enabled again.
@@ -265,7 +329,7 @@ func (ix *Index) refreshDesignDoc(src DesignSource, repo, path string) {
 			return
 		}
 	}
-	ix.UpsertDesignDoc(repo, path, content)
+	ix.upsertDesignDoc(repo, path, content, designStatusOf(src, repo, path, content))
 }
 
 // OnDesignChange installs the derived-view refresh hook, outside index locks.
@@ -281,17 +345,43 @@ func (ix *Index) UpsertDesignDoc(repo, path string, content []byte) bool {
 	if ix == nil || !strings.HasSuffix(path, ".md") {
 		return false
 	}
-	if !designIndexedPath(path) {
-		if typ, _, _ := yamldoc.DocumentClass(content); !scheme.IsReferenceDoc(typ) {
-			if _, exists := ix.Get(schemelib.KindDoc, DesignDocScope(repo), DesignDocName(path)); exists {
-				ix.RemoveDesignDoc(repo, path)
-			}
-			return false
+	status := designStatusOf(ix.designSource(), repo, path, content)
+	return ix.upsertDesignDoc(repo, path, content, status)
+}
+
+func (ix *Index) upsertDesignDoc(repo, path string, content []byte, status string) bool {
+	if ix == nil || !strings.HasSuffix(path, ".md") {
+		return false
+	}
+	if status == docstatus.Disabled {
+		return ix.RemoveDesignDoc(repo, path)
+	}
+	docScope := designDocScopeOf(ix.designSource(), repo, path, content)
+	environments := designEnvironmentsOf(ix.designSource(), repo, path, content)
+	reference := status == docstatus.Reference || docScope == "devops"
+	if !designIndexedPath(path) && !reference {
+		if _, exists := ix.Get(schemelib.KindDoc, DesignDocScope(repo), DesignDocName(path)); exists {
+			ix.RemoveDesignDoc(repo, path)
 		}
+		return false
 	}
 	d := ParseDesignDoc(repo, path, content)
 	if d == nil {
 		return ix.RemoveDesignDoc(repo, path)
+	}
+	d.ReferenceOnly = reference
+	d.DocScope = docScope
+	d.Environments = environments
+	if docScope != "" {
+		d.Tags = uniqueTags(append(d.Tags, Tag{Tag: docScope, TagType: "docScope"}))
+	}
+	for _, env := range environments {
+		d.Tags = uniqueTags(append(d.Tags, Tag{Tag: env, TagType: "environment"}))
+	}
+	if reference {
+		// Reference-status documents are searchable as reference material
+		// regardless of their path (explicitly marked in prompts).
+		d.Keywords = dedupTokens(append(d.Keywords, Tokenize(string(content))...))
 	}
 	if source, ok := ix.designSource().(interface {
 		ReadTags(repo, path string) []Tag

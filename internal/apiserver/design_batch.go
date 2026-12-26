@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 )
@@ -29,7 +31,7 @@ type designBatch struct {
 	Files        []designBatchFile `json:"files"`
 }
 
-func designBatchHandler(apply func(*http.Request, designApplyRequest) (int, map[string]any), logApproval func(opslog.ApprovalLog)) http.HandlerFunc {
+func designBatchHandler(apply func(*http.Request, designApplyRequest) (int, map[string]any), logApproval func(opslog.ApprovalLog), batchPlanners ...func(context.Context, []eventbus.Event) []string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			designBatch
@@ -63,6 +65,19 @@ func designBatchHandler(apply func(*http.Request, designApplyRequest) (int, map[
 		}
 		results := make([]map[string]any, 0, len(req.Files))
 		reason := "changeset/" + review + " allow " + req.ReasonRef
+		// All members share one deferred-planning context: individual events
+		// still update indexes/audit, and one coalesced plan input is emitted
+		// after the full batch succeeds (or after a partial failure).
+		r = r.WithContext(withDesignBatch(r.Context()))
+		batchState := designBatchOf(r.Context())
+		var changePlans []string
+		finalize := func() []string {
+			if batchState == nil || len(batchState.Events) == 0 || len(batchPlanners) == 0 || batchPlanners[0] == nil {
+				return nil
+			}
+			changePlans = batchPlanners[0](r.Context(), batchState.Events)
+			return changePlans
+		}
 		for _, dry := range []bool{true, false} {
 			if !dry && req.DryRun {
 				break
@@ -94,6 +109,12 @@ func designBatchHandler(apply func(*http.Request, designApplyRequest) (int, map[
 				}
 				status, out := apply(r, single)
 				if status != http.StatusOK {
+					if !dry {
+						finalize()
+						if len(changePlans) > 0 {
+							out["changePlans"] = changePlans
+						}
+					}
 					out["path"], out["results"], out["preflight"] = f.Path, results, dry
 					writeJSON(w, status, out)
 					return
@@ -104,6 +125,14 @@ func designBatchHandler(apply func(*http.Request, designApplyRequest) (int, map[
 				}
 			}
 		}
-		writeJSON(w, 200, map[string]any{"review": review, "dryRun": req.DryRun, "decision": req.Decision, "results": results})
+		if !req.DryRun {
+			finalize()
+		}
+		resp := map[string]any{"review": review, "dryRun": req.DryRun, "decision": req.Decision, "results": results}
+		if len(changePlans) > 0 {
+			resp["changePlans"] = changePlans
+			resp["changePlan"] = changePlans[0]
+		}
+		writeJSON(w, 200, resp)
 	}
 }

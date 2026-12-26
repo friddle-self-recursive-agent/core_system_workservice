@@ -77,7 +77,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			}
 		}
 	}
-	for _, name := range []string{docalign.Name, sessionpolicy.WorkflowRunPolicy} {
+	for _, name := range []string{docalign.Name, sessionpolicy.WorkflowRunPolicy, sessionpolicy.SyncFlowPolicy} {
 		if err := save(schemelib.KindRuleScheme, name, sessionpolicy.DefaultSpec(name)); err != nil {
 			return err
 		}

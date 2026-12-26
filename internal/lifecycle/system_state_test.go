@@ -9,11 +9,12 @@ import (
 
 func TestSystemLifecycleMatrix(t *testing.T) {
 	want := map[string][]string{
-		"design":    {"syncing", "disable", "predelete"},
-		"insync":    {"syncing", "disable"},
+		"design":    {"syncing", "waiting", "disable", "predelete"},
+		"insync":    {"waiting", "syncing", "disable"},
 		"syncing":   {"disable"},
-		"outofsync": {"syncing", "design", "disable"},
+		"outofsync": {"waiting", "syncing", "design", "disable"},
 		"depending": {"syncing", "disable"},
+		"waiting":   {"syncing", "disable", "design", "outofsync"},
 		"disable":   {"design", "syncing", "predelete"},
 		"predelete": {"disable", "delete"},
 		"delete":    {},

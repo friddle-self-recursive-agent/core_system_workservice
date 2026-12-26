@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -104,5 +105,14 @@ func (s *Set) applyBuiltin(req ApplyRequest, docType string) (*Result, error) {
 		return nil, err
 	}
 	at, _ := time.Parse(time.RFC3339Nano, next.At)
-	return s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev, docType)
+	res, err := s.committed(req, "update", next.Sha, &Commit{Sha: next.Sha, Subject: req.FieldManager, At: at}, next.Rev, docType, docstatus.Effective(docType, ""), "")
+	if err == nil && res != nil {
+		res.PreviousSha = v.Sha
+		res.PreviousContent = []byte(v.Content)
+		res.NewContent = req.Content
+		if w := SelfStatusWarning(req.Content); w != "" {
+			res.Warnings = append(res.Warnings, w)
+		}
+	}
+	return res, err
 }

@@ -41,6 +41,15 @@ func (l *systemLifecycle) refresh(ctx context.Context, repo repository.Repositor
 		}
 		// The plan that asked no longer accepts a decision.
 		l.withdrawRecoveries(sys.Receipt, "计划已被重新规划取代，无需恢复", actor)
+		if policy := g.SyncFlowPolicy(sys.Name); policy != nil && policy.EnabledPolicy() {
+			receipt, err := l.enqueueWaiting(ctx, repo, g, sys, sys.Root, "refresh", p.Receipt, "refresh", p.Scheme,
+				map[string]string{sys.Root: p.Receipt}, []string{"refresh " + p.Receipt}, nil)
+			if err != nil {
+				return err
+			}
+			p.Changes = append(p.Changes, name+" · 新等待计划 "+receipt)
+			continue
+		}
 		next := g.RevisionPlan(sys, sys.Root, "refresh "+p.Receipt, p.Scheme)
 		if prior != nil {
 			carryCycle(prior.Plan, &next, false)
@@ -88,7 +97,7 @@ func (l *systemLifecycle) supersede(ctx context.Context, repo repository.Reposit
 	if err != nil {
 		return nil, nil, err
 	}
-	live := old.Loop != nil && old.Loop.State == "syncing"
+	live := old.Loop != nil && (old.Loop.State == "syncing" || old.Loop.State == "waiting")
 	var runs []int64
 	for j := range old.Stages {
 		s := &old.Stages[j]

@@ -16,11 +16,19 @@ import (
 
 // Event 事件（短生命周期数据，非文档对象；event.md §3 结构的进程内投影）。
 type Event struct {
-	Ref        string `json:"ref,omitempty"`
-	Action     string `json:"action,omitempty"`
-	Revision   string `json:"revision,omitempty"`
-	DocType    string `json:"docType,omitempty"` // Declared by the committed document, never by the request envelope.
+	Ref      string `json:"ref,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Revision string `json:"revision,omitempty"`
+	DocType  string `json:"docType,omitempty"` // Declared by the committed document, never by the request envelope.
+	// DocStatus is the committed document status (active|reference|disabled).
+	// Reference/disabled documents keep their event, index and version but do
+	// not create or enqueue a system ChangePlan.
+	DocStatus  string `json:"docStatus,omitempty"`
+	DocScope   string `json:"docScope,omitempty"`
 	ChangePlan string `json:"changePlan,omitempty"`
+	// DeferPlan marks a member of an explicit batch: the event still updates
+	// indexes, but the lifecycle planner groups the batch into one plan.
+	DeferPlan bool `json:"-"`
 
 	ID       string
 	Type     string

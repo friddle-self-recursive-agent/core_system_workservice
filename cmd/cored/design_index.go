@@ -14,7 +14,9 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
 )
 
 // designIndexSource docrepo.Set 的 contextidx.DesignSource 适配（窄口、零反向依赖）。
@@ -48,6 +50,40 @@ func (a designIndexSource) Read(repo, path string) ([]byte, error) {
 // Disabled 停用态（侧车 disabled: true）——停用文档不进 RAG 索引，恢复后经事件跟随路重新并入。
 func (a designIndexSource) Disabled(repo, path string) (bool, error) {
 	return a.set.Disabled(repo, path)
+}
+
+// Status exposes the committed document status to the context index so
+// reference documents are marked reference-only and disabled ones are skipped.
+func (a designIndexSource) Status(repo, path string) (string, error) {
+	d, err := a.set.Read(repo, path)
+	if err != nil {
+		if errors.Is(err, docrepo.ErrNotFound) {
+			return docstatus.Active, fs.ErrNotExist
+		}
+		return "", err
+	}
+	docType, _, _ := yamldoc.DocumentClass(d.Content)
+	sidecar := ""
+	if side, err := a.set.ReadSidecar(repo, path+".metadatainfo"); err == nil && side != nil {
+		sidecar = side.ContentStr
+	}
+	return docstatus.Effective(docType, sidecar), nil
+}
+
+func (a designIndexSource) Environments(repo, path string) []string {
+	d, err := a.set.ReadSidecar(repo, path+".metadatainfo")
+	if err != nil || d == nil {
+		return nil
+	}
+	return repository.SidecarEnvironments(d.ContentStr)
+}
+
+func (a designIndexSource) DocScope(repo, path string) string {
+	d, err := a.set.ReadSidecar(repo, path+".metadatainfo")
+	if err != nil || d == nil {
+		return ""
+	}
+	return repository.SidecarDocScope(d.ContentStr)
 }
 
 func (a designIndexSource) ReadTags(repo, path string) []contextidx.Tag {

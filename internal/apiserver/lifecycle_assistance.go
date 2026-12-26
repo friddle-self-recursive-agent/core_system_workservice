@@ -20,6 +20,7 @@ import (
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -132,6 +133,7 @@ func (l *systemLifecycle) resolveAssistanceLocked(ctx context.Context) ([]assist
 					continue // already recorded
 				}
 				p := g.DependingPlan(sys, deps, version, "assistance")
+				l.attachAssistanceReport(ctx, &p, sys, "depending", deps)
 				receipt, err := writeAssistancePlan(ctx, repo, &p, sys.Scope, "assistance")
 				if err != nil {
 					return out, err
@@ -144,6 +146,7 @@ func (l *systemLifecycle) resolveAssistanceLocked(ctx context.Context) ([]assist
 				resolved = sys.AssistVersion
 			}
 			p := g.ResumeAssistPlan(sys, resolved, "assistance")
+			l.attachAssistanceReport(ctx, &p, sys, "resume", sys.AssistDependsOn)
 			receipt, err := writeAssistancePlan(ctx, repo, &p, sys.Scope, "assistance")
 			if err != nil {
 				return out, err
@@ -155,6 +158,7 @@ func (l *systemLifecycle) resolveAssistanceLocked(ctx context.Context) ([]assist
 			}
 			version := lc.DependencyVersion(deps)
 			p := g.DependingPlan(sys, deps, version, "assistance")
+			l.attachAssistanceReport(ctx, &p, sys, "depending", deps)
 			receipt, err := writeAssistancePlan(ctx, repo, &p, sys.Scope, "assistance")
 			if err != nil {
 				return out, err
@@ -163,6 +167,36 @@ func (l *systemLifecycle) resolveAssistanceLocked(ctx context.Context) ([]assist
 		}
 	}
 	return out, nil
+}
+
+// attachAssistanceReport records the runtime AssistantReport evidence linked to
+// the depending/resume ChangePlan (state changes always have a report).
+func (l *systemLifecycle) attachAssistanceReport(ctx context.Context, p *lc.Plan, sys lc.System, action string, deps []assistance.Dependency) {
+	if p == nil || p.Loop == nil {
+		return
+	}
+	receipt := lc.ID(p.Record(sys.Scope, 0))
+	p.Receipt = receipt
+	evidence := make([]string, 0, len(deps))
+	source := ""
+	for _, d := range deps {
+		if d.Report != "" {
+			evidence = append(evidence, d.Report)
+		}
+		if source == "" {
+			source = d.System
+		}
+	}
+	summary := fmt.Sprintf("%s：%s", sys.Name, action)
+	if len(deps) > 0 {
+		summary = fmt.Sprintf("%s %s ← %s（v%d）", sys.Name, action, deps[0].System, lc.DependencyVersion(deps))
+	}
+	ref := l.recordReport(ctx, report.Spec{
+		Type: report.TypeAssistant, System: sys.Name, Target: sys.Root, Source: source,
+		Plan: receipt, Loop: p.Loop.State, Action: action, Outcome: action,
+		Summary: summary, Evidence: evidence,
+	})
+	p.Reports = appendUniqueRef(p.Reports, ref)
 }
 
 func writeAssistancePlan(ctx context.Context, repo repository.Repository, p *lc.Plan, scope, reason string) (string, error) {

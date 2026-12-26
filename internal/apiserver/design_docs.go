@@ -18,10 +18,13 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
@@ -46,10 +49,14 @@ func draftDocKey(repo, path string) (kind, scope, name string) {
 
 // designDocRepos 设计文档清单投影：{count, repos:[{name, files:[{path,sha}]}], docs:[…]}。
 // docs=扁平行集（树渲染直吃的第二种投影，与 repos 同源同轮——零二次拉取）。
-func designDocRepos(files []docrepo.File) ([]map[string]any, []map[string]any) {
+func designDocRepos(files []docrepo.File, states ...map[string]docstatus.Snapshot) ([]map[string]any, []map[string]any) {
 	byRepo := map[string][]map[string]any{}
 	var order []string
 	docs := make([]map[string]any, 0, len(files))
+	var state map[string]docstatus.Snapshot
+	if len(states) > 0 {
+		state = states[0]
+	}
 	for _, f := range files {
 		if _, ok := byRepo[f.Repo]; !ok {
 			byRepo[f.Repo] = []map[string]any{}
@@ -57,6 +64,34 @@ func designDocRepos(files []docrepo.File) ([]map[string]any, []map[string]any) {
 		}
 		row := map[string]any{"path": f.Path, "sha": f.Sha}
 		doc := map[string]any{"repo": f.Repo, "path": f.Path, "sha": f.Sha}
+		if snap, ok := state[designStateKey(f.Repo, f.Path)]; ok {
+			for _, target := range []map[string]any{row, doc} {
+				target["status"] = snap.Status
+				target["effectiveStatus"] = snap.EffectiveStatus
+				if snap.BaseStatus != "" {
+					target["baseStatus"] = snap.BaseStatus
+				}
+				target["version"] = snap.Version
+				if snap.Draft {
+					target["draft"] = true
+					if snap.DraftUpdatedAt != "" {
+						target["draftUpdatedAt"] = snap.DraftUpdatedAt
+					}
+				}
+				if snap.DocScope != "" {
+					target["docScope"] = snap.DocScope
+				}
+				if len(snap.Environments) > 0 {
+					target["environments"] = snap.Environments
+				}
+				if snap.ReferenceOnly {
+					target["referenceOnly"] = true
+				}
+				if snap.Disabled {
+					target["disabled"] = true
+				}
+			}
+		}
 		if f.Repo == builtinDesignRepo && !f.BuiltinEditable {
 			row["readOnly"], doc["readOnly"] = true, true
 		}
@@ -141,8 +176,8 @@ type designLifecycleRequest struct {
 	Action       string          `json:"action"` // disable | enable | delete（DELETE 路由恒为 delete）
 	Repo         string          `json:"repo"`
 	Path         string          `json:"path"`
-	BaseSha      string          `json:"baseSha"` // 必填：打开时读到的 HEAD 正文 blob sha（乐观锁）
-	Confirm      bool            `json:"confirm"` // delete 必填 true：物理删除不可恢复，须二次确认
+	BaseSha      string          `json:"baseSha"`         // 必填：打开时读到的 HEAD 正文 blob sha（乐观锁）
+	Confirm      bool            `json:"confirm"`         // delete 必填 true：物理删除不可恢复，须二次确认
 	Force        bool            `json:"force,omitempty"` // delete：已有引用时仍要删除（引用方未清理，显式担责）
 	FieldManager string          `json:"fieldManager"`
 	ReasonRef    string          `json:"reasonRef"`
@@ -370,6 +405,10 @@ func designApplyResult(res *docrepo.Result) map[string]any {
 // registerDesignDocRoutes 设计文档面路由注册（New() 内调用——路由表统一收口）。
 // objects 供第三段复盘账存储（SessionConfigStore——sqlite docs DB 后端才有；缺席=不回写只 Apply）。
 func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, logApproval func(opslog.ApprovalLog), chats ...*sessionchat.Service) {
+	registerDesignDocRoutesWithBatch(mux, designDocs, drafts, applyLog, objects, sch, logApproval, nil, chats...)
+}
+
+func registerDesignDocRoutesWithBatch(mux *http.ServeMux, designDocs DesignDocs, drafts DraftStaging, applyLog ApplyLogFace, objects ObjectSource, sch *scheme.Scheme, logApproval func(opslog.ApprovalLog), batchPlan func(context.Context, []eventbus.Event) []string, chats ...*sessionchat.Service) {
 	// #280 功能巡检核对面（异常/优化/失效分 scope 核对——先注册更具体的字面段路由，
 	// Go ServeMux 按最具体模式优先，不与 {repo}/{path...} 通配抢路）。
 	registerDesignInspectionRoutes(mux, designDocs, objects)
@@ -386,7 +425,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return
 		}
 		if query.Get("view") == "catalog" {
-			serveDesignCatalogue(w, r, designDocs, files, sch, readSystemFacets(r.Context(), objects, sch))
+			serveDesignCatalogue(w, r, designDocs, files, sch, readSystemFacets(r.Context(), objects, sch), drafts)
 			return
 		}
 		page, err := pagination.Parse(query, "design-docs")
@@ -418,7 +457,8 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		count := len(files)
 		files, next, more := pagination.Slice(files, page, func(file docrepo.File) string { return file.Repo + "\x00" + file.Path })
-		repos, docs := designDocRepos(files)
+		states := designCatalogStates(r.Context(), designDocs, drafts, files)
+		repos, docs := designDocRepos(files, states)
 		out := map[string]any{"count": count, "repos": repos, "docs": docs}
 		page.Add(out, docs, next, more)
 		writeJSON(w, http.StatusOK, out)
@@ -458,12 +498,18 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			serveDesignPDF(w, r, d, desc.Title)
 			return
 		}
+		sidecarContent := ""
+		if side, serr := designDocs.ReadSidecar(repo, path+".metadatainfo"); serr == nil && side != nil {
+			sidecarContent = side.ContentStr
+		}
+		snap := designSnapshotOfWithEnv(drafts, repo, path, desc.DocType, sidecarContent, d.Sha, desc.Environments)
 		out := map[string]any{
 			"repo": d.Repo, "path": d.Path, "sha": d.Sha, "bytes": d.Bytes, "content": d.ContentStr,
-			"docType": desc.DocType, "referenceOnly": scheme.IsReferenceDoc(desc.DocType), "system": desc.System, "system_group": desc.SystemGroup,
+			"docType": desc.DocType, "referenceOnly": snap.ReferenceOnly, "system": desc.System, "system_group": desc.SystemGroup,
 			"title": desc.Title, "tagRelevanceDefault": sch.TagRelevanceDefault(),
 			"documentRefFields": sch.DocumentRefFields(defaultDocRefFields()),
 		}
+		snap.Apply(out)
 		if d.Repo == builtinDesignRepo {
 			out["source"] = "builtin"
 			out["readOnly"] = !d.BuiltinEditable
@@ -480,10 +526,6 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		if side, serr := designDocs.ReadSidecar(repo, path+".metadatainfo"); serr == nil {
 			if meta, ok := repository.ReadSidecarMetadata(side.ContentStr); ok {
 				out["meta"] = meta
-			}
-			// 停用态显式投影（直链可读：读面不拦停用文档，由页面提示「已停用」并给恢复入口）。
-			if repository.SidecarDisabled(side.ContentStr) {
-				out["disabled"] = true
 			}
 			// #335 provenance 区（侧车 metadata.labels 反查；缺席=不带 prov 键零编造）
 			if labels := repository.ParseSidecarLabels(side.ContentStr); len(labels) > 0 {
@@ -547,6 +589,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"kind": d.Kind, "repo": d.Scope, "path": d.Name, "baseSha": d.BaseSHA,
+			"status": "draft", "draftRevision": d.UpdatedAt.UTC().Format(time.RFC3339Nano),
 			"fieldManager": d.FieldManager, "reasonRef": d.ReasonRef,
 			"summary":   d.Summary, // LLM 中文小结（#51；缺席=空串，人可据此改稿再 apply）
 			"createdAt": d.CreatedAt.UTC().Format(time.RFC3339Nano),
@@ -624,9 +667,14 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			writeDraftErr(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"resource": docrepo.ObjectKey(req.Repo, req.Path), "action": "staged", "updatedAt": d.UpdatedAt.UTC().Format(time.RFC3339Nano),
-		})
+		out := map[string]any{
+			"resource": docrepo.ObjectKey(req.Repo, req.Path), "action": "staged", "status": "draft",
+			"updatedAt": d.UpdatedAt.UTC().Format(time.RFC3339Nano),
+		}
+		if warning := docrepo.SelfStatusWarning([]byte(req.Content)); warning != "" {
+			out["warnings"] = []string{warning}
+		}
+		writeJSON(w, http.StatusOK, out)
 	})
 	// 弃稿（写面门控；幂等 404）。
 	mux.HandleFunc("DELETE /v1/design-docs/draft/{repo}/{path...}", func(w http.ResponseWriter, r *http.Request) {
@@ -792,16 +840,37 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			return http.StatusBadRequest, map[string]any{"error": "触发源 provenance 形态非法: " + err.Error()}
 		}
 		sub := subjectFrom(r, req.Subject)
+		batch := designBatchOf(r.Context())
 		res, err := designDocs.Apply(r.Context(), docrepo.ApplyRequest{
 			Repo: req.Repo, Path: req.Path, BaseSha: req.BaseSha, Content: content,
 			FieldManager: req.FieldManager, ReasonRef: req.ReasonRef, DryRun: req.DryRun,
-			Subject: sub, Provenance: prov,
+			Subject: sub, Provenance: prov, DeferPlan: batch != nil && batch.DeferPlan,
 		})
 		if err != nil {
 			return designDocError(err)
 		}
-		// #335 触发源落侧车 metadata.labels（dry-run 零副作用不写；先于 session 回写）。
-		if !req.DryRun {
+		if !req.DryRun && batch != nil && res.Event != nil {
+			batch.Events = append(batch.Events, *res.Event)
+		}
+		// Runtime DiffReport: every committed apply produces a report describing
+		// the change relative to the previously effective version. It has no
+		// document status; the ChangePlan references it as evidence.
+		diffReportRef := ""
+		if !req.DryRun && res.Action != "noop" && res.Action != "dry-run" {
+			if writer := reportWriterOf(objects); writer != nil {
+				reportCtx := repository.WithDocumentAccess(r.Context(), "apply:report", func(_, a string) bool { return a == "read" || a == "write" })
+				if ref, derr := report.RecordDiff(reportCtx, writer, report.DiffInput{
+					Repo: req.Repo, Path: req.Path, Action: res.Action,
+					FromSha: res.PreviousSha, ToSha: res.Sha,
+					Old: res.PreviousContent, New: res.NewContent,
+					ReasonRef: req.ReasonRef, Source: req.FieldManager,
+				}); derr != nil {
+					log.Printf("[apiserver] DiffReport 记录失败 %s/%s: %v", req.Repo, req.Path, derr)
+				} else {
+					diffReportRef = ref
+				}
+			}
+			// #335 触发源落侧车 metadata.labels（dry-run 零副作用不写；先于 session 回写）。
 			provenanceWriteback(r.Context(), designDocs, req.Repo, req.Path, prov, sub)
 		}
 		// rule 6「apply 后清空」：create/update/noop 都算确认消费（dry-run 不清稿）。
@@ -818,6 +887,12 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 			}
 		}
 		out := designApplyResult(res)
+		if len(res.Warnings) > 0 {
+			out["warnings"] = res.Warnings
+		}
+		if diffReportRef != "" {
+			out["diffReport"] = diffReportRef
+		}
 		if req.PreviewSeq != nil {
 			out["previewSeq"] = *req.PreviewSeq
 		}
@@ -858,7 +933,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		refs := collectDesignDocReferences(r.Context(), designDocs, objects, sch, repo, docPath)
 		writeJSON(w, http.StatusOK, map[string]any{"repo": repo, "path": docPath, "documents": refs.Documents, "objects": refs.Objects})
 	})
-	mux.HandleFunc("POST /v1/design-docs/apply-batch", designBatchHandler(applyOne, logApproval))
+	mux.HandleFunc("POST /v1/design-docs/apply-batch", designBatchHandler(applyOne, logApproval, batchPlan))
 	mux.HandleFunc("POST /v1/design-docs/apply", func(w http.ResponseWriter, r *http.Request) {
 		var req designApplyRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
@@ -876,7 +951,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		}
 		action := strings.TrimSpace(req.Action)
 		if !docrepo.LifecycleAction(action) {
-			return http.StatusBadRequest, map[string]any{"error": "action 须为 disable | enable | delete"}
+			return http.StatusBadRequest, map[string]any{"error": "action 须为 disable | enable | delete | reference | active"}
 		}
 		if req.Repo == "" || req.Path == "" {
 			return http.StatusBadRequest, map[string]any{"error": "repo 与 path 必填"}
@@ -912,7 +987,7 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		if action == docrepo.ActionDelete && !req.DryRun && !req.Force && len(refs.Documents)+len(refs.Objects) > 0 {
 			// 仍有对象或文档指向它：先清理引用再删，或显式 force 担责。
 			return http.StatusConflict, withReferences(map[string]any{
-				"error": fmt.Sprintf("仍有 %d 篇文档、%d 个对象引用该文档，请先更新引用后再删除；确认忽略时携带 force=true", len(refs.Documents), len(refs.Objects)),
+				"error":      fmt.Sprintf("仍有 %d 篇文档、%d 个对象引用该文档，请先更新引用后再删除；确认忽略时携带 force=true", len(refs.Documents), len(refs.Objects)),
 				"needsForce": true, "resource": resource,
 			})
 		}
@@ -936,6 +1011,9 @@ func registerDesignDocRoutes(mux *http.ServeMux, designDocs DesignDocs, drafts D
 		out["resource"] = resource
 		out["dryRun"] = req.DryRun
 		out["sidecar"] = res.Sidecar
+		if res.DocStatus != "" {
+			out["docStatus"] = res.DocStatus
+		}
 		if action == docrepo.ActionDelete && req.Force && len(refs.Documents)+len(refs.Objects) > 0 {
 			out["forced"] = true
 		}

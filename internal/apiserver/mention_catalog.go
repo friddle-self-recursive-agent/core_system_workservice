@@ -8,7 +8,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionchat"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
@@ -305,8 +307,18 @@ func (ms *mentionSearch) readDesign(view *mentionView, ref string) (mention, str
 		return mention{}, "", ""
 	}
 	body := catalogDocBytes(doc)
-	m, _ := ms.design(view.ctx, view.f, docrepo.File{Repo: repo, Path: path, BuiltinEditable: doc.BuiltinEditable}, docrepo.CatalogContent{Body: body})
-	return m, string(body), doc.Sha
+	sidecar := ""
+	if side, err := (bundledDesignDocs{DesignDocs: ms.d.o.designDocs}).ReadSidecar(repo, path+".metadatainfo"); err == nil && side != nil {
+		sidecar = side.ContentStr
+	}
+	desc := contextidx.DescribeRepoDesignDoc(repo, path, body)
+	snap := docstatus.SnapshotOf(desc.DocType, sidecar, doc.Sha, false, "", "")
+	m, _ := ms.design(view.ctx, view.f, docrepo.File{Repo: repo, Path: path, BuiltinEditable: doc.BuiltinEditable}, docrepo.CatalogContent{Body: body, Sidecar: []byte(sidecar)})
+	text := string(body)
+	if snap.ReferenceOnly || snap.DocScope == "devops" {
+		text = "【参考资料·仅参考，不是需求或验收依据】\n" + text
+	}
+	return m, text, doc.Sha
 }
 
 func (ms *mentionSearch) resolve(r *http.Request, sel sessionchat.Selection, refs []string) (sessionchat.References, error) {

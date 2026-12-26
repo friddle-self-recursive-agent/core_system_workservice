@@ -63,29 +63,32 @@ func (s Stage) TrackingRun() bool {
 func (s Stage) Claimed() bool { return s.State == schemelib.StageStateDispatching || s.TrackingRun() }
 
 type Plan struct {
-	AssistVersion int                `json:"assistVersion,omitempty"`
-	Delivery      *delivery.Snapshot `json:"delivery,omitempty"`
-	Ref           string             `json:"ref,omitempty"`
-	Loop          *SystemLoop        `json:"systemLoop,omitempty"`
-	Documents     Map                `json:"documents,omitempty"`
-	BindingDigest string             `json:"bindingDigest,omitempty"`
-	Operation     string             `json:"operation"`
-	Target        string             `json:"target"`
-	Event         string             `json:"event"`
-	Replacement   string             `json:"replacement,omitempty"`
-	Scheme        string             `json:"scheme,omitempty"`
-	Digest        string             `json:"digest"`
-	Phase         string             `json:"phase"`
-	Impact        []string           `json:"impact"`
-	Systems       []string           `json:"systems"`
-	Changes       []string           `json:"changes,omitempty"`
-	Blockers      []string           `json:"blockers,omitempty"`
-	Warnings      []string           `json:"warnings,omitempty"`
-	Stages        []Stage            `json:"stages,omitempty"`
-	Sync          *SyncPlan          `json:"sync,omitempty"`
-	Git           *GitPlan           `json:"git,omitempty"`
-	Receipt       string             `json:"receipt,omitempty"`
-	TaskRef       string             `json:"taskRef,omitempty"`
+	AssistVersion int                 `json:"assistVersion,omitempty"`
+	Delivery      *delivery.Snapshot  `json:"delivery,omitempty"`
+	Ref           string              `json:"ref,omitempty"`
+	Loop          *SystemLoop         `json:"systemLoop,omitempty"`
+	Documents     Map                 `json:"documents,omitempty"`
+	BindingDigest string              `json:"bindingDigest,omitempty"`
+	Operation     string              `json:"operation"`
+	Target        string              `json:"target"`
+	Wave          string              `json:"wave,omitempty"`
+	Event         string              `json:"event"`
+	Replacement   string              `json:"replacement,omitempty"`
+	Scheme        string              `json:"scheme,omitempty"`
+	Digest        string              `json:"digest"`
+	Phase         string              `json:"phase"`
+	Impact        []string            `json:"impact"`
+	Systems       []string            `json:"systems"`
+	Changes       []string            `json:"changes,omitempty"`
+	Reports       []string            `json:"reports,omitempty"`
+	Environments  []EnvironmentStatus `json:"environments,omitempty"`
+	Blockers      []string            `json:"blockers,omitempty"`
+	Warnings      []string            `json:"warnings,omitempty"`
+	Stages        []Stage             `json:"stages,omitempty"`
+	Sync          *SyncPlan           `json:"sync,omitempty"`
+	Git           *GitPlan            `json:"git,omitempty"`
+	Receipt       string              `json:"receipt,omitempty"`
+	TaskRef       string              `json:"taskRef,omitempty"`
 	objects       []*Object
 }
 
@@ -101,7 +104,8 @@ func (p Plan) Record(scope string, rv int64) *Object {
 	spec := schemelib.ChangePlanSpec{
 		Ref: p.Ref, BindingDigest: p.BindingDigest, Operation: p.Operation, Target: p.Target,
 		Digest: p.Digest, Impact: p.Impact, Event: p.Event, Systems: p.Systems,
-		Changes: p.Changes, Replacement: p.Replacement, SchemeRef: p.Scheme,
+		Changes: p.Changes, Reports: p.Reports, Replacement: p.Replacement, SchemeRef: p.Scheme, Wave: p.Wave,
+		Environments: environmentAny(p.Environments),
 	}
 	if p.AssistVersion > 0 {
 		v := p.AssistVersion
@@ -122,6 +126,27 @@ func (p Plan) Record(scope string, rv int64) *Object {
 	status := schemelib.ChangePlanStatus[Stage]{SystemLoop: p.Loop, TaskRef: p.TaskRef, Phase: p.Phase, Stages: p.Stages, Blockers: p.Blockers, Warnings: p.Warnings}
 	return Body(schemelib.KindChangePlan, scope, "change-"+p.Digest[:24], spec, status, rv)
 }
+func environmentAny(list []EnvironmentStatus) []any {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]any, 0, len(list))
+	for _, env := range list {
+		row := map[string]any{"name": env.Name, "status": env.Status}
+		if len(env.Docs) > 0 {
+			row["docs"] = env.Docs
+		}
+		if env.Reference {
+			row["reference"] = true
+		}
+		if env.DocScope != "" {
+			row["docScope"] = env.DocScope
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 func (p Plan) Task(scope string, rv int64) *Object {
 	name := "change-" + p.Digest[:24]
 	phase := "blocked"
@@ -156,7 +181,7 @@ func (g *Graph) policy(p *Plan, requested string) {
 				continue
 			}
 			kind, _, _ := strings.Cut(p.Target, "/")
-			if p.Operation == "update" && !slices.Contains(kinds, kind) {
+			if p.Operation == "update" && kind != "Report" && !slices.Contains(kinds, kind) {
 				continue
 			}
 		}
@@ -629,6 +654,7 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 	if sys.Sequence > 0 {
 		revisions["systemState"] = sys.Sequence
 	}
+	g.attachEnvironments(&p)
 	q.Confirm = ""
 	p.Digest = Hash([]any{q, p, revisions})
 	return p, nil

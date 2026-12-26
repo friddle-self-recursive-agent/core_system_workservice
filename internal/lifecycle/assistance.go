@@ -148,6 +148,7 @@ func (g *Graph) DependingPlan(sys System, deps []assistance.Dependency, version 
 		}
 	}
 	p.Loop = loop
+	g.attachEnvironments(&p)
 	p.Digest = Hash([]any{p.Operation, p.Target, p.Systems, p.Changes, p.Loop, deps})
 	return p
 }

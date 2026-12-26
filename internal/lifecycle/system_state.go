@@ -29,6 +29,11 @@ type SystemStatus struct {
 	Legacy          bool                    `json:"legacy,omitempty"`
 	AssistVersion   int                     `json:"assistVersion,omitempty"`
 	AssistDependsOn []assistance.Dependency `json:"assistDependsOn,omitempty"`
+	Environments    []EnvironmentStatus     `json:"environments,omitempty"`
+	Wave            string                  `json:"wave,omitempty"`
+	QueuePosition   int                     `json:"queuePosition,omitempty"`
+	QueuedRevisions int                     `json:"queuedRevisions,omitempty"`
+	LatestRevision  string                  `json:"latestRevision,omitempty"`
 }
 type DesignCycle struct {
 	Checks   []string `json:"checks"`
@@ -59,6 +64,13 @@ type SystemLoop struct {
 	RetryAt         string                  `json:"retryAt,omitempty" yaml:"retryAt,omitempty"`
 	AssistVersion   int                     `json:"assistVersion,omitempty" yaml:"assistVersion,omitempty"`
 	AssistDependsOn []assistance.Dependency `json:"assistDependsOn,omitempty" yaml:"assistDependsOn,omitempty"`
+	// Deterministic sync flow metadata: wave id, queue position, coalesced
+	// revision count and latest revision while a system waits for admission.
+	Wave            string `json:"wave,omitempty" yaml:"wave,omitempty"`
+	QueuePosition   int    `json:"queuePosition,omitempty" yaml:"queuePosition,omitempty"`
+	QueuedRevisions int    `json:"queuedRevisions,omitempty" yaml:"queuedRevisions,omitempty"`
+	LatestRevision  string `json:"latestRevision,omitempty" yaml:"latestRevision,omitempty"`
+	QueuedAt        string `json:"queuedAt,omitempty" yaml:"queuedAt,omitempty"`
 }
 
 // RetryDelay is how much longer the system waits before its next dispatch.
@@ -87,7 +99,9 @@ func (s *SystemStatus) Observe(name string, p Plan) {
 		return
 	}
 	*s = SystemStatus{State: a.State, Reason: a.Reason, Sequence: a.Sequence, Receipt: p.Receipt, PlanPhase: p.Phase,
-		AssistVersion: a.AssistVersion, AssistDependsOn: append([]assistance.Dependency(nil), a.AssistDependsOn...)}
+		AssistVersion: a.AssistVersion, AssistDependsOn: append([]assistance.Dependency(nil), a.AssistDependsOn...),
+		Environments: append([]EnvironmentStatus(nil), p.Environments...),
+		Wave:         a.Wave, QueuePosition: a.QueuePosition, QueuedRevisions: a.QueuedRevisions, LatestRevision: a.LatestRevision}
 	if p.AssistVersion > s.AssistVersion {
 		s.AssistVersion = p.AssistVersion
 	}
@@ -233,6 +247,7 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 func (g *Graph) RevisionPlan(sys System, target, version string, selectedScheme string) Plan {
 	p := Plan{Operation: "update", Scheme: selectedScheme, Target: target, Event: schemelib.EventTypeSystemChannel, Phase: schemelib.ChangePhaseNeedsReview, Systems: []string{sys.Name}, Changes: []string{target + " @ " + version}, Impact: g.Impact(target)}
 	g.configureLoop(&p, sys, "syncing")
+	g.attachEnvironments(&p)
 	p.Digest = Hash(p)
 	return p
 }

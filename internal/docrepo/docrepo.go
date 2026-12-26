@@ -36,10 +36,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/yamldoc"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
 
@@ -540,6 +542,9 @@ type ApplyRequest struct {
 	Provenance Provenance
 	DryRun     bool                // 零副作用预检（与实际执行同闸门）
 	Subject    *permission.Subject // 请求级主体（nil=ErrNoEngine 侧兜底拒绝——HTTP 匿名不享受本地信任）
+	// DeferPlan marks a batch member: event still updates indexes/audit, but
+	// the lifecycle planner groups the batch into one consolidated ChangePlan.
+	DeferPlan bool
 }
 
 // Result 一次 Apply 的结果（commit 仅真实入库时在册；noop/dry-run=nil）。
@@ -551,6 +556,14 @@ type Result struct {
 	Event      *eventbus.Event
 	// Sidecar 生命周期面：动作执行时该文档是否带元数据侧车（删除预览/回执用）。
 	Sidecar bool
+	// DocStatus is the effective status carried by the emitted event.
+	DocStatus string
+	// PreviousSha/PreviousContent/NewContent 供调用方生成 runtime DiffReport。
+	PreviousSha     string
+	PreviousContent []byte
+	NewContent      []byte
+	// Warnings 非阻断提示（例如正文自述状态）。
+	Warnings []string
 }
 
 // Apply 设计文档写路径三检查（白名单→lint→乐观锁）→ git commit。幂等：同内容重入=noop
@@ -707,19 +720,41 @@ func (s *Set) applyLocked(ctx context.Context, req ApplyRequest, validate func(r
 			commit = &Commit{Sha: parts[0], Subject: parts[1], At: at}
 		}
 	}
-	return s.committed(req, action, newSha, commit, 0, docType)
+	_, sidecar, _ := s.headFile(r, req.Path+".metadatainfo")
+	statusSidecar := sidecar
+	if strings.HasSuffix(req.Path, ".metadatainfo") {
+		// Sidecar writes inherit the owning document's class and the written
+		// sidecar state so reference/disabled documents never trigger sync.
+		ownerPath := strings.TrimSuffix(req.Path, ".metadatainfo")
+		if _, ownerBody, oerr := s.headFile(r, ownerPath); oerr == nil && len(ownerBody) > 0 {
+			if ownerType, _, _ := yamldoc.DocumentClass(ownerBody); ownerType != "" {
+				docType = ownerType
+			}
+		}
+		statusSidecar = req.Content
+	}
+	docStatus := docstatus.Effective(docType, string(statusSidecar))
+	docScope := repository.SidecarDocScope(string(statusSidecar))
+	res, err := s.committed(req, action, newSha, commit, 0, docType, docStatus, docScope)
+	if err == nil && res != nil {
+		res.PreviousSha, res.PreviousContent, res.NewContent = curSha, curContent, req.Content
+		if w := SelfStatusWarning(req.Content); w != "" {
+			res.Warnings = append(res.Warnings, w)
+		}
+	}
+	return res, err
 }
-func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64, docType string) (*Result, error) {
+func (s *Set) committed(req ApplyRequest, action, newSha string, commit *Commit, rv int64, docType, docStatus, docScope string) (*Result, error) {
 	dep := s.deps
 	s.audit(dep, req, rv, "ok", "", req.Subject)
-	res := &Result{Action: action, Sha: newSha, Commit: commit}
+	res := &Result{Action: action, Sha: newSha, Commit: commit, DocStatus: docStatus}
 	// SystemChannel 必发（apply.md rule 1 同语义；事件主干零旁路——三段 involved=DesignDoc/<repo>/<path>）。
 	if dep.Bus != nil {
 		res.Event = &eventbus.Event{
-			DocType: docType,
-			Type:    schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
+			DocType: docType, DocStatus: docStatus, DocScope: docScope,
+			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: newSha, Action: action, Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("apply:%s:%s", ObjectKey(req.Repo, req.Path), newSha),
-			Level:    "info",
+			Level:    "info", DeferPlan: req.DeferPlan,
 		}
 	}
 	return res, nil

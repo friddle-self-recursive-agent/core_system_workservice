@@ -271,8 +271,9 @@ type options struct {
 	providerProbe       ProviderProbe
 	modelListCLI        ModelListCLI
 	probeContext        context.Context
-	manualRun           ManualRunFace     // 人工触发 run（POST /v1/workflows/{name}/runs；nil=路由不注册）
-	runMemo             *workflow.RunMemo // #278 run 上下文账（计划项编辑后 planItems 同轮覆写；nil=只落文档库）
+	manualRun           ManualRunFace                                    // 人工触发 run（POST /v1/workflows/{name}/runs；nil=路由不注册）
+	designBatchPlan     func(context.Context, []eventbus.Event) []string // 批量文档收敛：一组事件 → 单一合并计划输入
+	runMemo             *workflow.RunMemo                                // #278 run 上下文账（计划项编辑后 planItems 同轮覆写；nil=只落文档库）
 	// #169 builtin-user-system 基础协议三面：Ledger=登录/绑定/偏好判定+会话账本；
 	// store=文档面入库（UserBinding/NotificationPreference/User.lastSeen + 事件发布）；
 	// refs=登录凭据期望集解析（User.auth.tokenRefs 现读）；me=主体投影（display/roles）。

@@ -13,10 +13,12 @@ import (
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/providerhealth"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
@@ -56,6 +58,11 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		return
 	}
 	l := &systemLifecycle{deps: d}
+	if d.o != nil {
+		d.o.designBatchPlan = func(ctx context.Context, events []eventbus.Event) []string {
+			return l.batchPlan(ctx, events)
+		}
+	}
 	if engine, ok := d.applier.(*apply.Engine); ok && engine != nil {
 		engine.SetSpecSemantics(schemelib.KindAssistantReport, assistance.Validator(d.objects, d.sch))
 		engine.ObjectPolicy = l.assistantReportPolicy
@@ -107,6 +114,8 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/system/lifecycle/advance", l.advance)
 	mux.HandleFunc("POST /v1/system/lifecycle/worker-failure", l.workerFailure)
 	mux.HandleFunc("POST /v1/system/lifecycle/assistant-report", l.assistantReport)
+	mux.HandleFunc("POST /v1/system/lifecycle/report", l.reportIntake)
+	mux.HandleFunc("POST /v1/system/lifecycle/schedule", l.schedule)
 	mux.HandleFunc("POST /v1/system/lifecycle/edit-access", l.editAccess)
 	if d.o.chat != nil {
 		d.o.chat.Lifecycle = func(r *http.Request, q lc.Request) (string, error) {
@@ -363,6 +372,21 @@ func (l *systemLifecycle) run(r *http.Request, q lc.Request) (lc.Plan, error) {
 	if err := l.emit(p.Event, p.Receipt, p.Digest); err != nil {
 		p.Warnings = append(p.Warnings, err.Error())
 	}
+	// Every confirmed state transition leaves one runtime report linked to the
+	// ChangePlan (plan orchestration only references the report).
+	if p.Loop != nil && p.Receipt != "" {
+		typ := report.TypeState
+		if p.Loop.State == "insync" || p.Phase == schemelib.ChangePhaseDocumentsSynced || p.Phase == schemelib.ChangePhasePublished {
+			typ = report.TypeConvergence
+		}
+		if ref := l.recordReport(ctx, report.Spec{
+			Type: typ, System: p.Loop.System, Target: p.Target, Action: "state:" + p.Operation,
+			Plan: p.Receipt, Loop: p.Loop.State, Revision: p.Digest, Outcome: p.Loop.State,
+			Summary: fmt.Sprintf("系统状态：%s → %s", p.Loop.From, p.Loop.State), Evidence: []string{p.Receipt},
+		}); ref != "" {
+			p.Reports = appendUniqueRef(p.Reports, ref)
+		}
+	}
 	if q.Task {
 		task := p.Task(scope, 0)
 		if _, _, err = repo.Write(ctx, task, "lifecycle:"+sub.ID(), p.Receipt); err != nil {
@@ -428,8 +452,16 @@ func (l *systemLifecycle) channel(e eventbus.Event) string {
 	}
 	// Keep the DocApply receipt and index notification, without planning or
 	// appending a pending revision to a running loop. Use the event's committed
-	// type even if HEAD has advanced when an event is replayed.
-	if (kind == "DesignDoc" || kind == schemelib.KindDoc) && scheme.IsReferenceDoc(e.DocType) {
+	// type/status even if HEAD has advanced when an event is replayed.
+	// Reference status (sidecar or legacy docType ReferenceDoc) and disabled
+	// documents never trigger a system ChangePlan; switching back to active
+	// emits another event that does trigger one.
+	if kind == "DesignDoc" || kind == schemelib.KindDoc {
+		if e.DocStatus == docstatus.Reference || e.DocStatus == docstatus.Disabled || e.DocScope == "devops" || scheme.IsReferenceDoc(e.DocType) {
+			return ""
+		}
+	}
+	if e.DeferPlan {
 		return ""
 	}
 	if isProviderObservation(e) || !scheme.SystemInput(kind) {
@@ -437,7 +469,7 @@ func (l *systemLifecycle) channel(e eventbus.Event) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ctx = repository.WithDocumentAccess(ctx, "cored-change", func(_, a string) bool { return a == "read" })
+	ctx = repository.WithDocumentAccess(ctx, "cored-change", func(_, a string) bool { return a == "read" || a == "write" })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	g, err := l.graph(ctx)
@@ -452,10 +484,47 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 	if !ok {
 		return "对象库只读"
 	}
-	key := g.ResolveSystem(lc.SystemOf(e.Involved), l.sch)
-	names := g.SystemsFor(g.Impact(e.Involved))
-	if key != "" && key != "global" && key != "builtin" {
-		names = append([]string{key}, names...)
+	kind, _, _ := strings.Cut(e.Involved, "/")
+	involved, revision, action, ref := e.Involved, e.Revision, e.Action, e.Ref
+	reportRef := reportEventRef(e)
+	var names []string
+	var spec report.Spec
+	isReport := kind == report.Kind
+	if isReport {
+		obj := g.Object(e.Involved)
+		if obj == nil {
+			return ""
+		}
+		parsed, valid := report.Object(obj)
+		if !valid {
+			return ""
+		}
+		spec = parsed
+		if !drivingReport(spec.Type) {
+			l.attachPlanReport(ctx, spec, e.Involved)
+			return ""
+		}
+		names = reportSystems(g, spec)
+		if len(names) == 0 {
+			return ""
+		}
+		involved = spec.Target
+		if involved == "" {
+			involved = e.Involved
+		}
+		revision = spec.Revision
+		if revision == "" {
+			revision = spec.Summary
+		}
+		action = "report:" + spec.Type
+		ref = e.Involved
+		reportRef = e.Involved
+	} else {
+		key := g.ResolveSystem(lc.SystemOf(e.Involved), l.sch)
+		names = g.SystemsFor(g.Impact(e.Involved))
+		if key != "" && key != "global" && key != "builtin" {
+			names = append([]string{key}, names...)
+		}
 	}
 	seen := map[string]bool{}
 	first := ""
@@ -469,12 +538,18 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 		if !ok || sys.Source != schemelib.KindServiceDesc {
 			continue
 		}
+		baseRefs := []string{}
+		if reportRef != "" {
+			baseRefs = append(baseRefs, reportRef)
+		}
 		rule, _ := scheme.SystemRule(sys.State)
 		// A state may opt into replanning on a committed revision ("retry").
 		// Without a new revision nothing restarts, so a failure cannot loop.
+		policy := g.SyncFlowPolicy(name)
 		switch rule.OnChange {
 		case "queue":
-			for _, entry := range g.Plans {
+			for i := range g.Plans {
+				entry := g.Plans[i]
 				if entry.Receipt != sys.Receipt {
 					continue
 				}
@@ -482,9 +557,18 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 				if a.Pending == nil {
 					a.Pending = map[string]string{}
 				}
-				a.Pending[e.Involved] = e.Ref
+				a.Pending[involved] = ref
 				a.PendingDiff = g.DeliveryChanges(entry.Plan, sys)
-				if _, _, err := repo.Write(ctx, entry.Record(sys.Scope, entry.Revision), "system-channel", e.Ref); err != nil {
+				a.LatestRevision = revision
+				a.QueuedRevisions = len(a.Pending)
+				if a.State == "waiting" {
+					changeText := action + " " + involved + " @ " + revision
+					entry.Plan.Changes = appendUniqueString(entry.Plan.Changes, changeText)
+				}
+				stateRef := l.stateReport(ctx, name, involved, action, revision, a.State, "queued",
+					fmt.Sprintf("新修订排队：%s @ %s", involved, revision), baseRefs...)
+				entry.Plan.Reports = appendUniqueRef(entry.Plan.Reports, append(baseRefs, stateRef)...)
+				if _, _, err := repo.Write(ctx, entry.Record(sys.Scope, entry.Revision), "system-channel", ref); err != nil {
 					return "新版本排队失败"
 				}
 				if first == "" {
@@ -493,7 +577,18 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 				break
 			}
 		case "plan", "retry":
-			plan := g.RevisionPlan(sys, e.Involved, e.Action+" "+e.Revision, "")
+			if policy != nil && policy.EnabledPolicy() {
+				receipt, err := l.enqueueWaiting(ctx, repo, g, sys, involved, action, revision, "update", "",
+					map[string]string{involved: ref}, []string{action + " " + involved + " @ " + revision}, baseRefs)
+				if err != nil {
+					return "无法保存等待队列"
+				}
+				if first == "" {
+					first = receipt
+				}
+				continue
+			}
+			plan := g.RevisionPlan(sys, involved, action+" "+revision, "")
 			for _, prior := range g.Plans {
 				if prior.Receipt == sys.Receipt && prior.Loop != nil && prior.Loop.Cycle != nil {
 					carryCycle(prior.Plan, &plan, false)
@@ -502,9 +597,11 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 					break
 				}
 			}
-			plan.Ref = e.Ref
+			plan.Ref = ref
 			plan.Loop.Actor = "system-channel"
+			outcome := "planned"
 			if len(plan.Blockers) > 0 {
+				outcome = "blocked"
 				if sys.Legacy && !g.HasPolicy(sys) {
 					// Preserve existing service availability until migration. The blocked
 					// review receipt still records each change and the missing bindings.
@@ -512,11 +609,19 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 					plan.Loop = nil
 				} else {
 					plan.MarkFailed(strings.Join(plan.Blockers, "；"))
+					outcome = "failed"
 				}
 			}
+			loopState := "syncing"
+			if plan.Loop != nil {
+				loopState = plan.Loop.State
+			}
+			stateRef := l.stateReport(ctx, name, involved, action, revision, loopState, outcome,
+				fmt.Sprintf("计划输入：%s @ %s（%s）", involved, revision, action), baseRefs...)
+			plan.Reports = appendUniqueRef(plan.Reports, append(baseRefs, stateRef)...)
 			plan.Digest = lc.Hash(plan)
 			rec := plan.Record(sys.Scope, 0)
-			if _, _, err := repo.Write(ctx, rec, "system-channel", e.Ref); err != nil {
+			if _, _, err := repo.Write(ctx, rec, "system-channel", ref); err != nil {
 				return "无法保存系统变更计划"
 			}
 			if first == "" {

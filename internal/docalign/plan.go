@@ -13,6 +13,9 @@ type Source struct {
 	Path    string `json:"path"`
 	SHA     string `json:"baseSha"`
 	Content string `json:"content"`
+	// Reference marks a reference-status document: kept readable and visible,
+	// but never treated as required input or rewritten by alignment.
+	Reference bool `json:"reference,omitempty"`
 }
 
 type Document struct {
@@ -72,7 +75,7 @@ func (s Scheme) Plan(system string, sources []Source) Plan {
 		d := &Document{Source: src, Next: src.Content}
 		byPath[strings.ToLower(d.Path)] = d
 		h, body, err := parseHeader(src.Content)
-		if err == nil && scheme.IsReferenceDoc(h.get("docType")) {
+		if src.Reference || err == nil && scheme.IsReferenceDoc(h.get("docType")) {
 			// Reserve the path so a required document can never overwrite a
 			// reference. Keep its body out of repairs and generated evidence.
 			d.Blocked = true

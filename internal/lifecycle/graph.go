@@ -68,6 +68,9 @@ type Graph struct {
 	specs            map[string]Map
 	managed          map[string]string
 	reports          []assistance.Report
+	// EnvironmentDocs is injected by the apiserver from design-repo metadata;
+	// nil means no scan (declarations are still consulted).
+	EnvironmentDocs map[string][]EnvironmentDoc `json:"-"`
 }
 
 func ID(o *Object) string { return o.Kind + "/" + o.Scope + "/" + o.Name }
@@ -175,7 +178,7 @@ func Snapshot(ctx context.Context, src Reader, sch *scheme.Scheme) (*Graph, erro
 			}
 			continue
 		}
-		if sysref.Historical(k) || k == schemelib.KindUserBinding || k == "UserPreference" || k == schemelib.KindGroup || k == "SessionConfig" {
+		if (sysref.Historical(k) && k != schemelib.KindReport) || k == schemelib.KindUserBinding || k == "UserPreference" || k == schemelib.KindGroup || k == "SessionConfig" {
 			continue
 		}
 		rows, err := src.List(ctx, k, "")

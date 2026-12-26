@@ -15,6 +15,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/assistance"
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
@@ -74,6 +75,11 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 		}
 	}
 	step := &p.Stages[q.Step]
+	origStepState := step.State
+	origLoopState := ""
+	if p.Loop != nil {
+		origLoopState = p.Loop.State
+	}
 	if step.State == schemelib.StageStateSucceeded || step.State == schemelib.ChangePhaseBlocked || step.State == schemelib.StageStateFailed && !q.Retry {
 		return nil, errors.New("阶段已结束或被阻塞")
 	}
@@ -418,33 +424,99 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 					break
 				}
 			}
-			next := g.RevisionPlan(sys, target, strings.Join(refs, "；"), p.Scheme)
-			next.Ref = p.Receipt
-			next.Loop.Actor = "system-channel"
-			next.Loop.ReworkOf = a.ReworkOf
-			next.Loop.FailedChecks = a.FailedChecks
-			if decision.action == replan && decision.launchFailure {
-				// Nothing ran, so there is no attempt to rework from.
-				noteLaunchRetry(p, &next, decision.reason)
-			} else if decision.action == replan {
-				next.Loop.ReworkOf = step.Run
-				next.Loop.FailedChecks = decision.failedChecks
-				if len(decision.failedChecks) > 0 && !hasRepairStages(next, *step) {
-					next.Blockers = append(next.Blockers, "返工计划缺少对应的开发或复验阶段")
+			policy := g.SyncFlowPolicy(sys.Name)
+			if policy != nil && policy.EnabledPolicy() && len(a.Pending) > 0 && decision.action != replan {
+				pending := map[string]string{}
+				for k, v := range a.Pending {
+					pending[k] = v
 				}
-				next.Warnings = append(next.Warnings, decision.reason+"。"+decision.action)
+				reports := append([]string(nil), p.Reports...)
+				if _, err := l.enqueueWaiting(ctx, repo, g, sys, target, "replan-pending", strings.Join(refs, "；"), p.Operation, p.Scheme, pending, refs, reports); err != nil {
+					return nil, err
+				}
+				p.Phase = schemelib.ChangePhaseSuperseded
+			} else {
+				next := g.RevisionPlan(sys, target, strings.Join(refs, "；"), p.Scheme)
+				next.Ref = p.Receipt
+				next.Loop.Actor = "system-channel"
+				next.Loop.ReworkOf = a.ReworkOf
+				next.Loop.FailedChecks = a.FailedChecks
+				if decision.action == replan && decision.launchFailure {
+					// Nothing ran, so there is no attempt to rework from.
+					noteLaunchRetry(p, &next, decision.reason)
+				} else if decision.action == replan {
+					next.Loop.ReworkOf = step.Run
+					next.Loop.FailedChecks = decision.failedChecks
+					if len(decision.failedChecks) > 0 && !hasRepairStages(next, *step) {
+						next.Blockers = append(next.Blockers, "返工计划缺少对应的开发或复验阶段")
+					}
+					next.Warnings = append(next.Warnings, decision.reason+"。"+decision.action)
+				}
+				carryCycle(p, &next, decision.action == replan && !decision.launchFailure)
+				if len(next.Blockers) > 0 {
+					next.MarkFailed(strings.Join(next.Blockers, "；"))
+				}
+				next.Reports = appendUniqueRef(next.Reports, p.Reports...)
+				next.Digest = lc.Hash(next)
+				if _, _, err := repo.Write(ctx, next.Record(sys.Scope, 0), "system-channel", p.Receipt); err != nil {
+					return nil, err
+				}
+				p.Phase = schemelib.ChangePhaseSuperseded
 			}
-			carryCycle(p, &next, decision.action == replan && !decision.launchFailure)
-			if len(next.Blockers) > 0 {
-				next.MarkFailed(strings.Join(next.Blockers, "；"))
-			}
-			next.Digest = lc.Hash(next)
-			if _, _, err := repo.Write(ctx, next.Record(sys.Scope, 0), "system-channel", p.Receipt); err != nil {
-				return nil, err
-			}
-			p.Phase = schemelib.ChangePhaseSuperseded
 		case p.Phase == schemelib.ChangePhaseCompleted:
 			p.Finish("insync", "")
+		}
+	}
+	// Evidence for every workflow-caused state change: stage reports, verification
+	// acceptance/precheck reports and convergence/loop state reports are runtime
+	// artifacts attached to the plan (never document status).
+	if step.State != origStepState {
+		typ := report.TypeStage
+		outcome := step.State
+		summary := fmt.Sprintf("%s 阶段 %s：%s", step.Kind, step.State, step.System)
+		if step.Kind == schemelib.StageKindVerification {
+			typ = report.TypeAcceptance
+			if step.State == schemelib.StageStateSucceeded {
+				outcome, summary = "passed", fmt.Sprintf("验收通过：%s 运行 #%d", step.System, step.Run)
+			} else {
+				outcome, summary = "failed", fmt.Sprintf("验收未通过：%s 阶段 %s 运行 #%d", step.System, step.State, step.Run)
+			}
+		}
+		if step.State == schemelib.StageStateFailed && reason != "" {
+			summary += " · " + reason
+		}
+		if ref := l.recordReport(ctx, report.Spec{
+			Type: typ, System: step.System, Target: step.System, Stage: step.Kind, Action: "stage:" + step.State,
+			Run: step.Run, Plan: p.Receipt, Loop: func() string {
+				if p.Loop != nil {
+					return p.Loop.State
+				}
+				return ""
+			}(), Revision: p.Digest, Outcome: outcome, Summary: summary, Evidence: []string{p.Receipt},
+		}); ref != "" {
+			p.Reports = appendUniqueRef(p.Reports, ref)
+		}
+	}
+	if p.Loop != nil && p.Loop.State != origLoopState {
+		typ := report.TypeState
+		if p.Loop.State == "insync" {
+			typ = report.TypeConvergence
+		}
+		if ref := l.recordReport(ctx, report.Spec{
+			Type: typ, System: p.Loop.System, Target: p.Target, Action: "state:" + p.Operation,
+			Plan: p.Receipt, Loop: p.Loop.State, Revision: p.Digest, Outcome: p.Loop.State,
+			Summary: fmt.Sprintf("系统状态 %s → %s", origLoopState, p.Loop.State), Evidence: []string{p.Receipt},
+		}); ref != "" {
+			p.Reports = appendUniqueRef(p.Reports, ref)
+		}
+	}
+	if p.Phase == schemelib.ChangePhaseCompleted && p.Loop != nil && p.Loop.State == "insync" {
+		if ref := l.recordReport(ctx, report.Spec{
+			Type: report.TypeConvergence, System: p.Loop.System, Target: p.Target, Action: "converge",
+			Plan: p.Receipt, Loop: "insync", Revision: p.Digest, Outcome: "insync",
+			Summary: "系统同步收敛（insync）", Evidence: []string{p.Receipt},
+		}); ref != "" {
+			p.Reports = appendUniqueRef(p.Reports, ref)
 		}
 	}
 	rv, _, err := repo.Write(ctx, p.Record(obj.Scope, q.Revision), "lifecycle:"+actor, p.Digest)
@@ -538,6 +610,25 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 	}
 	s.Run = out.RunID
 	s.State = schemelib.StageStateRunning
+	if p != nil {
+		typ := report.TypeStage
+		summary := fmt.Sprintf("%s 阶段开始：%s 运行 #%d", s.Kind, s.System, s.Run)
+		if s.Kind == schemelib.StageKindVerification {
+			typ = report.TypePrecheck
+			summary = fmt.Sprintf("预验开始：%s 运行 #%d", s.System, s.Run)
+		}
+		loop := ""
+		if p.Loop != nil {
+			loop = p.Loop.State
+		}
+		if ref := l.recordReport(ctx, report.Spec{
+			Type: typ, System: s.System, Target: s.Workflow, Stage: s.Kind, Action: "run",
+			Run: s.Run, Plan: p.Receipt, Loop: loop, Revision: p.Digest, Outcome: "running",
+			Summary: summary, Evidence: []string{p.Receipt},
+		}); ref != "" {
+			p.Reports = appendUniqueRef(p.Reports, ref)
+		}
+	}
 	return nil
 }
 
@@ -557,6 +648,18 @@ func (l *systemLifecycle) follow(ctx context.Context) {
 	}
 }
 func (l *systemLifecycle) reconcile(ctx context.Context) error {
+	// Deterministic admission: promote waiting systems before advancing running
+	// plans, so one reconcile tick can admit and dispatch within limits.
+	if repo, ok := l.objects.(repository.Repository); ok {
+		ctx = repository.WithDocumentAccess(ctx, "scheduler", func(_, a string) bool { return a == "read" || a == "write" })
+		l.mu.Lock()
+		if g, e := l.graph(ctx); e == nil {
+			if _, err := l.scheduleWaitingLocked(ctx, repo, g); err != nil {
+				log.Printf("SystemChannel: 等待队列调度失败: %v", err)
+			}
+		}
+		l.mu.Unlock()
+	}
 	states, err := lc.Statuses(ctx, l.objects)
 	if err != nil {
 		return err

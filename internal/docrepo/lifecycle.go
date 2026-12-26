@@ -3,12 +3,13 @@
 // 语义（全部文档类型统一支持，能力落在文档库通用层——不做类型特判）：
 //   - disable：侧车 `<md>.metadatainfo` 顶层置 `disabled: true` 并提交。正文零字节变化，
 //     所以直链仍可读；搜索与目录在读面按侧车排除（apiserver 目录/清单/@ 引用、contextidx 索引）。
-//   - enable：同一行置回 false 并提交。
+//   - enable：同一行置回 false 并提交（保留原 reference/active 状态）。
+//   - reference / active：侧车 `status:` 行切换参考/生效状态；reference 不触发系统同步。
 //   - delete：正文与侧车在同一提交里 git rm（物理删除；历史版本仍在 git，可按 sha 找回）。
 //
 // 闸门与 Apply 同一把尺、同一条队（applyMu）：白名单 → 权限（core/design-docs write）→
 // 工作树脏 → 乐观锁 baseSha（=打开时读到的正文 HEAD blob sha，必填）→ dry-run 零副作用 →
-// git commit → apply_log 审计行 + SystemChannel 事件（action=disable|enable|delete）。
+// git commit → apply_log 审计行 + SystemChannel 事件（action=disable|enable|delete|reference|active）。
 // 红线同 Apply：不 push；内置文档（随版本发布）不提供停用/恢复/删除。
 package docrepo
 
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
@@ -28,15 +30,20 @@ import (
 )
 
 // 生命周期动作词（路由 / 事件 Action / 审计行 / 提交说明共用同一词汇）。
+// disable/enable 切换停用标记；reference/active 切换文档状态（参考/生效）；
+// delete 物理删除。状态与停用相互独立，恢复停用会保留原 reference/active 状态。
 const (
-	ActionDisable = "disable"
-	ActionEnable  = "enable"
-	ActionDelete  = "delete"
+	ActionDisable   = "disable"
+	ActionEnable    = "enable"
+	ActionDelete    = "delete"
+	ActionReference = "reference"
+	ActionActive    = "active"
 )
 
 // LifecycleAction 动作词合法性（apiserver 路由前置校验与 docrepo 同一词汇）。
 func LifecycleAction(action string) bool {
-	return action == ActionDisable || action == ActionEnable || action == ActionDelete
+	return action == ActionDisable || action == ActionEnable || action == ActionDelete ||
+		action == ActionReference || action == ActionActive
 }
 
 // LifecycleRequest 一次生命周期动作的输入（apiserver 投影；二次确认在装配层）。
@@ -66,7 +73,7 @@ func (s *Set) Delete(ctx context.Context, req LifecycleRequest) (*Result, error)
 // Lifecycle 按动作词执行一次生命周期写路径（越词=ErrInvalid）。
 func (s *Set) Lifecycle(ctx context.Context, action string, req LifecycleRequest) (*Result, error) {
 	if !LifecycleAction(action) {
-		return nil, fmt.Errorf("%w: 未知生命周期动作 %q（disable|enable|delete）", ErrInvalid, action)
+		return nil, fmt.Errorf("%w: 未知生命周期动作 %q（disable|enable|delete|reference|active）", ErrInvalid, action)
 	}
 	if req.FieldManager == "" {
 		return nil, ErrNoFieldManager
@@ -183,6 +190,18 @@ func (s *Set) lifecycleLocked(ctx context.Context, action string, req LifecycleR
 	if action == ActionDelete {
 		return s.removeLocked(ctx, r, req, auditReq, paths, docSha, hasSidecar, body)
 	}
+	if action == ActionReference || action == ActionActive {
+		docType, _, _ := yamldoc.DocumentClass(body)
+		want := docstatus.Active
+		if action == ActionReference {
+			want = docstatus.Reference
+		}
+		if docstatus.Underlying(docType, string(sidecar)) == want { // 幂等：已是目标状态=noop
+			s.audit(dep, auditReq, 0, "noop", action, req.Subject)
+			return &Result{Action: "noop", Sha: docSha, Sidecar: hasSidecar}, nil
+		}
+		return s.statusLocked(ctx, r, req, auditReq, action, docSha, sidePath, sidecar, want, body, docType)
+	}
 	want := action == ActionDisable
 	if repository.SidecarDisabled(string(sidecar)) == want { // 幂等：已是目标态=noop（零提交零事件；noop 审计行照落）
 		s.audit(dep, auditReq, 0, "noop", action, req.Subject)
@@ -217,7 +236,42 @@ func (s *Set) flagLocked(ctx context.Context, r *Repo, req LifecycleRequest, aud
 	if err != nil {
 		return nil, err
 	}
-	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true)
+	nowDisabled := repository.SidecarDisabled(next)
+	docType, _, _ := yamldoc.DocumentClass(body)
+	status := repository.SidecarStatus(next)
+	effective := docstatus.EffectiveWithDisabled(docType, status, nowDisabled)
+	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, repository.SidecarDocScope(next))
+}
+
+// statusLocked 切换文档状态（reference/active）落盘：侧车 status 行置位后与 Apply 同款
+// 提交（只提交侧车路径），不触碰 disabled 标记（停用期间改状态，恢复后按新状态生效）。
+func (s *Set) statusLocked(ctx context.Context, r *Repo, req LifecycleRequest, auditReq ApplyRequest, action, docSha, sidePath string, sidecar []byte, status string, body []byte, docType string) (*Result, error) {
+	content := sidecar
+	if content == nil {
+		content = []byte(SidecarSeed(req.Path))
+	}
+	next, _ := repository.SetSidecarStatus(string(content), status)
+	if err := os.WriteFile(filepath.Join(r.Root, filepath.FromSlash(sidePath)), []byte(next), 0o644); err != nil {
+		return nil, fmt.Errorf("%w: 写侧车文件失败: %v", ErrGit, errTail(err))
+	}
+	if _, err := r0gitCtx(ctx, r.Root, "--literal-pathspecs", "add", "--", sidePath); err != nil {
+		return nil, fmt.Errorf("%w: git add 失败: %v", ErrGit, errTail(err))
+	}
+	verb := "设为参考"
+	if action == ActionActive {
+		verb = "设为生效"
+	}
+	msg := fmt.Sprintf("docs(%s): %s文档 %s（文档状态 %s；fieldManager=%s）", req.Repo, verb, req.Path, status, req.FieldManager)
+	if _, err := r0gitCtx(ctx, r.Root, "--literal-pathspecs", "commit", "-m", msg, "--", sidePath); err != nil {
+		return nil, fmt.Errorf("%w: git commit 失败（侧车文件已更新）: %v", ErrGit, errTail(err))
+	}
+	commit, err := s.headCommit(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	nowDisabled := repository.SidecarDisabled(next)
+	effective := docstatus.EffectiveWithDisabled(docType, status, nowDisabled)
+	return s.lifecycleResult(req, auditReq, action, docSha, commit, body, true, effective, repository.SidecarDocScope(next))
 }
 
 // removeLocked 物理删除：正文与侧车在同一提交里移除（git rm → git commit -- paths）。
@@ -234,7 +288,7 @@ func (s *Set) removeLocked(ctx context.Context, r *Repo, req LifecycleRequest, a
 	if err != nil {
 		return nil, err
 	}
-	return s.lifecycleResult(req, auditReq, ActionDelete, docSha, commit, body, hasSidecar)
+	return s.lifecycleResult(req, auditReq, ActionDelete, docSha, commit, body, hasSidecar, docstatus.Deleted, "")
 }
 
 // headCommit 最近一次提交投影（调用方持 applyMu——HEAD 即本面刚落的提交）。
@@ -256,15 +310,15 @@ func (s *Set) headCommit(ctx context.Context, r *Repo) (*Commit, error) {
 // lifecycleResult 审计行（ok；判定摘要列记动作词——apply_log 无动作列）+ SystemChannel 事件。
 // 事件 involved=正文而非侧车：索引跟随路据此重读或摘除该文档。dedupKey 带提交 sha——同一文档
 // 「停用→恢复→停用」的第二次停用不得被聚合窗口当作重复吞掉。
-func (s *Set) lifecycleResult(req LifecycleRequest, auditReq ApplyRequest, action, docSha string, commit *Commit, body []byte, sidecar bool) (*Result, error) {
+func (s *Set) lifecycleResult(req LifecycleRequest, auditReq ApplyRequest, action, docSha string, commit *Commit, body []byte, sidecar bool, status, docScope string) (*Result, error) {
 	dep := s.deps
 	s.audit(dep, auditReq, 0, "ok", action, req.Subject)
-	res := &Result{Action: action, Sha: docSha, Commit: commit, Sidecar: sidecar}
+	res := &Result{Action: action, Sha: docSha, Commit: commit, Sidecar: sidecar, DocStatus: status}
 	if dep.Bus != nil {
 		docType, _, _ := yamldoc.DocumentClass(body)
 		res.Event = &eventbus.Event{
-			DocType: docType,
-			Type:    schemelib.EventTypeSystemChannel, Source: "apply", Revision: docSha, Action: action,
+			DocType: docType, DocStatus: status, DocScope: docScope,
+			Type: schemelib.EventTypeSystemChannel, Source: "apply", Revision: docSha, Action: action,
 			Involved: ObjectKey(req.Repo, req.Path),
 			DedupKey: fmt.Sprintf("%s:%s:%s", action, ObjectKey(req.Repo, req.Path), commit.Sha),
 			Level:    "info",

@@ -26,7 +26,7 @@ Fork 打开一份独立文本，来源可以是当前版，也可以是内置目
 | [ChatScheme](chatscheme.md)、[WorkScheme](workscheme.md) | 各一个 default | 保留显式引用，兼容已有配置 |
 | [MemoryScheme](memoryscheme.md) | default、full | 默认预算和扩充预算 |
 | [MemoryMode](memorymode.md) | 无独立初始化对象 | 可用作 memoryModeRef 的目标类型 |
-| [RuleScheme](rulescheme.md) | default、system_doc_scheme、workflow_run_policy | 共用规则、项目文档校验与工作流复用 |
+| [RuleScheme](rulescheme.md) | default、system_doc_scheme、workflow_run_policy、sync_flow_policy | 共用规则、项目文档校验与工作流复用 |
 
 合计八种策略、九个初始化对象。ChatMode 是单轮能力对象，另计六种。使用 `GET /v1/session-policy?scope=global` 查看实际解析结果。初始内容与实例可以不同。
 

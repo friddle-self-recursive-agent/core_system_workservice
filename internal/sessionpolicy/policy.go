@@ -117,7 +117,7 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 		switch {
 		case n == "default":
 			spec = DefaultSpec(k)
-		case (n == docalign.Name || n == WorkflowRunPolicy) && k == schemelib.KindRuleScheme:
+		case (n == docalign.Name || n == WorkflowRunPolicy || n == SyncFlowPolicy) && k == schemelib.KindRuleScheme:
 			spec = DefaultSpec(n)
 		case n == "full" && (k == schemelib.KindMemoryScheme || k == schemelib.KindMemoryMode):
 			spec = DefaultSpecFull()
