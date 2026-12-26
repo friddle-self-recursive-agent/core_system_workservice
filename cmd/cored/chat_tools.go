@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
@@ -35,6 +36,9 @@ type coredChatTools struct {
 	objects       chatToolObjects
 	secrets       *secretstore.Store
 	workspaceRoot string
+	gitMu         sync.Mutex
+	gitProxy      string
+	gitHosts      []string
 }
 
 func (t *coredChatTools) Supports(name string) bool {
@@ -128,18 +132,29 @@ func (t *coredChatTools) contextFindAllowed(args map[string]any, allowed map[str
 	rows := make([]map[string]any, 0, len(hits))
 	for _, h := range hits {
 		row := map[string]any{"kind": h.Doc.Kind, "scope": h.Doc.Scope, "name": h.Doc.Name,
-			"score": h.Score, "why": h.Why}
+			"score": h.Score, "why": h.Why, "relevance": h.Relevance}
 		if h.Doc.Title != "" {
 			row["title"] = chatText(h.Doc.Title)
+		}
+		if len(h.Doc.Tags) > 0 {
+			tags := make([]string, 0, len(h.Doc.Tags))
+			for _, tag := range h.Doc.Tags {
+				tags = append(tags, tag.Key())
+			}
+			row["tags"] = tags
 		}
 		if repo, ok := strings.CutPrefix(h.Doc.Scope, "design/"); ok && h.Doc.Kind == schemelib.KindDoc {
 			row["ref"] = "DesignDoc/" + repo + "/" + h.Doc.Name
 			if h.Doc.System != "" {
 				row["system"] = h.Doc.System
 			}
-			if h.Doc.Summary != "" {
-				row["summary"] = chatText(h.Doc.Summary)
-			}
+		}
+		summary := h.Doc.Summary
+		if summary == "" {
+			summary = h.Doc.Digest
+		}
+		if summary != "" {
+			row["summary"] = chatText(summary)
 		}
 		rows = append(rows, row)
 	}
@@ -163,6 +178,25 @@ func providerHost(raw string) string {
 	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 }
 
+func providerQueryMatches(query, hay string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	if strings.Contains(hay, q) {
+		return true
+	}
+	tokens := strings.FieldsFunc(q, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ',' || r == '，' || r == ';' || r == '；' || r == '/' || r == '|'
+	})
+	for _, token := range tokens {
+		if len([]rune(token)) >= 2 && strings.Contains(hay, token) {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *coredChatTools) providerRead(ctx context.Context, query string) (string, error) {
 	src, err := t.objects.List(ctx, schemelib.KindProvider, "global")
 	if err != nil {
@@ -170,7 +204,6 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 	}
 	rows := make([]string, 0, len(src))
 	var matches []map[string]any
-	lookupHost := providerHost(query)
 	for _, o := range src {
 		if o == nil || o.Scope != "global" {
 			continue
@@ -182,6 +215,17 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 				continue
 			}
 			p := d.Spec
+			public := providerPublicConfig(p.Config)
+			if p.Kind != "" {
+				if _, ok := public["kind"]; !ok {
+					public["kind"] = string(p.Kind)
+				}
+			}
+			if p.Type != "" {
+				if _, ok := public["type"]; !ok {
+					public["type"] = p.Type
+				}
+			}
 			host := providerHost(stringOf(p.Config[schemelib.CodeProviderConfigFieldWebBaseUrl]))
 			if host == "" {
 				host = providerHost(stringOf(p.Config[schemelib.CodeProviderConfigFieldBaseUrl]))
@@ -189,7 +233,16 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 			if host == "" {
 				host = providerHost(p.Endpoint)
 			}
-			if (lookupHost == "" || lookupHost != host) && !strings.Contains(strings.ToLower("provider/"+ref+" "+p.Connector), query) {
+			parsed := contextidx.ParseDoc(o)
+			summary, tags := "", []string{}
+			if parsed != nil {
+				summary = parsed.Digest
+				for _, tag := range parsed.Tags {
+					tags = append(tags, tag.Key())
+				}
+			}
+			parts := []string{"provider/" + ref, p.Connector, host, string(p.Kind), p.Type, summary, strings.Join(tags, " "), toJSONString(public)}
+			if !providerQueryMatches(query, strings.ToLower(strings.Join(parts, " "))) {
 				continue
 			}
 			// Never serialize credentials, secret references or URL userinfo.
@@ -205,8 +258,14 @@ func (t *coredChatTools) providerRead(ctx context.Context, query string) (string
 				"credentialDeclared": strings.HasPrefix(binding, "secret:") && len(binding) > len("secret:"),
 				"disabled":           p.Enabled != nil && !*p.Enabled,
 			}
-			for key, value := range providerPublicConfig(p.Config) {
+			for key, value := range public {
 				match[key] = value
+			}
+			if summary != "" {
+				match["summary"] = summary
+			}
+			if len(tags) > 0 {
+				match["tags"] = tags
 			}
 			matches = append(matches, match)
 		}
@@ -290,7 +349,7 @@ func providerPublicConfig(config map[string]any) map[string]any {
 		u.RawQuery, u.Fragment, u.RawFragment = "", "", ""
 		return u.String()
 	}
-	for _, key := range []string{"kind", "type", "owner", "account", "system_group"} {
+	for _, key := range []string{"kind", "type", "owner", "account", "system_group", "defaultModel"} {
 		if s, ok := config[key].(string); ok && strings.TrimSpace(s) != "" {
 			out[key] = strings.TrimSpace(s)
 		}

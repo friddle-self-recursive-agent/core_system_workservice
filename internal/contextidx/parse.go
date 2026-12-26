@@ -61,6 +61,9 @@ func ParseDoc(o *repository.Object) *Doc {
 	if d.Digest == "" {
 		d.Digest = scalarIn(container, root, "summary")
 	}
+	if d.Digest == "" && o.Kind == schemelib.KindProvider {
+		d.Digest = providerDigest(root)
+	}
 	d.Trace = traceIn(container, root)
 	// bundle 入口五上游指针（R-TYPE-4 / concepts/scheme.md §5 规则 9）：仅 Scheme 对象解析
 	// spec.conceptRef/defineRef/docRef/validateRef/templateRef（core://|self:// 形态）与
@@ -260,6 +263,10 @@ func objectTags(kind string, root, container *yaml.Node) []Tag {
 	for _, node := range []*yaml.Node{container, root, mapGet(root, "metadata"), mapGet(spec, schemelib.CatalogFieldMetadata), spec} {
 		declared = append(declared, tagsOf(node)...)
 	}
+	if kind == schemelib.KindProvider {
+		declared = append(declared, Tag{Tag: kind, TagType: "kind"})
+		declared = append(declared, providerTags(root)...)
+	}
 	if kind == schemelib.KindDocumentDiff {
 		declared = append(declared, Tag{Tag: schemelib.KindDocumentDiff, TagType: schemelib.EnvelopeFieldKind})
 		if target := strings.Split(scalarOf(spec, schemelib.DocumentDiffFieldTarget), "/"); len(target) >= 3 && target[0] != "" {
@@ -276,6 +283,116 @@ func objectTags(kind string, root, container *yaml.Node) []Tag {
 		}
 	}
 	return uniqueTags(declared)
+}
+
+// providerDigest derives safe searchable text and tags from Provider spec for
+// context.find. Never includes auth, secret refs, URL paths, queries or userinfo.
+func providerFields(root *yaml.Node) (spec, cfg *yaml.Node, kind, typ, group string) {
+	spec = mapGet(root, "spec")
+	cfg = mapGet(spec, "config")
+	kind = strings.ToLower(strings.TrimSpace(scalarOf(spec, "kind")))
+	if kind == "" {
+		kind = strings.ToLower(strings.TrimSpace(scalarOf(cfg, "kind")))
+	}
+	typ = strings.ToLower(strings.TrimSpace(scalarOf(spec, "type")))
+	if typ == "" {
+		typ = strings.ToLower(strings.TrimSpace(scalarOf(cfg, "type")))
+	}
+	group = strings.TrimSpace(scalarOf(cfg, "system_group"))
+	if group == "" {
+		group = strings.TrimSpace(scalarOf(spec, "system"))
+	}
+	return spec, cfg, kind, typ, group
+}
+
+func providerStringList(cfg *yaml.Node, key string) []string {
+	n := mapGet(cfg, key)
+	if n == nil || n.Kind != yaml.SequenceNode {
+		return nil
+	}
+	var out []string
+	for _, item := range n.Content {
+		if item.Kind == yaml.ScalarNode && strings.TrimSpace(item.Value) != "" {
+			out = append(out, strings.TrimSpace(item.Value))
+		}
+	}
+	return out
+}
+
+func providerTags(root *yaml.Node) []Tag {
+	_, _, kind, typ, group := providerFields(root)
+	var out []Tag
+	if kind != "" {
+		out = append(out, Tag{Tag: kind, TagType: "provider"})
+	}
+	if typ != "" && typ != kind {
+		out = append(out, Tag{Tag: typ, TagType: "provider"})
+	}
+	if group != "" {
+		out = append(out, Tag{Tag: group, TagType: "system_group"})
+	}
+	return out
+}
+
+func providerDigest(root *yaml.Node) string {
+	spec, cfg, kind, typ, group := providerFields(root)
+	connector := strings.TrimSpace(scalarOf(spec, "connector"))
+	model := strings.TrimSpace(scalarOf(cfg, "defaultModel"))
+	if model == "" {
+		model = strings.TrimSpace(scalarOf(cfg, "model"))
+	}
+	owner, account := strings.TrimSpace(scalarOf(cfg, "owner")), strings.TrimSpace(scalarOf(cfg, "account"))
+	repos := providerStringList(cfg, "repositories")
+	proxy := mapGet(cfg, "proxy")
+	var parts []string
+	switch {
+	case kind == "network" || typ == "network" || proxy != nil:
+		parts = append(parts, "网络代理 Provider（network proxy）提供 HTTP/HTTPS 代理、noProxy 排除规则，供网页抓取 web.fetch、浏览器访问、下载与会话沙箱出网")
+	case len(repos) > 0:
+		parts = append(parts, "代码仓库服务 Provider（code host / git）支持 git clone 与 git pull 只读拉取源码")
+	case kind == "llm" || kind == "openai" || model != "":
+		parts = append(parts, "模型 Provider（llm / LLM）用于对话、分析、工具调用与工作流")
+	default:
+		if kind != "" {
+			parts = append(parts, "Provider 类型 "+kind)
+		} else if typ != "" {
+			parts = append(parts, "Provider 类型 "+typ)
+		}
+	}
+	if model != "" {
+		parts = append(parts, "默认模型 "+model)
+	}
+	if owner != "" {
+		parts = append(parts, "owner "+owner)
+	}
+	if account != "" {
+		parts = append(parts, "account "+account)
+	}
+	if len(repos) > 0 {
+		parts = append(parts, "可访问仓库 "+strings.Join(repos, " "))
+	}
+	if group != "" {
+		parts = append(parts, "系统组 "+group)
+	}
+	if connector != "" {
+		parts = append(parts, "连接器 "+connector)
+	}
+	if labels := mapGet(spec, "labels"); labels != nil && labels.Kind == yaml.MappingNode {
+		var pairs []string
+		for i := 0; i+1 < len(labels.Content); i += 2 {
+			k := strings.TrimSpace(labels.Content[i].Value)
+			if labels.Content[i+1].Kind != yaml.ScalarNode {
+				continue
+			}
+			if v := strings.TrimSpace(labels.Content[i+1].Value); k != "" && v != "" {
+				pairs = append(pairs, k+"="+v)
+			}
+		}
+		if len(pairs) > 0 {
+			parts = append(parts, strings.Join(pairs, " "))
+		}
+	}
+	return strings.Join(parts, "；")
 }
 
 func uniqueTags(tags []Tag) []Tag {

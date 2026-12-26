@@ -133,6 +133,7 @@ func (t *coredChatTools) sandboxEnv(ctx context.Context, ws string) []string {
 		_ = os.MkdirAll(d, 0o700)
 	}
 	ensureSandboxDownloaders(bin)
+	t.prepareSandboxGit(ctx, ws)
 	if p := t.networkProxy(ctx); p.HTTP != "" || p.HTTPS != "" {
 		proxy := p.HTTPS
 		if proxy == "" {
