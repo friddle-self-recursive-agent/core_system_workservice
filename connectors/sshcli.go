@@ -134,7 +134,7 @@ func (p *stdioProcess) Close() error {
 }
 
 var (
-	sshStdioBin = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
+	sshStdioBin = regexp.MustCompile(`^/?[A-Za-z0-9_][A-Za-z0-9_./-]*$`)
 	sshCLIHost  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*$`)
 	sshCLIUser  = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 	sshCLIBin   = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
