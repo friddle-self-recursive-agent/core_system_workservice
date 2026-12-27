@@ -185,7 +185,10 @@ func surfaceHostRequest(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/v1/surface-hosts/") {
 		return true
 	}
-	return r.Method == http.MethodPost && r.URL.Path == "/v1/surfaces/requests"
+	if r.Method == http.MethodPost && (r.URL.Path == "/v1/surfaces/requests" || r.URL.Path == "/v1/provider-work/ingest") {
+		return true
+	}
+	return false
 }
 
 // withTokenAuth builtin env-token 鉴权中间件（token=="" = 鉴权关闭，原样透传零翻转）。
