@@ -78,7 +78,7 @@ export async function mountProviderWork(el, ctx, ref) {
       popup = window.open('', 'provider-work-' + ref.name, 'width=1100,height=720,resizable=yes,scrollbars=yes');
     } catch { popup = null; }
     try {
-      const res = await ctx.api.request(base + '/open', { method: 'POST', body: { id }, timeout: 30000 });
+      const res = await ctx.api.request(base + '/open', { method: 'POST', body: { id, fresh: true }, timeout: 30000 });
       if (!res.ok) {
         try { popup?.close(); } catch { /* ignore */ }
         draw(res.error || tr('打开失败'));

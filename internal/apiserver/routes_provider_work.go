@@ -198,7 +198,8 @@ func registerProviderWork(d *deps, mux *http.ServeMux) {
 			return
 		}
 		var req struct {
-			ID string `json:"id"`
+			ID    string `json:"id"`
+			Fresh bool   `json:"fresh"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
 			fail(400, "请提交要执行的工作 id")
@@ -227,8 +228,11 @@ func registerProviderWork(d *deps, mux *http.ServeMux) {
 			return
 		}
 		if s := providerWorkActiveSurface(d, connector, name, item.ID); s != nil {
-			writeJSON(w, http.StatusOK, map[string]any{"surface": surfaces.Public(s), "href": "/?surface=" + s.ID})
-			return
+			if !req.Fresh {
+				writeJSON(w, http.StatusOK, map[string]any{"surface": surfaces.Public(s), "href": "/?surface=" + s.ID})
+				return
+			}
+			_ = d.o.surfaceMgr.Close(s.ID, "user")
 		}
 		openReq, err := json.Marshal(map[string]any{
 			"command": item.Command, "cwd": item.Cwd, "env": item.Env,
