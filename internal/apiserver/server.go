@@ -658,6 +658,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerObjectRoutes(d, mux) // objects / apply / secrets / drafts
 	registerProviderRoutes(d, mux)
 	registerProviderHealth(d, mux)
+	registerProviderWork(d, mux)
 	registerTaskTemplates(d, mux)
 	registerLifecycle(d, mux)
 	registerDocumentMediaRoutes(d, mux)

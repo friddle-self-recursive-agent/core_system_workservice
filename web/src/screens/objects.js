@@ -1,6 +1,7 @@
 import { actionBar } from '../ui/kit.js';
 import { bindObjectReferences } from './design-relations.js';
 import { mountProviderHealth, mountConnectorHealth } from './provider-health.js';
+import { mountProviderWork } from './provider-work.js';
 import { documentRefRenderer } from '../render/document-refs.js';
 export { documentRefRenderer };
 import { filterBar, filterSearch, filterSelect } from '../render/list-filters.js';
@@ -2217,7 +2218,8 @@ export function objEditScreenHtml(ref, content, edit, session, relatedHtml, brie
     ? agentOverviewHtml(o, content, actions, returnTo, restriction + body)
     : workspaceHeading(title, actions, [o.kind, o.scope, title === o.name ? '' : o.name, o.rv ? 'r' + o.rv : ''].filter(Boolean).join(' · ')) +
       restriction + (viewing && o.kind === 'Provider'
-        ? '<section class="workspace-surface" data-provider-health aria-live="polite"></section>' : '') +
+        ? '<section class="workspace-surface" data-provider-work aria-live="polite"></section>' +
+          '<section class="workspace-surface" data-provider-health aria-live="polite"></section>' : '') +
       (viewing && o.kind === 'ConnectorOps' && o.scope === 'global'
         ? '<section class="workspace-stack" data-connector-health hidden></section>' : '') + body;
   return '<div class="view-inner workspace-page object-read-screen of-screen' + (agent ? ' agent-object-screen' : '') +
@@ -2621,7 +2623,10 @@ function bindObjectFields(el, ctx, { ref, st, display, edit, content }, viewing,
 }
 
 function bindObjectDetails(el, ctx, { ref, doc, display, content }, viewing, current) {
-  if (viewing && ref.kind === 'Provider') void mountProviderHealth(el, ctx, ref);
+  if (viewing && ref.kind === 'Provider') {
+    void mountProviderWork(el, ctx, ref);
+    void mountProviderHealth(el, ctx, ref);
+  }
   if (viewing && ref.kind === 'ConnectorOps') void mountConnectorHealth(el, ctx, ref);
   bindDesignPreview(el, '[data-object-document] .md-code-block');
   bindDocPaneToc(el.querySelector('[data-object-document]'));

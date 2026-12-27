@@ -127,6 +127,13 @@ func Admission(ctx context.Context, r Reader, sch *scheme.Scheme, changeSystem, 
 			approved = true
 			continue
 		}
+		// A shared workflow scope (for example the short-drama tree root) is
+		// not the system being changed. Once a ChangePlan is bound to
+		// changeSystem, its approved receipt is the authority; a queued or
+		// waiting scope owner must not block the descendant's stage.
+		if changeSystem != "" && o.Name != changeSystem {
+			continue
+		}
 		if rule.Execution != "normal" {
 			return fmt.Sprintf("系统 %s 为 %s，禁止直接启动流程", o.Name, st.State)
 		}
