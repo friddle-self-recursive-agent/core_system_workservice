@@ -158,7 +158,8 @@ type NodeView struct {
 	// policy/type 走既有通路（connectops/inner/人审/直修）。零值=未声明（回落 workflow 级）。
 	Rollback RollbackView `json:"rollback,omitempty"`
 
-	PrerequisiteRef string `json:"prerequisiteRef,omitempty"`
+	PrerequisiteRef      string           `json:"prerequisiteRef,omitempty"`
+	PrerequisiteVersions map[string]int64 `json:"prerequisiteVersions,omitempty"`
 }
 
 // PlanSessionView plan session Scheme Adapter 声明投影（2026-11-29 用户裁决 workflow.md §9c：

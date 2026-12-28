@@ -528,7 +528,7 @@ spec:
         container: "?{image: string}"
         requiresCommands: "?[]string"
         credentialFiles: "?map"                                    # 本次执行中从 Secret 恢复文件，路径注入节点输入
-        implementation: "!{type: builtin|generated|script|cli|bootstrap, script: ?{runtime: ?string, entry: ?string, sandbox: ?worktree|tmpdir|host, body: ?string}, cli: ?{command: !string, args: ?[]string}, generated: ?{specRef: ?string, runtime: ?string, command: ?string, args: ?[]string, body: ?string}, bootstrap: ?{checks: []{name: string, command: ?string, image: ?string, install: ?string}, initializer: {agentRef: ref, connector: string, prompt: string}}}"
+        implementation: "!{type: builtin|generated|script|cli|bootstrap, script: ?{runtime: ?string, entry: ?string, sandbox: ?worktree|tmpdir|host, body: ?string}, cli: ?{command: !string, args: ?[]string}, generated: ?{specRef: ?string, runtime: ?string, command: ?string, args: ?[]string, body: ?string}, bootstrap: ?{checks: []{name: string, command: ?string, image: ?string, install: ?string}, initializer: {agentRef: ref, agentWorkRef: ?ref, connector: string, prompt: string}}}"
         ops: "?[]string"                                          # 该对象声明的动作集（空=不限）
     - kind: RenderAdapter
       builtin: true

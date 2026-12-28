@@ -35,6 +35,9 @@ func (l *systemLifecycle) graph(ctx context.Context) (*lc.Graph, error) {
 		}
 		b.WorkflowDigest = workflow.ExecutionSpecDigest(view)
 		for _, n := range view.Nodes {
+			for ref, rv := range n.PrerequisiteVersions {
+				b.Versions[ref] = rv
+			}
 			for ref, rv := range n.SchemeVersions {
 				b.Versions[ref] = rv
 			}

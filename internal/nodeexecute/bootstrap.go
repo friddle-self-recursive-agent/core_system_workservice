@@ -20,9 +20,10 @@ type BootstrapCheck struct {
 }
 
 type BootstrapAgent struct {
-	AgentRef  string `json:"agentRef" yaml:"agentRef"`
-	Connector string `json:"connector" yaml:"connector"`
-	Prompt    string `json:"prompt" yaml:"prompt"`
+	AgentWorkRef string `json:"agentWorkRef,omitempty" yaml:"agentWorkRef,omitempty"`
+	AgentRef     string `json:"agentRef" yaml:"agentRef"`
+	Connector    string `json:"connector" yaml:"connector"`
+	Prompt       string `json:"prompt" yaml:"prompt"`
 }
 
 type BootstrapReport struct {
