@@ -73,6 +73,7 @@ type Adapter struct {
 	Steps                                                    map[string]json.RawMessage
 }
 type Policy struct {
+	Metrics                    MetricPolicy
 	Agent, Involved, StateFile string
 	Environments               map[string]Lane
 	Adapters                   []Adapter
@@ -109,6 +110,9 @@ func Decode(raw map[string]any) (Policy, error) {
 	}
 	if !p.Enabled {
 		return p, nil
+	}
+	if p.Metrics.Enabled && (p.Metrics.RetentionDays < 1 || p.Metrics.RetentionDays > 90) {
+		return p, errors.New("invalid Collector metric retention")
 	}
 	if p.Kind != "Collector" || p.IntervalSeconds < 30 || p.IntervalSeconds > 3600 || p.Filter.MinCount < 1 ||
 		p.Dedup.QuietSeconds < 0 || p.Dedup.QuietSeconds > p.Dedup.RetainHours*3600 || p.Dedup.CooldownSeconds < 0 || p.Dedup.RetainHours < 1 || p.Dedup.RetainHours > 24*365 || p.Dedup.CooldownSeconds > p.Dedup.RetainHours*3600 ||

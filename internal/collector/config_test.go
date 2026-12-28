@@ -15,6 +15,14 @@ func TestPolicyValidation(t *testing.T) {
 	if _, e := Decode(raw); e != nil {
 		t.Fatal(e)
 	}
+	raw["metrics"] = map[string]any{"enabled": true, "retentionDays": 91}
+	if _, err := Decode(raw); err == nil {
+		t.Fatal("unbounded retention")
+	}
+	raw["metrics"] = map[string]any{"enabled": true, "retentionDays": 14}
+	if p, err := Decode(raw); err != nil || p.Metrics.RetentionDays != 14 || !p.Metrics.Enabled {
+		t.Fatal(p.Metrics, err)
+	}
 	raw["sources"] = []Source{s, s}
 	if _, e := Decode(raw); e == nil {
 		t.Fatal("duplicate sources accepted")

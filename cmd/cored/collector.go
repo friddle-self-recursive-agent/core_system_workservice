@@ -18,6 +18,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors/monitor"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/collector"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventpub"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -166,13 +167,13 @@ func (b *nodeExecuteBridge) streamHealth(p collector.Policy, s collector.Source,
 	return previous
 }
 
-func (b *nodeExecuteBridge) runCollectors(ctx context.Context, pub *eventpub.Publisher) {
+func (b *nodeExecuteBridge) runCollectors(ctx context.Context, pub *eventpub.Publisher, metrics *metricsinfo.Store) {
 	for ctx.Err() == nil {
 		p, err := b.sch.CollectorPolicy()
 		wait := 30 * time.Second
 		if err == nil && p.Enabled {
 			started := time.Now()
-			err = b.collectorSample(ctx, pub, p)
+			err = b.collectorSample(ctx, pub, p, metrics)
 			wait = max(time.Second, time.Duration(p.IntervalSeconds)*time.Second-time.Since(started))
 		}
 		if err != nil && ctx.Err() == nil {
@@ -194,17 +195,22 @@ type sampleResult struct {
 }
 
 // Reads are independent. A single writer folds them into the durable ledger.
-func (b *nodeExecuteBridge) collectorSample(ctx context.Context, pub *eventpub.Publisher, p collector.Policy) error {
+func (b *nodeExecuteBridge) collectorSample(ctx context.Context, pub *eventpub.Publisher, p collector.Policy, metrics *metricsinfo.Store) error {
 	ledger, err := collector.Load(p.StateFile)
 	if err != nil {
 		return err
 	}
+	var readings []collector.Reading
 	active := map[string]bool{}
 	pending := make(chan collector.Source, len(p.Sources))
 	for _, s := range p.Sources {
 		active[s.Name] = true
 		if s.Mode == "stream" {
-			ledger.Sources[s.Name] = b.streamHealth(p, s, ledger.Sources[s.Name], time.Now().UTC())
+			at := time.Now().UTC()
+			ledger.Sources[s.Name] = b.streamHealth(p, s, ledger.Sources[s.Name], at)
+			if p.Metrics.Enabled {
+				readings = append(readings, collector.Readings(ledger.Sources[s.Name], nil, true, at))
+			}
 		} else {
 			pending <- s
 		}
@@ -245,6 +251,9 @@ func (b *nodeExecuteBridge) collectorSample(ctx context.Context, pub *eventpub.P
 		}
 		health.RecordStatus(s, health.Status, sample.checked)
 		ledger.Sources[s.Name] = health
+		if p.Metrics.Enabled {
+			readings = append(readings, collector.Readings(health, sample.result.Summary[s.Name], false, sample.checked))
+		}
 		if err = ledger.Save(p.StateFile); err != nil {
 			return err
 		}
@@ -256,7 +265,15 @@ func (b *nodeExecuteBridge) collectorSample(ctx context.Context, pub *eventpub.P
 	maps.DeleteFunc(ledger.Cases, func(_ string, v collector.Incident) bool {
 		return time.Since(v.RetentionAnchor()) > time.Duration(p.Dedup.RetainHours)*time.Hour && (!v.Open || !active[v.Source] || p.Dedup.QuietSeconds == 0)
 	})
-	return ledger.Save(p.StateFile)
+	if err := ledger.Save(p.StateFile); err != nil {
+		return err
+	}
+	if len(readings) == 0 {
+		return nil
+	}
+	return collector.SaveReadings(ctx, p.StateFile, p.Metrics.RetentionDays, time.Now(), readings, func(name string, value float64, at time.Time) {
+		metrics.Record(metricsinfo.Sample{Metric: name, Value: value, Window: at.UTC().Format(time.DateOnly)})
+	})
 }
 
 func (b *nodeExecuteBridge) processObservations(pub *eventpub.Publisher, p collector.Policy, s collector.Source, r monitor.Result, ledger *collector.Ledger, h *collector.Health) {
