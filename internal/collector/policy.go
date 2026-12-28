@@ -40,12 +40,25 @@ func (s LogSelector) valid() bool {
 	return true
 }
 
+// HTTPAccess reads structured access logs independently from application severity.
+// Its fields and the source selector refer to the same JSON column.
+type HTTPAccess struct {
+	Service        string `json:"service"`
+	NamespaceField string `json:"namespaceField"`
+	StatusField    string `json:"statusField"`
+	UpstreamField  string `json:"upstreamField"`
+}
+
 type LogTable struct {
+	Services                                                       []string     `json:"services,omitempty"`
+	Exclude                                                        []string     `json:"exclude,omitempty"`
+	HTTP                                                           *HTTPAccess  `json:"http,omitempty"`
 	Selector                                                       *LogSelector `json:"selector,omitempty"`
 	Database, Table, Timestamp, Namespace, Service, Level, Message string
 	Minutes, MaxRows                                               int
 }
 type Source struct {
+	MinCount                                          int
 	EvidenceMode                                      string
 	LogTable                                          *LogTable
 	Checks                                            []map[string]string
@@ -128,6 +141,30 @@ func Decode(raw map[string]any) (Policy, error) {
 		}
 		if src.LogTable != nil && src.LogTable.Selector != nil && !src.LogTable.Selector.valid() {
 			return p, errors.New("invalid log selector")
+		}
+		if table := src.LogTable; table != nil {
+			for _, svc := range table.Services {
+				if !id.MatchString(svc) {
+					return p, errors.New("invalid log service")
+				}
+			}
+			for _, term := range table.Exclude {
+				if len(term) == 0 || len(term) > 256 {
+					return p, errors.New("invalid log exclusion")
+				}
+			}
+			if len(table.Exclude) > 64 || len(table.Services) > 512 || (table.HTTP != nil && (len(table.Services) > 0 || len(table.Exclude) > 0)) {
+				return p, errors.New("unsupported log filter")
+			}
+		}
+		if src.MinCount < 0 {
+			return p, errors.New("invalid source threshold")
+		}
+		if src.LogTable != nil && src.LogTable.HTTP != nil {
+			a := src.LogTable.HTTP
+			if src.Mode != "sample" || src.LogTable.Selector == nil || !id.MatchString(a.Service) || !fieldName.MatchString(a.NamespaceField) || !fieldName.MatchString(a.StatusField) || !fieldName.MatchString(a.UpstreamField) {
+				return p, errors.New("invalid HTTP log mapping")
+			}
 		}
 		for _, ns := range src.Namespaces {
 			if !id.MatchString(ns) {
@@ -227,7 +264,7 @@ func Fingerprint(o Observation) string {
 // Decide has no side effects. A failed publication must not advance the evidence cursor.
 func (p Policy) Decide(s Source, o Observation, prev Incident, now time.Time) Decision {
 	if !p.Enabled || s.Environment != o.Environment || p.Environments[o.Environment].Class == "" || !id.MatchString(o.Service) || !id.MatchString(o.Namespace) ||
-		!id.MatchString(o.Rule) || strings.ContainsAny(o.Frame, "|\n\r") || len(o.Frame) > 180 || o.Count < p.Filter.MinCount || slices.Contains(p.Filter.Ignore, o.Rule) ||
+		!id.MatchString(o.Rule) || strings.ContainsAny(o.Frame, "|\n\r") || len(o.Frame) > 180 || o.Count < max(p.Filter.MinCount, s.MinCount) || slices.Contains(p.Filter.Ignore, o.Rule) ||
 		len(s.Namespaces) > 0 && !slices.Contains(s.Namespaces, o.Namespace) {
 		return Decision{}
 	}

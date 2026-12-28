@@ -63,3 +63,42 @@ class ClickHouseSource(unittest.TestCase):
         self.assertEqual(read()[0]["status"], "provider-mismatch")
         binding["url"] = "http://logs.invalid/"
         self.assertEqual(read()[0]["status"], "unsupported-log-binding")
+
+    def test_access_logs_require_real_scope_and_structured_status(self):
+        self.binding["http"] = dict(service="proxy", namespaceField="ns", statusField="code", upstreamField="backend")
+        self.cols["data"].append({"name": "payload"})
+        with patch.object(collect, "request", return_value=self.cols):
+            self.assertEqual(collect.probe(("clickhouse-east", self.config))[1]["status"], "unsupported-http-binding")
+        self.binding["selector"] = dict(column="payload", path=["node"], values=["edge-a"])
+        def query(c, _, sql):
+            if b"system.columns" in sql:
+                return self.cols
+            for part in (b"JSONExtractString(`payload`,'ns')", b"IN ('lab')", b"`app` = 'proxy'",
+                         b"JSONExtractString(`payload`,'node') IN ('edge-a')", b"BETWEEN 500 AND 599"):
+                self.assertIn(part, sql)
+            return {"data": [dict(ns_="lab", upstream_="svc-a", status_="502", n_="13", at_="1780000000111")]}
+        with patch.object(collect, "request", side_effect=query):
+            _, stats, rows = collect.probe(("clickhouse-east", self.config))
+        self.assertEqual(stats["matched"], 13)
+        self.assertEqual(rows[0]["frame"], "http-502:svc-a")
+        self.binding["http"]["statusField"] = "id) UNION SELECT"
+        with patch.object(collect, "request", return_value=self.cols) as reader:
+            self.assertEqual(collect.probe(("clickhouse-east", self.config))[1]["status"], "unsupported-http-binding")
+            self.assertEqual(reader.call_count, 1)
+
+    def test_application_routes_and_expected_rejection(self):
+        import json
+        self.binding.update(services=["worker"], exclude=["expected rejection"])
+        def row(code, path):
+            return dict(ns_="lab", app_="worker", level_="ERROR", at_=1780000000111,
+                        message_=json.dumps(dict(msg="expected rejection", status=code, method="GET", path=path)))
+        with patch.object(collect, "request", side_effect=[self.cols, {"data":[{"n":2}]},
+                          {"data":[row(401,"/auth"), row(500,"/auth")]}]) as req:
+            _, stats, rows = collect.probe(("clickhouse-east", self.config))
+            self.assertIn(b"`app` IN ('worker')", req.call_args.args[2])
+        self.assertEqual(len(rows), 1)
+        site = lambda path: collect.fault_site(row(500,path)["message_"], "server-error")
+        self.assertEqual(rows[0]["frame"], site("/auth?x=1"))
+        self.assertNotEqual(site("/items"), site("/auth"))
+        with patch.object(collect, "request", side_effect=TimeoutError()):
+            self.assertEqual(collect.probe(("clickhouse-east", self.config))[1]["status"], "read-timeout")

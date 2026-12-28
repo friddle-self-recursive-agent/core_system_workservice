@@ -105,6 +105,11 @@ def fault_site(text, rule):
     except (ValueError, RecursionError):
         obj = text
     shape = error_shape(obj)
+    if isinstance(obj, dict) and isinstance(shape, dict) and re.fullmatch(r"5[0-9]{2}", str(obj.get("status"))):
+        route = obj.get("route") or obj.get("path")
+        if isinstance(route, str) and route.startswith("/"):
+            shape["route"] = error_shape(route.split("?", 1)[0])
+            shape["method"] = str(obj.get("method", "")).upper()
     # The version prefix distinguishes a fallback identity from a code location.
     payload = json.dumps(shape, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return "sig-v1:" + hashlib.sha256(payload.encode()).hexdigest()[:32]
@@ -397,6 +402,42 @@ def clean_disconnect(events, check, expected):
     return done and bool(acquired) and acquired == released and errors == expected
 
 
+def http_access(env, select, names, namespaces, selector, mapping, minutes, limit):
+    # Use the explicit source identity, never a fallback region or a guessed namespace.
+    keys = {"service", "namespaceField", "statusField", "upstreamField"}
+    if (not isinstance(mapping, dict) or set(mapping) != keys or not token(mapping["service"])
+            or not all(isinstance(mapping[k], str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,99}", mapping[k])
+                       for k in keys - {"service"})):
+        return dict(status="unsupported-http-binding"), []
+    db, table, ts, _, app, _, _ = names
+    column, predicate = selector
+    service = mapping["service"]
+    scope = ",".join("'" + ns + "'" for ns in namespaces)
+    namespace = f"JSONExtractString(`{column}`,'{mapping['namespaceField']}')"
+    upstream = f"JSONExtractString(`{column}`,'{mapping['upstreamField']}')"
+    status = f"`{column}`,'{mapping['statusField']}'"
+    code = f"greatest(JSONExtractUInt({status}),toUInt64OrZero(JSONExtractString({status})))"
+    # Limit distinct buckets, not the number of requests counted in a bucket.
+    rows = select(
+        f"SELECT {namespace} AS ns_, {code} AS status_, {upstream} AS upstream_, count() AS n_, "
+        f"toUnixTimestamp64Milli(toDateTime64(max(`{ts}`),3)) AS at_ FROM `{db}`.`{table}` "
+        f"WHERE `{app}` = '{service}' AND {predicate} AND ns_ IN ({scope}) "
+        f"AND `{ts}` >= now() - INTERVAL {minutes} MINUTE AND `{ts}` < now() "
+        f"AND status_ BETWEEN 500 AND 599 GROUP BY ns_, status_, upstream_ ORDER BY at_ DESC LIMIT {limit+1}")
+    findings = []
+    for row in rows[:limit]:
+        ns, upstream = row["ns_"], row["upstream_"]
+        status, count = int(row["status_"]), int(row["n_"])
+        if ns not in namespaces or not 500 <= status <= 599 or count < 1:
+            return dict(status="invalid-access-result"), []
+        target = upstream if token(upstream) else hashlib.sha256(upstream.encode()).hexdigest()[:24]
+        loc = f"http-{status}" + (":" + target if upstream else "")
+        at = datetime.datetime.fromtimestamp(int(row["at_"])/1000, datetime.timezone.utc).isoformat()
+        findings.append(dict(environment=env, namespace=ns, service=service, rule="http-5xx",
+                             count=count, frame=loc, observedAt=at))
+    return dict(matched=sum(x["count"] for x in findings), partial=len(rows)>limit), findings
+
+
 def clickhouse(env, c):
     if c.get("transport") == "observations-v1":
         return read_sample(env, c)
@@ -427,6 +468,16 @@ def clickhouse(env, c):
     scope = ",".join("'" + s + "'" for s in namespaces)
     where = (f" FROM `{db}`.`{name}` WHERE `{ns}` IN ({scope}) AND "
              f"`{ts}` >= now() - INTERVAL {minutes} MINUTE AND `{ts}` < now()")
+    services, exclusions = table.get("services", []), table.get("exclude", [])
+    if (not isinstance(services, list) or len(services)>512 or not all(isinstance(v, str) and token(v) for v in services)
+            or not isinstance(exclusions, list) or len(exclusions)>64
+            or not all(isinstance(x, str) and 0 < len(x) <= 256 for x in exclusions)
+            or ("http" in table and (services or exclusions))):
+        return dict(status="unsupported-log-filter"), []
+    if services:
+        where += f" AND `{app}` IN (" + ",".join("'" + v + "'" for v in services) + ")"
+    if "http" in table and "selector" not in table:
+        return dict(status="unsupported-http-binding"), []
     if "selector" in table:
         rule = table["selector"]
         if not isinstance(rule, dict) or set(rule) != {"column", "path", "values"}:
@@ -443,7 +494,10 @@ def clickhouse(env, c):
             return dict(status="unmapped-log-schema", connected=True), []
         keys_sql = ",".join("'" + key + "'" for key in path)
         values_sql = ",".join("'" + v + "'" for v in values)
-        where += f" AND JSONExtractString(`{column}`,{keys_sql}) IN ({values_sql})"
+        predicate = f"JSONExtractString(`{column}`,{keys_sql}) IN ({values_sql})"
+        if "http" in table:
+            return http_access(env, select, names, namespaces, (column, predicate), table["http"], minutes, limit)
+        where += " AND " + predicate
     # Hold one upper bound across counts and samples, including slow reads.
     count_row = select("SELECT count() AS n, toUnixTimestamp(now()) AS boundary" + where)[0]
     count = int(count_row["n"])
@@ -480,6 +534,15 @@ def clickhouse(env, c):
         rule = classify(text, row["level_"])
         if rule == "unclassified":
             continue
+        # Expected rejections must not suppress a simultaneous HTTP failure.
+        if rule == "server-error" and any(term.casefold() in text.casefold() for term in exclusions):
+            try:
+                obj = json.loads(text)
+            except (ValueError, RecursionError):
+                obj = {}
+            if isinstance(obj, dict) and not any(re.fullmatch(r"5[0-9]{2}", str(obj.get(k)))
+                                                 for k in ("status", "statusCode", "http_status", "code")):
+                continue
         loc = fault_site(text, rule)
         for check in checks:
             if check.get("kind") == "client-cancellation":
@@ -598,8 +661,12 @@ def probe(t):
         return name, stats, findings
     except urllib.error.HTTPError as e:
         return name, {"status": "http-" + str(e.code)}, []
+    except TimeoutError:
+        return name, {"status": "read-timeout"}, []
+    except urllib.error.URLError as e:
+        return name, {"status": "read-timeout" if isinstance(e.reason, TimeoutError) else "connection-error"}, []
     except Exception as e:
-        return name, {"status": type(e).__name__}, []
+        return name, {"status": re.sub(r"[^a-z0-9-]", "-", type(e).__name__.lower())[:100]}, []
     finally:
         _scope.reset(handle)
 
