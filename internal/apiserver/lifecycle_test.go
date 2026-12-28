@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
@@ -143,6 +144,38 @@ spec:
 		}
 		if overview != 1 || len(graph.EventTypes) != len(graph.Events) || len(graph.EventTypes) == 0 {
 			t.Fatalf("missing topic or event metadata: %d overview, %d/%d events", overview, len(graph.EventTypes), len(graph.Events))
+		}
+		gzReq := httptest.NewRequest("GET", "/v1/concepts", nil)
+		gzReq.Header.Set(SubjectHeader, `{"user":"operator","roles":["global/admin"]}`)
+		gzReq = withSubjectSource(gzReq, SubjectSourceSession)
+		gzReq.Header.Set("Accept-Encoding", "br, gzip;q=0.8")
+		gzW := httptest.NewRecorder()
+		mux.ServeHTTP(gzW, gzReq)
+		if gzW.Code != 200 || gzW.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(gzW.Header().Get("Vary"), "Accept-Encoding") {
+			t.Fatalf("gzip concept graph status=%d encoding=%q vary=%q", gzW.Code, gzW.Header().Get("Content-Encoding"), gzW.Header().Get("Vary"))
+		}
+		zr, err := gzip.NewReader(gzW.Body)
+		if err != nil {
+			t.Fatalf("gzip reader: %v", err)
+		}
+		var gzGraph lc.Graph
+		if err := json.NewDecoder(zr).Decode(&gzGraph); err != nil {
+			t.Fatalf("decode gzip concept graph: %v", err)
+		}
+		if err := zr.Close(); err != nil {
+			t.Fatalf("close gzip reader: %v", err)
+		}
+		if len(gzGraph.Kinds) != len(graph.Kinds) || len(gzGraph.Nodes) != len(graph.Nodes) {
+			t.Fatalf("gzip concept graph mismatch: kinds %d/%d nodes %d/%d", len(gzGraph.Kinds), len(graph.Kinds), len(gzGraph.Nodes), len(graph.Nodes))
+		}
+		plainReq := httptest.NewRequest("GET", "/v1/concepts", nil)
+		plainReq.Header.Set(SubjectHeader, `{"user":"operator","roles":["global/admin"]}`)
+		plainReq = withSubjectSource(plainReq, SubjectSourceSession)
+		plainReq.Header.Set("Accept-Encoding", "gzip;q=0")
+		plainW := httptest.NewRecorder()
+		mux.ServeHTTP(plainW, plainReq)
+		if plainW.Code != 200 || plainW.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("gzip;q=0 should stay plain: status=%d encoding=%q", plainW.Code, plainW.Header().Get("Content-Encoding"))
 		}
 	}
 	for _, o := range []*repository.Object{lc.Body("Workflow", "global", "test", lc.Map{"enabled": true}, nil, 0), lc.Body("ChangeScheme", "sample", "docs", lc.Map{"triggers": []string{"SystemChannel"}, "stages": []string{"document", "deployment"}, "workflows": lc.Map{"deployment": "Workflow/global/test"}}, nil, 0)} {

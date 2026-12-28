@@ -2,9 +2,12 @@ package apiserver
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	lc "github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
@@ -34,13 +37,22 @@ func (l *systemLifecycle) conceptsCacheKey() (string, bool) {
 // concurrent page loads and refreshes. Queue-rejection hints can change with
 // run state independent of the document store, hence the short TTL.
 func (l *systemLifecycle) serveConcepts(w http.ResponseWriter, r *http.Request) {
+	wantGzip := acceptsGzip(r)
 	key, cacheable := l.conceptsCacheKey()
 	if cacheable {
 		l.conceptsMu.Lock()
 		if l.conceptsKey == key && l.conceptsBody != nil && time.Now().Before(l.conceptsUntil) {
-			body := l.conceptsBody
+			body, gz := l.conceptsBody, l.conceptsGzip
 			l.conceptsMu.Unlock()
-			writeConceptJSON(w, body)
+			if wantGzip && len(gz) == 0 {
+				gz = gzipBytes(body)
+				l.conceptsMu.Lock()
+				if l.conceptsKey == key && len(l.conceptsGzip) == 0 {
+					l.conceptsGzip = gz
+				}
+				l.conceptsMu.Unlock()
+			}
+			writeConceptJSON(w, body, gz, wantGzip)
 			return
 		}
 		l.conceptsMu.Unlock()
@@ -59,18 +71,61 @@ func (l *systemLifecycle) serveConcepts(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	body := append([]byte(nil), buf.Bytes()...)
+	var gz []byte
+	if wantGzip {
+		gz = gzipBytes(body)
+	}
 	if cacheable {
 		l.conceptsMu.Lock()
 		l.conceptsKey = key
 		l.conceptsBody = body
+		l.conceptsGzip = gz
 		l.conceptsUntil = time.Now().Add(time.Second)
 		l.conceptsMu.Unlock()
 	}
-	writeConceptJSON(w, body)
+	writeConceptJSON(w, body, gz, wantGzip)
 }
 
-func writeConceptJSON(w http.ResponseWriter, body []byte) {
+// acceptsGzip reports whether the client accepts a gzip transfer encoding.
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		fields := strings.Split(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(fields[0]), "gzip") {
+			continue
+		}
+		q := 1.0
+		for _, p := range fields[1:] {
+			k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+			if ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+				if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
+					q = f
+				}
+			}
+		}
+		return q > 0
+	}
+	return false
+}
+
+func gzipBytes(body []byte) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write(body)
+	_ = zw.Close()
+	return buf.Bytes()
+}
+
+func writeConceptJSON(w http.ResponseWriter, body, gz []byte, wantGzip bool) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Add("Vary", "Accept-Encoding")
+	if wantGzip && len(gz) > 0 {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(gz)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(body)
 }

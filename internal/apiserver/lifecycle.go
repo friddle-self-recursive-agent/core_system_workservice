@@ -48,6 +48,7 @@ type systemLifecycle struct {
 	conceptsMu    sync.Mutex
 	conceptsKey   string
 	conceptsBody  []byte
+	conceptsGzip  []byte
 	conceptsUntil time.Time
 }
 
