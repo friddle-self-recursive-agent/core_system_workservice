@@ -161,7 +161,7 @@ func (r *connectorAgentRuntime) stageContextProposal(run workflow.RunRecord, rep
 		FieldManager: "work-context:proposal", ReasonRef: fmt.Sprintf("run/%d", run.Run),
 		Anchor:  "context/" + workcontext.ID([]string{repo, path, doc.Sha, next}),
 		Summary: fmt.Sprintf("运行 #%d 提议修改 %s。%s。请核对原文与证据后审批。", run.Run, "DesignDoc/"+repo+"/"+path, trimProposalReason(reason))}
-	return r.stageWorkDraft(d)
+	return r.stageWorkDraft(d, run.WorkScope())
 }
 
 func (r *connectorAgentRuntime) recordContext(run workflow.RunRecord, n workflow.NodeView, p *workcontext.Pack, reads []string, response, decision string, verified bool, secretValues ...secretProposal) {

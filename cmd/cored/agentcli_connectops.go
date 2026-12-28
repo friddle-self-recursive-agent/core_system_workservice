@@ -42,6 +42,10 @@ type connectorAgentRuntime struct {
 	workDocs       *atomic.Pointer[apiserver.DesignDocs]
 	access         func(context.Context, *repository.Object) context.Context
 	secrets        workSecretStore
+	// autoApproveWorkDraft is wired by startup after the apply engine exists.
+	// Work-context S3 proposals remain drafts until this callback self-approves
+	// safe DesignDoc drafts under systems whose approval policy is not human.
+	autoApproveWorkDraft func(d *draft.Draft, workScope string)
 }
 
 var codexRuntimeModelLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)

@@ -242,7 +242,7 @@ func redactWorkSecretValues(raw []byte, proposals []secretProposal) []byte {
 	return clean
 }
 
-func (r *connectorAgentRuntime) stageWorkDraft(d *draft.Draft) error {
+func (r *connectorAgentRuntime) stageWorkDraft(d *draft.Draft, workScope string) error {
 	if r.drafts == nil {
 		return errors.New("草稿缓存不可用")
 	}
@@ -250,10 +250,16 @@ func (r *connectorAgentRuntime) stageWorkDraft(d *draft.Draft) error {
 	if errors.Is(err, draft.ErrAlreadyStaged) {
 		prev, getErr := r.drafts.Get(d.Kind, d.Scope, d.Name)
 		if getErr == nil && prev.Anchor == d.Anchor && !prev.Stale() && string(prev.Content) == string(d.Content) {
-			return nil
+			err = nil
 		}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if r.autoApproveWorkDraft != nil && d.Kind == docrepo.DraftKind && d.FieldManager == "work-context:proposal" {
+		r.autoApproveWorkDraft(d, workScope)
+	}
+	return nil
 }
 
 func workDocRepoFromPack(scope string, p *workcontext.Pack) string {
@@ -429,7 +435,7 @@ func (r *connectorAgentRuntime) proposeDocument(run workflow.RunRecord, p *workc
 		Anchor:    "context/new/" + repo + "/" + path + "/" + workTextHash(content),
 		Summary:   fmt.Sprintf("运行 #%d 提议新建 DesignDoc/%s/%s：%s。请核对正文与证据后审批。", run.Run, repo, path, trimProposalReason(reason)),
 	}
-	return r.stageWorkDraft(d)
+	return r.stageWorkDraft(d, run.WorkScope())
 }
 
 func workTextHash(s string) string {
@@ -640,7 +646,7 @@ func (r *connectorAgentRuntime) proposeProvider(run workflow.RunRecord, issue pr
 		Anchor:    "context/provider/" + name + "/" + action + "/" + fmt.Sprint(baseRV) + "/" + workTextHash(string(content)),
 		Summary:   fmt.Sprintf("运行 #%d 提议%s Provider/global/%s：%s。请核对配置、连接器与密钥引用后审批。", run.Run, verb, name, trimProposalReason(reason)),
 	}
-	return r.stageWorkDraft(d)
+	return r.stageWorkDraft(d, run.WorkScope())
 }
 
 type workSecretOutcome struct {
