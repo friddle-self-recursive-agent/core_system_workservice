@@ -21,6 +21,8 @@ type DesignRequest struct {
 }
 
 type Request struct {
+	QueuedDocument string `json:"queuedDocument,omitempty"`
+
 	DesignLoop  *DesignRequest `json:"designLoop,omitempty"`
 	State       string         `json:"state,omitempty"`
 	Operation   string         `json:"operation"`
@@ -451,6 +453,9 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 	if q.Content != "" && confidential.MatchString(q.Content) {
 		return p, errors.New("声明含敏感字段，请改用凭据引用")
 	}
+	if q.QueuedDocument != "" && (q.Operation != "state" || q.State != "syncing" || q.Scheme != "" || q.DesignLoop != nil || q.Task) {
+		return p, errors.New("排队文档仅能按原方案单独进入同步审核")
+	}
 	if q.State != "" && q.Operation != "state" {
 		return p, errors.New("只有状态操作可指定目标状态")
 	}
@@ -693,9 +698,9 @@ func (g *Graph) Plan(ctx context.Context, q Request, repos map[string]string) (P
 			revisions[n.ID] = n.Revision
 		}
 	}
-	// A refresh replaces the plans it lists. Any change to one of them
-	// invalidates the preview, including a stage that finished meanwhile.
-	if q.Operation == "refresh" {
+	// Replacing a plan or selecting one queued input requires a fresh
+	// preview if the active plan changed, even at the same sequence.
+	if q.Operation == "refresh" || q.QueuedDocument != "" {
 		for _, active := range g.activePlans(p.Systems) {
 			revisions["plan:"+active.Receipt] = active.Revision
 		}
@@ -773,6 +778,11 @@ func Command(input string) (Request, bool, error) {
 			q.State = strings.TrimPrefix(arg, "--state=")
 		case strings.HasPrefix(arg, "--to=") && q.Operation == "rename":
 			q.Replacement = strings.TrimPrefix(arg, "--to=")
+		case strings.HasPrefix(arg, "--document="):
+			if q.QueuedDocument != "" || arg == "--document=" {
+				return q, true, errors.New("请选择一份排队文档")
+			}
+			q.QueuedDocument = strings.TrimPrefix(arg, "--document=")
 		case strings.HasPrefix(arg, "--scheme="):
 			q.Scheme = strings.TrimPrefix(arg, "--scheme=")
 		case strings.HasPrefix(arg, "--group="):

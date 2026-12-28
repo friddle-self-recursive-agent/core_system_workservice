@@ -2,10 +2,12 @@ package apiserver
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"sort"
 	"strings"
@@ -102,6 +104,12 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			return nil, nil
 		}
 		return nil, fmt.Errorf("启动失败后自动重新派发，约 %s 后继续", wait.Round(time.Second))
+	}
+	if p.Loop != nil && p.Loop.DocumentRevision > 0 && !step.Claimed() && len(p.Loop.Pending) == 0 {
+		doc := g.Index[p.Target]
+		if doc == nil || doc.Revision != p.Loop.DocumentRevision || doc.Kind != schemelib.KindDoc || doc.Scope != p.Loop.System {
+			return nil, errors.New("排队文档版本已改变，请重新核对计划")
+		}
 	}
 	if q.ApproveAll {
 		if sub == nil || q.Retry || p.Phase != schemelib.ChangePhaseNeedsReview || p.Loop == nil ||
@@ -409,6 +417,14 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 			p.MarkFailed(reason)
 		case (len(a.Pending) > 0 || decision.action == replan) && !step.Claimed():
 			sys, _ := g.System(a.System)
+			// A new revision supersedes the focused review. Keep both the
+			// selected input and all deferred items, with newer revisions winning.
+			if a.DocumentRevision > 0 && len(a.Pending) > 0 {
+				merged := map[string]string{p.Target: p.Ref}
+				maps.Copy(merged, a.Deferred)
+				maps.Copy(merged, a.Pending)
+				a.Pending = merged
+			}
 			var refs []string
 			for k, v := range a.Pending {
 				refs = append(refs, k+" @ "+v)
@@ -436,7 +452,15 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				}
 				p.Phase = schemelib.ChangePhaseSuperseded
 			} else {
+				if a.DocumentRevision > 0 && len(a.Pending) == 0 {
+					target = p.Target
+				}
 				next := g.RevisionPlan(sys, target, strings.Join(refs, "；"), p.Scheme)
+				if a.DocumentRevision > 0 && len(a.Pending) == 0 {
+					next.Loop.DocumentRevision = a.DocumentRevision
+					next.Loop.Deferred = maps.Clone(a.Deferred)
+					next.Changes = append([]string(nil), p.Changes...)
+				}
 				next.Ref = p.Receipt
 				next.Loop.Actor = "system-channel"
 				next.Loop.ReworkOf = a.ReworkOf
@@ -464,6 +488,17 @@ func (l *systemLifecycle) progress(ctx context.Context, sub *permission.Subject,
 				p.Phase = schemelib.ChangePhaseSuperseded
 			}
 		case p.Phase == schemelib.ChangePhaseCompleted:
+			if len(a.Deferred) > 0 {
+				sys, _ := g.System(a.System)
+				refs := pendingChangesFromWaiting(lc.Plan{Loop: &lc.SystemLoop{Pending: a.Deferred}})
+				target := sys.Root
+				if len(refs) == 1 {
+					target, _, _ = strings.Cut(refs[0], " @ ")
+				}
+				if _, err := l.enqueueWaiting(ctx, repo, g, sys, target, "deferred", p.Receipt, "update", "", a.Deferred, refs, []string{p.Receipt}); err != nil {
+					return nil, err
+				}
+			}
 			p.Finish("insync", "")
 		}
 	}
@@ -577,6 +612,9 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 	now := time.Now().UTC()
 	rec := workflow.TriggerRecord{Type: schemelib.TriggerTypeManualRun, DedupKey: fmt.Sprintf("change:%s:%d:%d", p.Digest, index, s.Run), Source: "manual", Involved: p.Receipt, Level: "info", At: now, ReceivedAt: now, Route: "workflows/" + n.Name, For: "manual", Actor: actor, Note: fmt.Sprintf("%s %s %s → %s (%s)", s.System, s.Kind, p.Target, p.Replacement, p.Receipt)}
 	if p.Loop != nil {
+		if p.Loop.DocumentRevision > 0 {
+			rec.Note += fmt.Sprintf("。仅处理本次审核的文档 %s @ %d。其余排队修订另行审核。", p.Target, p.Loop.DocumentRevision)
+		}
 		rec.Delivery = p.Assignment(index)
 		if p.Delivery != nil && rec.Delivery == nil {
 			b, ok := p.Delivery.Binding(s.Workflow, s.Kind)
@@ -584,6 +622,23 @@ func (l *systemLifecycle) startStage(ctx context.Context, p *lc.Plan, index int,
 				return errors.New("计划缺少固定的工作流输入")
 			}
 			rec.PlanInputs = &b
+		}
+		if p.Loop.DocumentRevision > 0 {
+			// Bind a read through the worker's normal document ACL. Neither
+			// the trigger nor the plan stores a copy of the document body.
+			b := rec.PlanInputs
+			if rec.Delivery != nil {
+				b = &rec.Delivery.Bindings
+			}
+			doc := g.Object(p.Target)
+			if b == nil || doc == nil || doc.Scope != s.System || doc.Kind != schemelib.KindDoc || doc.ResourceVersion != p.Loop.DocumentRevision {
+				return errors.New("缺少已审核的文档版本或工作流输入")
+			}
+			hashes := map[string]string{}
+			maps.Copy(hashes, b.Documents)
+			hashes[p.Target] = fmt.Sprintf("%x", sha256.Sum256(doc.Content))
+			b.Documents = hashes
+			b.QueuedDocument = p.Target
 		}
 		rec.ChangeSystem = s.System
 		rec.ChangeStage = s.Kind
