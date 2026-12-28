@@ -18,9 +18,9 @@ import { draftEvidence, showModeSources } from './policy-sources.js';
 import { esc, trunc } from '../core/format.js';
 import { listPagerHtml, listQuery, listRoute, listStateOf } from '../core/paged-list.js';
 import { bindDesignFacet } from './design-facet.js';
-import { designSection, showDesign, sourceSection, bindSource, recordSection } from './object-sections.js';
+import { managedObjectStatusHtml, designSection, showDesign, sourceSection, bindSource, recordSection } from './object-sections.js';
 import { chip, chipGo, kv, emptyBox, screenHead, kindBadge, objRoute, objectBrowseRoute, docRoute, repoLinkChip, tagRoute, sessionTargetOf } from '../render/chips.js';
-export { sessionTargetOf }; // #16 会话形态路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
+export { sessionTargetOf, managedObjectStatusHtml }; // #16 会话形态路由共享入口（tasks.js 同口径，避免跨屏 import 偏序）
 import { loadYaml, renderMarkdown, rawDisclosure, splitFrontmatter, yamlTextView, yamlToCards, dumpYaml } from '../render/md.js';
 import { paintMetaHeader, isGitAddressedRef } from '../render/meta-header.js';
 import { htmlModal, confirmModal, toast } from './modal.js';
@@ -2707,19 +2707,6 @@ async function hydrateTunableMeta(el, ctx) {
 }
 
 function objSessionStateKey(ref) { return String(ref.kind) + '|' + String(ref.scope || 'global') + '|' + String(ref.name); }
-
-export function managedObjectStatusHtml(runtime) {
-  const label = {
-    active: '运行对象已加载',
-    pending: '运行对象待加载',
-    invalid: '运行对象声明无效',
-    unavailable: '运行对象暂不可用',
-  }[runtime?.state];
-  if (!label) return '';
-  const rev = runtime.resourceVersion ? ' · r' + runtime.resourceVersion : '';
-  return '<div class="doc-meta-row" role="status">' +
-    chip(tr(label) + rev, runtime.state === 'active' ? 'ok' : 'warn') + '</div>';
-}
 
 function paintEditorPanel(el, ctx, ref, st) {
   const session = objSessionModelOf(st.rows, st.cur, st.active, st.saved, st.format);
