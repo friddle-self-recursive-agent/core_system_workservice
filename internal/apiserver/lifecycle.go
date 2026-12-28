@@ -48,6 +48,7 @@ type systemLifecycle struct {
 	conceptsMu    sync.Mutex
 	conceptsKey   string
 	conceptsBody  []byte
+	conceptsGzip  []byte
 	conceptsUntil time.Time
 }
 
@@ -96,6 +97,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 	}
 	if d.o.lifecycleCtx != nil && d.applier != nil && d.sch.ReadAdmitted(schemelib.KindChangePlan) {
 		l.registerDesignLoop()
+		l.registerCollectorIntake()
 		go l.follow(d.o.lifecycleCtx)
 	}
 	mux.HandleFunc("GET /v1/system/observations", l.observations)
@@ -682,7 +684,7 @@ func (l *systemLifecycle) planInput(ctx context.Context, g *lc.Graph, e eventbus
 			return ""
 		}
 		spec = parsed
-		if !drivingReport(spec.Type) {
+		if !drivingReport(spec.Type) && !(ctx.Value(collectorInput{}) == true && spec.Type == "IncidentReport") {
 			l.attachPlanReport(ctx, spec, e.Involved)
 			return ""
 		}

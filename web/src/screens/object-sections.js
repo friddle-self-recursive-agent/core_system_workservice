@@ -1,3 +1,4 @@
+import { chip } from '../render/chips.js';
 import { esc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { bindDesignLinks } from '../render/design-links.js';
@@ -110,4 +111,17 @@ export function recordSection(title, count, body, { empty, chain = false } = {})
     <h3>${esc(title)}${count ? `<small>${esc(count)}</small>` : ''}</h3>
     <div class="of-record-body">${empty ? `<span class="faint">${esc(empty)}</span>` : body}</div>
   </section>`;
+}
+
+export function managedObjectStatusHtml(runtime) {
+  const label = {
+    active: '运行对象已加载',
+    pending: '运行对象待加载',
+    invalid: '运行对象声明无效',
+    unavailable: '运行对象暂不可用',
+  }[runtime?.state];
+  if (!label) return '';
+  const rev = runtime.resourceVersion ? ' · r' + runtime.resourceVersion : '';
+  return '<div class="doc-meta-row" role="status">' +
+    chip(tr(label) + rev, runtime.state === 'active' ? 'ok' : 'warn') + '</div>';
 }

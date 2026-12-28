@@ -480,7 +480,7 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	bus := boot.core.bus
 	tlsLn := boot.http.tlsLn
 	if ne := boot.bridges.neBridge; ne != nil {
-		go ne.runCollectors(ctx, &eventpub.Publisher{Sch: sch, Bus: bus})
+		go ne.runCollectors(ctx, &eventpub.Publisher{Sch: sch, Bus: bus}, boot.sources.collectorMetrics)
 	}
 
 	var gracefulRestartExit func(reason string) error

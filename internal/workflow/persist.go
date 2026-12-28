@@ -156,7 +156,7 @@ func traceNodes(nodes []NodeView) []NodeView {
 			// archived outline must never contain the expanded work prompt.
 			AgentWorkRef: node.AgentWorkRef, SchemeVersions: node.SchemeVersions,
 			RefDocs: node.RefDocs, RefRules: node.RefRules, Imports: node.Imports,
-			NodeExecute: node.NodeExecute, PrerequisiteRef: node.PrerequisiteRef,
+			NodeExecute: node.NodeExecute, PrerequisiteRef: node.PrerequisiteRef, PrerequisiteVersions: node.PrerequisiteVersions,
 			Workflow: node.Workflow, Outputs: node.Outputs, Fanout: node.Fanout, ContextFields: node.ContextFields, ContextPreviousRound: node.ContextPreviousRound,
 		})
 	}

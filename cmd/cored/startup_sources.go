@@ -12,6 +12,7 @@ import (
 	apiserver "github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/ghwatch"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/heartbeat"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/metricsinfo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/poolstatus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionliveness"
@@ -20,9 +21,10 @@ import (
 )
 
 type startupSources struct {
-	liveness     *sessionliveness.Watchdog
-	sessionState string
-	metricsFace  apiserver.MetricsFace
+	collectorMetrics *metricsinfo.Store
+	liveness         *sessionliveness.Watchdog
+	sessionState     string
+	metricsFace      apiserver.MetricsFace
 }
 
 func (boot *coredStartup) startWorkflowTimers() {
@@ -281,7 +283,7 @@ func (boot *coredStartup) startMonitoring(ctx context.Context) error {
 	// 行为面；events.<type> 窗口采样器随旗标。阈值声明面=文档库 WorkService.observation.metrics
 	// 告警面（v0.33 随行件：判定谓词落声明面——服务侧桥只判定不发明；逐对象 involved=
 	// WorkService/<name> 源级绑定锚）。metrics 事件落 run 同轮即轮（workflow.md 规则 15）。
-	metricsState, metricsPlaneState, _, metricsFace, metricsErr := startMetricsPlane(*boot.flags.MetricsSource, *boot.flags.MetricsWindow, bus, sch, boot.stores.repo, store)
+	metricsState, metricsPlaneState, metricsStore, metricsFace, metricsErr := startMetricsPlane(*boot.flags.MetricsSource, *boot.flags.MetricsWindow, bus, sch, boot.stores.repo, store)
 	if metricsErr != nil {
 		return metricsErr
 	}
@@ -289,6 +291,7 @@ func (boot *coredStartup) startMonitoring(ctx context.Context) error {
 	fmt.Fprintf(os.Stderr, "cored: metrics 数据面=%s（#141 恒定在线；on=MetricsInfo store/queries 投影+cored 自观测探针 devops 六指标（进程活性/uptime、/proc 资源/事件归档异常计数）——首轮即产，/v1/metrics 可查，数据面零信号面依赖；off=--metrics-window<=0 显式关断）\n", metricsPlaneState)
 
 	boot.sources.metricsFace = metricsFace
+	boot.sources.collectorMetrics = metricsStore
 	return nil
 }
 

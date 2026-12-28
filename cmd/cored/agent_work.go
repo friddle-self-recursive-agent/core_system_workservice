@@ -87,6 +87,12 @@ func bindWorkflow(ctx context.Context, src sessionpolicy.Reader, v workflow.Spec
 	consumers := 0
 	for i := range v.Nodes {
 		n := &v.Nodes[i]
+		if n.PrerequisiteRef != "" {
+			if err := pinInitializer(ctx, src, scope, n); err != nil {
+				v.BindingError = fmt.Sprintf("%s 前置检查: %v", n.Name, err)
+				return v
+			}
+		}
 		if n.AgentWorkRef == "" && len(n.Imports) == 0 && (len(v.Imports) == 0 || n.Unit != schemelib.NodeUnitAgent) {
 			continue
 		}

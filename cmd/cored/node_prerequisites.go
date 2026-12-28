@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -30,6 +31,9 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	}
 	if err := spec.Validate(); err != nil {
 		return err
+	}
+	if len(node.PrerequisiteVersions) > 0 && node.PrerequisiteVersions[node.PrerequisiteRef] != spec.ResourceVersion {
+		return fmt.Errorf("节点前置声明版本变化，请重新启动")
 	}
 	recordNodeExecutionSource(r.runs, run, node, spec, "prerequisite-source")
 	machine, err := machineRuntimeChannel(ctx, r.repo, r.secrets, spec.Remote.Provider, "")
@@ -64,15 +68,31 @@ func (r *nodePrerequisites) EnsureNodePrerequisites(ctx context.Context, run wor
 	}
 	// Give the initializer only the dependency report from this node.
 	art.Role = "result"
-	initRun := workflow.RunRecord{Run: run.Run, NodeArtifacts: []workflow.NodeArtifact{art}}
-	operation, err := initializerOperation(ctx, r.repo, bootstrap.Initializer)
+	initNode, err := initializerNode(ctx, r.repo, run.WorkScope(), node, bootstrap.Initializer)
 	if err != nil {
 		return err
 	}
-	initNode := workflow.NodeView{Name: node.Name, Phase: node.Phase, Unit: schemelib.NodeUnitAgent,
-		Provider: workflow.ProviderOpenAICLI, Connector: bootstrap.Initializer.Connector,
-		AgentRef: bootstrap.Initializer.AgentRef, Op: operation, ContextFields: []string{"result"},
-		Prompt: bootstrap.Initializer.Prompt + "\n只能选择声明中可初始化的依赖。确认执行已声明的初始化动作时，结尾另起一行输出 [decision:initialize]。"}
+	if initNode.AgentWorkRef != "" {
+		if len(node.PrerequisiteVersions) == 0 {
+			return fmt.Errorf("初始化工作方案未固定，请重新启动")
+		}
+		expected := maps.Clone(node.PrerequisiteVersions)
+		delete(expected, node.PrerequisiteRef)
+		if !maps.Equal(expected, initNode.SchemeVersions) {
+			return fmt.Errorf("初始化工作方案版本变化，请重新启动")
+		}
+		// resolveWorker supplies the plan prompt. Carry the declaration's narrower
+		// instructions as part of this isolated report, never its shell commands.
+		data, err := json.Marshal(map[string]any{"dependencies": report.Missing, "instructions": bootstrap.Initializer.Prompt + initializerDecision})
+		if err != nil {
+			return err
+		}
+		art.Summary = string(data)
+	}
+	initRun := workflow.RunRecord{Run: run.Run, WorkflowScope: run.WorkScope(), NodeArtifacts: []workflow.NodeArtifact{art}}
+	if initNode.AgentWorkRef != "" {
+		initRun.PlanInputs = run.ReviewedInputs()
+	}
 	session, decision, err := r.agent.invokeContext(ctx, initRun, initNode)
 	if err != nil {
 		return fmt.Errorf("初始化 Agent 执行失败: %w", err)
@@ -147,4 +167,60 @@ func initializerOperation(ctx context.Context, src sessionpolicy.Reader, init no
 		return "", fmt.Errorf("初始化 Agent 缺少唯一匹配的执行操作")
 	}
 	return candidates[0], nil
+}
+
+const initializerDecision = "\n只能选择声明中可初始化的依赖。确认执行已声明的初始化动作时，结尾另起一行输出 [decision:initialize]。"
+
+// Bind separately: a node may itself be an Agent with a different model pool.
+func pinInitializer(ctx context.Context, src sessionpolicy.Reader, scope string, n *workflow.NodeView) error {
+	if src == nil {
+		return fmt.Errorf("初始化声明读取器不可用")
+	}
+	kind, owner, name, err := sessionpolicy.Split(n.PrerequisiteRef)
+	if err != nil || kind != schemelib.KindNodeExecuteOps {
+		return fmt.Errorf("无效的初始化声明引用")
+	}
+	obj, err := src.Get(ctx, kind, owner, name)
+	if err != nil {
+		return err
+	}
+	if obj == nil {
+		return fmt.Errorf("初始化声明不可读")
+	}
+	spec, err := decodeNodeExecuteOps(obj)
+	if err != nil {
+		return err
+	}
+	b := spec.Implementation.Bootstrap
+	if b == nil || b.Initializer.AgentWorkRef == "" {
+		return nil
+	}
+	if err := spec.Validate(); err != nil {
+		return err
+	}
+	worker, err := initializerNode(ctx, src, scope, *n, b.Initializer)
+	if err != nil {
+		return err
+	}
+	n.PrerequisiteVersions = maps.Clone(worker.SchemeVersions)
+	n.PrerequisiteVersions[n.PrerequisiteRef] = obj.ResourceVersion
+	return nil
+}
+
+func initializerNode(ctx context.Context, src sessionpolicy.Reader, scope string, node workflow.NodeView, init nodeexecute.BootstrapAgent) (workflow.NodeView, error) {
+	operation, err := initializerOperation(ctx, src, init)
+	if err != nil {
+		return workflow.NodeView{}, err
+	}
+	worker := workflow.NodeView{Name: node.Name, Phase: node.Phase, Unit: schemelib.NodeUnitAgent,
+		Provider: workflow.ProviderOpenAICLI, Connector: init.Connector, AgentRef: init.AgentRef, AgentWorkRef: init.AgentWorkRef, Op: operation, ContextFields: []string{"result"}, Prompt: init.Prompt + initializerDecision}
+	if init.AgentWorkRef != "" {
+		if _, err := resolveWorker(ctx, src, scope, &worker); err != nil {
+			return workflow.NodeView{}, err
+		}
+		if worker.Connector != init.Connector || worker.Op != operation {
+			return workflow.NodeView{}, fmt.Errorf("初始化工作方案和声明的执行通道不匹配")
+		}
+	}
+	return worker, nil
 }

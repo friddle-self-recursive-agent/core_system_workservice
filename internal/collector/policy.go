@@ -40,12 +40,25 @@ func (s LogSelector) valid() bool {
 	return true
 }
 
+// HTTPAccess reads structured access logs independently from application severity.
+// Its fields and the source selector refer to the same JSON column.
+type HTTPAccess struct {
+	Service        string `json:"service"`
+	NamespaceField string `json:"namespaceField"`
+	StatusField    string `json:"statusField"`
+	UpstreamField  string `json:"upstreamField"`
+}
+
 type LogTable struct {
+	Services                                                       []string     `json:"services,omitempty"`
+	Exclude                                                        []string     `json:"exclude,omitempty"`
+	HTTP                                                           *HTTPAccess  `json:"http,omitempty"`
 	Selector                                                       *LogSelector `json:"selector,omitempty"`
 	Database, Table, Timestamp, Namespace, Service, Level, Message string
 	Minutes, MaxRows                                               int
 }
 type Source struct {
+	MinCount                                          int
 	EvidenceMode                                      string
 	LogTable                                          *LogTable
 	Checks                                            []map[string]string
@@ -60,6 +73,8 @@ type Adapter struct {
 	Steps                                                    map[string]json.RawMessage
 }
 type Policy struct {
+	SystemRouting              bool
+	Metrics                    MetricPolicy
 	Agent, Involved, StateFile string
 	Environments               map[string]Lane
 	Adapters                   []Adapter
@@ -97,6 +112,12 @@ func Decode(raw map[string]any) (Policy, error) {
 	if !p.Enabled {
 		return p, nil
 	}
+	if p.SystemRouting && len(p.Adapters) > 0 {
+		return p, errors.New("choose either system routing or legacy adapters")
+	}
+	if p.Metrics.Enabled && (p.Metrics.RetentionDays < 1 || p.Metrics.RetentionDays > 90) {
+		return p, errors.New("invalid Collector metric retention")
+	}
 	if p.Kind != "Collector" || p.IntervalSeconds < 30 || p.IntervalSeconds > 3600 || p.Filter.MinCount < 1 ||
 		p.Dedup.QuietSeconds < 0 || p.Dedup.QuietSeconds > p.Dedup.RetainHours*3600 || p.Dedup.CooldownSeconds < 0 || p.Dedup.RetainHours < 1 || p.Dedup.RetainHours > 24*365 || p.Dedup.CooldownSeconds > p.Dedup.RetainHours*3600 ||
 		!p.Dedup.ReuseTicket || !p.Dedup.RequireNewEvidence || !slices.Equal(p.Dedup.Key, []string{"environment", "namespace", "service", "rule", "frame"}) {
@@ -128,6 +149,30 @@ func Decode(raw map[string]any) (Policy, error) {
 		}
 		if src.LogTable != nil && src.LogTable.Selector != nil && !src.LogTable.Selector.valid() {
 			return p, errors.New("invalid log selector")
+		}
+		if table := src.LogTable; table != nil {
+			for _, svc := range table.Services {
+				if !id.MatchString(svc) {
+					return p, errors.New("invalid log service")
+				}
+			}
+			for _, term := range table.Exclude {
+				if len(term) == 0 || len(term) > 256 {
+					return p, errors.New("invalid log exclusion")
+				}
+			}
+			if len(table.Exclude) > 64 || len(table.Services) > 512 || (table.HTTP != nil && (len(table.Services) > 0 || len(table.Exclude) > 0)) {
+				return p, errors.New("unsupported log filter")
+			}
+		}
+		if src.MinCount < 0 {
+			return p, errors.New("invalid source threshold")
+		}
+		if src.LogTable != nil && src.LogTable.HTTP != nil {
+			a := src.LogTable.HTTP
+			if src.Mode != "sample" || src.LogTable.Selector == nil || !id.MatchString(a.Service) || !fieldName.MatchString(a.NamespaceField) || !fieldName.MatchString(a.StatusField) || !fieldName.MatchString(a.UpstreamField) {
+				return p, errors.New("invalid HTTP log mapping")
+			}
 		}
 		for _, ns := range src.Namespaces {
 			if !id.MatchString(ns) {
@@ -227,7 +272,7 @@ func Fingerprint(o Observation) string {
 // Decide has no side effects. A failed publication must not advance the evidence cursor.
 func (p Policy) Decide(s Source, o Observation, prev Incident, now time.Time) Decision {
 	if !p.Enabled || s.Environment != o.Environment || p.Environments[o.Environment].Class == "" || !id.MatchString(o.Service) || !id.MatchString(o.Namespace) ||
-		!id.MatchString(o.Rule) || strings.ContainsAny(o.Frame, "|\n\r") || len(o.Frame) > 180 || o.Count < p.Filter.MinCount || slices.Contains(p.Filter.Ignore, o.Rule) ||
+		!id.MatchString(o.Rule) || strings.ContainsAny(o.Frame, "|\n\r") || len(o.Frame) > 180 || o.Count < max(p.Filter.MinCount, s.MinCount) || slices.Contains(p.Filter.Ignore, o.Rule) ||
 		len(s.Namespaces) > 0 && !slices.Contains(s.Namespaces, o.Namespace) {
 		return Decision{}
 	}
@@ -273,6 +318,9 @@ func (p Policy) Decide(s Source, o Observation, prev Incident, now time.Time) De
 }
 
 func (p Policy) bindingRevision(source, route string, o Observation) string {
+	if p.SystemRouting {
+		return "system"
+	}
 	seen := map[string]bool{}
 	var refs []string
 	for _, a := range p.Adapters {
