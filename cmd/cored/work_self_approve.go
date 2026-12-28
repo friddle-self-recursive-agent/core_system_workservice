@@ -21,6 +21,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"gopkg.in/yaml.v3"
 )
 
@@ -105,6 +106,7 @@ func (boot *coredStartup) wireWorkProposalSelfApprove(engine *apply.Engine) {
 			FieldManager:           workProposalSelfApproveManager,
 			ReasonRef:              "self-approve:" + cur.ReasonRef,
 			ExpectedDraftUpdatedAt: cur.UpdatedAt.UTC().Format(time.RFC3339Nano),
+			Subject:                &permission.Subject{User: workProposalSelfApproveSubject, Roles: []string{permission.DefaultAdmin}},
 		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cored: work-context 提案自审未通过 %s（draft 保留，等待人工审阅）: %v\n", objKey, err)
