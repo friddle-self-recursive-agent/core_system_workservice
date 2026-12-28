@@ -37,3 +37,11 @@ class FaultSiteTest(unittest.TestCase):
         self.assertEqual(len({item["frame"] for item in items}), 2)
         self.assertNotIn("secret", str(items))
         self.assertNotIn("auth failed", str(items))
+
+    def test_statement_shape(self):
+        def site(sql):
+            return collect.fault_site(json.dumps({"msg": "lookup", "error": "missing", "sql": sql}), "server-error")
+        base = site("SELECT * FROM catalog WHERE code='abc' and id=11")
+        self.assertEqual(base, site("select * FROM catalog WHERE code='d''ef' and id=22"))
+        self.assertNotEqual(base, site("SELECT * FROM orders WHERE code='abc' and id=11"))
+        self.assertNotEqual(base, site("SELECT * FROM catalog WHERE status='abc' and id=11"))

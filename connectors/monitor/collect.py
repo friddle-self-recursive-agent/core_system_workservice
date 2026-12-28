@@ -105,6 +105,12 @@ def fault_site(text, rule):
     except (ValueError, RecursionError):
         obj = text
     shape = error_shape(obj)
+    if isinstance(obj, dict) and isinstance(shape, dict) and isinstance(obj.get("sql"), str):
+        # Include statement structure, never bind values or request identifiers.
+        sql = re.sub(r"""'(?:''|\\.|[^'\\])*'|"(?:""|\\.|[^"\\])*" """.rstrip(), "?", obj["sql"][:4096])
+        sql = re.sub(r"/\*.*?\*/|--[^\n]*", " ", sql, flags=re.S)
+        if re.search(r"\b(?:from|into|update|join)\s+", sql, re.I):
+            shape["statement"] = " ".join(re.sub(r"\b(?:0x[0-9a-f]+|\d+(?:\.\d+)?)\b", "?", sql.casefold()).split())
     if isinstance(obj, dict) and isinstance(shape, dict) and re.fullmatch(r"5[0-9]{2}", str(obj.get("status"))):
         route = obj.get("route") or obj.get("path")
         if isinstance(route, str) and route.startswith("/"):

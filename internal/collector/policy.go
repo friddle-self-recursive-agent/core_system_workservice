@@ -73,6 +73,7 @@ type Adapter struct {
 	Steps                                                    map[string]json.RawMessage
 }
 type Policy struct {
+	SystemRouting              bool
 	Metrics                    MetricPolicy
 	Agent, Involved, StateFile string
 	Environments               map[string]Lane
@@ -110,6 +111,9 @@ func Decode(raw map[string]any) (Policy, error) {
 	}
 	if !p.Enabled {
 		return p, nil
+	}
+	if p.SystemRouting && len(p.Adapters) > 0 {
+		return p, errors.New("choose either system routing or legacy adapters")
 	}
 	if p.Metrics.Enabled && (p.Metrics.RetentionDays < 1 || p.Metrics.RetentionDays > 90) {
 		return p, errors.New("invalid Collector metric retention")
@@ -314,6 +318,9 @@ func (p Policy) Decide(s Source, o Observation, prev Incident, now time.Time) De
 }
 
 func (p Policy) bindingRevision(source, route string, o Observation) string {
+	if p.SystemRouting {
+		return "system"
+	}
 	seen := map[string]bool{}
 	var refs []string
 	for _, a := range p.Adapters {

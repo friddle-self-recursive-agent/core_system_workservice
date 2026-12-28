@@ -152,7 +152,7 @@ func (b *nodeExecuteBridge) RunNode(run workflow.RunRecord, node workflow.NodeVi
 	defer cancel()
 	// An overdue timer or a recovered node can run before the lifecycle
 	// controller has attached. Only this action depends on that controller.
-	if node.NodeExecute == "NodeExecuteOps/global/"+nodeexecute.DesignLoop && node.Op == "reconcile" && b.designReady != nil {
+	if (node.NodeExecute == "NodeExecuteOps/global/"+nodeexecute.DesignLoop && node.Op == "reconcile" || node.NodeExecute == "NodeExecuteOps/global/"+nodeexecute.CollectorIntake && node.Op == "route") && b.designReady != nil {
 		select {
 		case <-b.designReady:
 		case <-ctx.Done():
