@@ -31,6 +31,7 @@ func parseDesignDocRef(raw string) (repo, path string, ok bool) {
 // route 是本轮允许的全集，不能让模型把自己的选择变成会话固定模式。
 type turnIntent struct {
 	attachment, attachmentTask bool
+	systemChecked              bool
 	documents                  map[string]map[string]string
 	route                      ModeRoute
 	current                    Mode
