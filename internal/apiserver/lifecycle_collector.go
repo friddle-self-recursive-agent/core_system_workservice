@@ -128,15 +128,23 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 	}
 	// Receipts belong to the original observation. Replays reuse it. A later
 	// occurrence joins an open ticket, never an unrelated approved change.
+	var previous string
+	var seq int64
 	for _, prior := range g.Plans {
 		if prior.Loop == nil || prior.Loop.System != sys.Name {
 			continue
 		}
 		if slices.Contains(prior.Reports, ref) || (prior.Receipt == sys.Receipt && prior.Target == s.Target && (sys.State == "syncing" || sys.State == "waiting")) {
-			r["plan"] = prior.Receipt
-			r["reused"] = true
-			return ret("advance", "已关联原计划")
+			if previous == "" || int64(prior.Loop.Sequence) > seq {
+				previous = prior.Receipt
+				seq = int64(prior.Loop.Sequence)
+			}
 		}
+	}
+	if previous != "" {
+		r["plan"] = previous
+		r["reused"] = true
+		return ret("advance", "已关联原计划")
 	}
 	rule, valid := scheme.SystemRule(sys.State)
 	if !valid || !slices.Contains([]string{"plan", "retry"}, rule.OnChange) {
@@ -155,9 +163,21 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 		return nil, e
 	}
 	actual, e := lc.ReadPlan(obj)
-	if e != nil || actual.Loop == nil || actual.Loop.System != s.System || actual.Loop.Mode != "human" || !slices.Contains(actual.Reports, ref) {
+	if e != nil || actual.Loop == nil || actual.Loop.System != s.System || !verifiedCollectorPlan(actual, s, ref) {
 		return nil, errors.New("计划与原始报告未能相互核验")
 	}
 	r["plan"] = plan
 	return ret("advance", "已提交系统计划，后续阶段以独立回执为准")
+}
+
+// A waiting plan has no executable stages. Approval policy gets bound
+// when the scheduler promotes it; validate the pending target meanwhile.
+func verifiedCollectorPlan(p lc.Plan, s report.Spec, ref string) bool {
+	if p.Loop == nil || p.Loop.System != s.System || p.Target != s.Target || !slices.Contains(p.Reports, ref) {
+		return false
+	}
+	if p.Loop.State == "waiting" {
+		return len(p.Stages) == 0 && p.Loop.Pending[s.Target] == ref
+	}
+	return p.Loop.State == "syncing" && p.Loop.Mode == "human" && len(p.Stages) > 0 && len(p.Blockers) == 0
 }
