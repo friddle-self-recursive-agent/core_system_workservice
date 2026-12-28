@@ -27,6 +27,30 @@ func CheckSystemLimits(limits []schemelib.RuleSchemeSpecSystemLimitsItem) error 
 // Only the current plan of each system counts, regardless of workflow
 // ownership. Recovery and evidence waits keep their delivery leases.
 func (g *Graph) FullSubtree(system string) (string, error) {
+	// Manual review may coexist with an idle approval. Count real
+	// dispatches against the flow limit whenever a focused plan participates.
+	if policy := g.SyncFlowPolicy(system); policy != nil {
+		used, focused := 0, false
+		for _, sys := range g.Systems {
+			if sys.State != "syncing" {
+				continue
+			}
+			inFlight := (Stage{State: sys.StageState}).Claimed()
+			if inFlight {
+				used++
+			}
+			if sys.Name == system || inFlight {
+				for _, entry := range g.activePlans([]string{sys.Name}) {
+					if entry.Loop != nil && entry.Loop.DocumentRevision > 0 {
+						focused = true
+					}
+				}
+			}
+		}
+		if focused && used >= policy.GlobalLimit() {
+			return "global", nil
+		}
+	}
 	obj := g.objects[WorkflowRunPolicyRef]
 	if obj == nil {
 		return "", nil

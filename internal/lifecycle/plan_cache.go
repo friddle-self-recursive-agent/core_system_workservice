@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"sync"
 
@@ -112,13 +113,8 @@ func clonePlan(p Plan) Plan {
 		loop.PendingDiff = cloneStrings(loop.PendingDiff)
 		loop.FailedChecks = cloneStrings(loop.FailedChecks)
 		loop.AssistDependsOn = append([]assistance.Dependency(nil), loop.AssistDependsOn...)
-		if loop.Pending != nil {
-			pending := make(map[string]string, len(loop.Pending))
-			for k, v := range loop.Pending {
-				pending[k] = v
-			}
-			loop.Pending = pending
-		}
+		loop.Pending = maps.Clone(loop.Pending)
+		loop.Deferred = maps.Clone(loop.Deferred)
 		if loop.Cycle != nil {
 			cycle := *loop.Cycle
 			cycle.Checks = cloneStrings(loop.Cycle.Checks)

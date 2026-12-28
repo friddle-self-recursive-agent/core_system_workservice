@@ -358,6 +358,9 @@ export function systemDetail(s, entry, rules, plan, operations) {
     </dl>
     ${s.reason ? `<p class="sm-reason">${planReason(s.reason, plan?.stages)}</p>` : ''}
     ${s.state==='waiting' ? `<p class="sm-reason sm-queue" data-system-queue>${esc(t('等待同步'))} · ${esc(t('波次'))} ${esc(s.wave || '—')} · ${esc(t('队列'))} ${esc(String(s.queuePosition ?? '—'))} · ${esc(t('合并修订'))} ${esc(String(s.queuedRevisions ?? 0))}${s.latestRevision ? ` · ${esc(String(s.latestRevision).slice(0, 12))}` : ''}</p>` : ''}
+    ${tab==='plans' && s.state==='waiting' && next.includes('syncing') && plan?.systemLoop?.state==='waiting'
+      ? Object.keys(plan.systemLoop.pending || {}).filter(ref => ref.startsWith('Doc/'+s.name+'/')).map(ref =>
+        `<p><button type="button" class="btn btn-secondary" data-system="${esc(s.name)}" data-switch="syncing" data-document="${esc(ref)}">优先审核此文档</button> ${esc(ref)}</p>`).join('') : ''}
     ${s.state==='depending' ? `<p class="sm-reason sm-assist">${esc(t('等待协助'))} · ${esc(t('版本'))} v${esc(String(s.assistVersion ?? '—'))}${(s.assistDependsOn || []).map(d => ` <span class="chip tiny mute">${esc(d.system)} · v${esc(String(d.version))}${d.report ? ' · ' + esc(d.report) : ''}</span>`).join('')}</p>` : ''}
     <div class="sm-summary-actions">${actionBar('system-actions', [
       {label:'文档对齐',route:listRoute('document-alignment',{system:s.name})},

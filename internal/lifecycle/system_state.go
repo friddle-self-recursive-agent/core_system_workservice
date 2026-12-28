@@ -46,6 +46,11 @@ type DesignCycle struct {
 }
 
 type SystemLoop struct {
+	// Manual admission of one queued document pins its version. Deferred
+	// inputs are not part of this review and cannot invalidate its stages.
+	DocumentRevision int64             `json:"documentRevision,omitempty" yaml:"documentRevision,omitempty"`
+	Deferred         map[string]string `json:"deferred,omitempty" yaml:"deferred,omitempty"`
+
 	Cycle           *DesignCycle            `json:"designLoop,omitempty" yaml:"designLoop,omitempty"`
 	System          string                  `json:"system"`
 	From            string                  `json:"from"`
@@ -222,6 +227,9 @@ func (g *Graph) transition(p *Plan, q Request, sys System) error {
 	}
 	p.Changes = []string{sys.Name + " · " + sys.State + " → " + to}
 	g.configureLoop(p, sys, to)
+	if q.QueuedDocument != "" {
+		return g.selectQueuedDocument(p, sys, q.QueuedDocument)
+	}
 	return nil
 }
 

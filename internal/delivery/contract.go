@@ -30,6 +30,7 @@ type Config struct {
 }
 
 type Bindings struct {
+	QueuedDocument string            `json:"queuedDocument,omitempty" yaml:"queuedDocument,omitempty"`
 	StageScheme    string            `json:"stageScheme,omitempty" yaml:"stageScheme,omitempty"`
 	WorkflowDigest string            `json:"workflowDigest" yaml:"workflowDigest"`
 	Versions       map[string]int64  `json:"versions" yaml:"versions"`

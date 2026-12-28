@@ -245,3 +245,23 @@ test('preview identifies the inherited workflow and separates per-system task in
   assert.match(html,/workflowInputs\.development\.agents\.build/);
   assert.doesNotMatch(html,/data-step=/);
 });
+
+test('review only the chosen queued document after a versioned preview', async t => {
+ const prev=Object.getOwnPropertyDescriptor(globalThis,'location');
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{hash:'#/concepts?system=app&tab=plans'}});
+ t.after(()=>{if(prev)Object.defineProperty(globalThis,'location',prev);else delete globalThis.location;});
+ const w=new Window(),el=w.document.body,calls=[];
+ const ref='Doc/app/brief',receipt='ChangePlan/app/queued';
+ const data={...graph,systems:[{...graph.systems[0],state:'waiting',stateReceipt:receipt}],
+   plans:[{receipt,systems:['app'],systemLoop:{state:'waiting',pending:{[ref]:'r2','Doc/other/hidden':'r3','Provider/global/tool':'r1'}}}],
+   lifecycle:{operations:[{name:'state',label:'切换'}],states:[{state:'waiting',next:['syncing']},{state:'syncing'}]}};
+ try {
+  await render(el,{api:{concepts:async()=>({ok:true,data}),lifecycle:async b=>{calls.push(b);return {ok:true,data:{digest:'ok',operation:'state',target:ref,systemLoop:{documentRevision:2},changes:['single document']}}}}});
+  assert.equal(el.querySelectorAll('[data-document]').length,1);
+  el.querySelector('[data-document]').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{operation:'state',system:'app',state:'syncing',queuedDocument:ref}]);
+  assert.match(el.querySelector('[data-preview]').textContent,/single document/);
+  assert.ok(el.querySelector('[data-confirm]'));
+ } finally {await w.happyDOM.close();}
+});

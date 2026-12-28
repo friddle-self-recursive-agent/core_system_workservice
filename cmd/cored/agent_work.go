@@ -330,6 +330,16 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			return "", nil, fmt.Errorf("缺少工作输入 %s", key)
 		}
 	}
+	frozen := run.ReviewedInputs()
+	if frozen != nil && frozen.QueuedDocument != "" {
+		ref := frozen.QueuedDocument
+		if run.RunRequest == nil || run.RunRequest.Stage == "" || run.RunRequest.System == "" || run.WorkScope() != run.RunRequest.System ||
+			!strings.HasPrefix(run.Involved, "ChangePlan/"+run.RunRequest.System+"/") ||
+			!strings.HasPrefix(ref, "Doc/"+run.RunRequest.System+"/") || frozen.Documents[ref] == "" {
+			return "", nil, fmt.Errorf("排队文档与当前执行计划不匹配")
+		}
+		n.RefDocs = sessionpolicy.Union(n.RefDocs, []string{ref})
+	}
 	refs := append(slices.Clone(n.RefDocs), n.RefRules...)
 	docs := map[string]workcontext.Source{}
 	_, scope, name, _ := sessionpolicy.Split(n.AgentRef)
@@ -340,7 +350,6 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 		}
 		ctx = r.access(ctx, agent)
 	}
-	frozen := run.ReviewedInputs()
 	var total int
 	diffBudget := 12 << 10
 	diffs := map[string]workDocumentDiff{}

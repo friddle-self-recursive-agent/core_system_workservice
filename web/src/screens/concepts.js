@@ -165,7 +165,7 @@ export function planHTML(p, logged = false) {
        ${planRunLink({run:cycle.tick,workflow:'workflow-design-loop'}, '最近检查 #' + cycle.tick)}
        </div>` : ''}
     ${deliveryPreview(p.delivery)}<ul>${list(p.systemLoop?.pendingDiff)}</ul>
-    <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' ? '' : list(p.changes)}</ul>
+    <ul class="cg-errors">${list(p.blockers)}</ul><ul>${list(p.warnings)}${p.operation === 'state' && !p.systemLoop?.documentRevision ? '' : list(p.changes)}</ul>
     <details><summary>影响 ${p.systems?.length || 0} 个系统 · ${p.impact?.length || 0} 个引用</summary><ul>${list(p.systems)}${list(p.impact)}</ul></details>
     ${(p.stages || []).map((s, i) => `<div class="cg-step">${esc(s.unit || s.system)} ${s.waitingFor ? esc(s.waitingFor.startsWith('system_capacity/') ? '等待并发名额' + ' · ' + s.waitingFor.slice(16) : "等待仓库 · " + s.waitingFor) : ""} · ${esc(stages[s.kind] || s.kind)} · ${s.systemScope ? esc(t('系统作用域') + ' ' + s.systemScope) + ' · ' : ''}${s.systemScope && s.workflow && !s.run ? objectLink(s.workflow) : esc(s.workflow || s.state)} ${s.approvedBy ? esc("批准 · " + s.approvedBy) : ""} ${planRunLink(s)}
     ${s.preapprovedBy ? esc("已审核 · " + s.preapprovedBy + (i === next ? " · 等待执行" : " · 等待前序阶段")) : logged && !cycle?.waiting && (!p.systemLoop || p.systemLoop.state === "syncing" && !p.systemLoop.pending) && i === next && !p.blockers?.length && !['AwaitingBinding', 'Blocked', 'AwaitingRecovery', 'AwaitingEvidence', 'Dispatching'].includes(s.state) ?
@@ -438,7 +438,7 @@ export async function render(el, ctx) {
       form.elements.state.value = d.switch;
       invalidate({ target: form.elements.state });
       $('.cg-actions').scrollIntoView?.({ block: 'center' });
-      await run({ operation: 'state', system: d.system, state: d.switch });
+      await run({ operation: 'state', system: d.system, state: d.switch, ...(d.document ? {queuedDocument:d.document} : {}) });
     }
     if (d.tab) changeTab(d.tab);
     if (d.node) return inspect(b);
