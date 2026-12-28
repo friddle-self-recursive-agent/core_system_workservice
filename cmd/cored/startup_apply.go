@@ -30,6 +30,7 @@ type startupApply struct {
 	designDocs   *docrepo.Set
 	permSys      *permission.System
 	applier      apiserver.Applier
+	engine       *apply.Engine
 	dispLog      *flowbind.DispatchLog
 	approvalSync *flowbind.SyncApprovals
 	publisher    apiserver.PublisherFace
@@ -226,7 +227,7 @@ func (boot *coredStartup) wireApplyEngine(ctx context.Context) {
 		DesignDocs: apiserver.WithBundledDesignDocs(boot.apply.designDocs),
 	}
 	boot.apply.applier = engine
-	boot.wireWorkProposalSelfApprove(engine)
+	boot.apply.engine = engine
 	// #104：rv=0 出厂对象 Apply 准入（builtin/default scheme 库 rv=0 可更新，
 	// rv>0 乐观锁与陈旧冲突语义零翻转）——engine 构造后挂包装（幂等）。
 	apiserver.RVAdmitApplyEngine(engine)

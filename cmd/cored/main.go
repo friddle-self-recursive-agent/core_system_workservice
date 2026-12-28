@@ -195,6 +195,9 @@ func (boot *coredStartup) startApply(ctx context.Context) error {
 	}
 	boot.wireApplyEngine(ctx)
 	boot.wirePublisher(ctx)
+	// DesignDoc write engine is bound inside wirePublisher; run the self-approval
+	// sweep only after it exists so work-context proposals can be applied.
+	boot.wireWorkProposalSelfApprove(boot.apply.engine)
 	return nil
 }
 
