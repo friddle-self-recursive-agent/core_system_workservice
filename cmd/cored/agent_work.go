@@ -330,6 +330,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			return "", nil, fmt.Errorf("缺少工作输入 %s", key)
 		}
 	}
+	var attachment string
 	frozen := run.ReviewedInputs()
 	if frozen != nil && frozen.QueuedDocument != "" {
 		ref := frozen.QueuedDocument
@@ -337,6 +338,15 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			!strings.HasPrefix(run.Involved, "ChangePlan/"+run.RunRequest.System+"/") ||
 			!strings.HasPrefix(ref, "Doc/"+run.RunRequest.System+"/") || frozen.Documents[ref] == "" {
 			return "", nil, fmt.Errorf("排队文档与当前执行计划不匹配")
+		}
+		// Existing work references always retain their original ACL and
+		// history semantics. An attachment can only supply the extra input.
+		if !slices.Contains(n.RefDocs, ref) && !slices.Contains(e.Rules.DocumentDiffRefs, ref) && !slices.Contains(n.RefRules, ref) {
+			var err error
+			attachment, err = queuedAttachment(run, n)
+			if err != nil {
+				return "", nil, err
+			}
 		}
 		n.RefDocs = sessionpolicy.Union(n.RefDocs, []string{ref})
 	}
@@ -369,7 +379,9 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 			}
 		}
 		var text, revision string
-		if path, ok := strings.CutPrefix(ref, "DesignDoc/"); ok && r.workDocs != nil {
+		if attachment != "" && ref == frozen.QueuedDocument {
+			text, revision = attachment, "attachment"
+		} else if path, ok := strings.CutPrefix(ref, "DesignDoc/"); ok && r.workDocs != nil {
 			repo, path, _ := strings.Cut(path, "/")
 			store := r.workDocs.Load()
 			if store == nil {
