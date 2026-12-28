@@ -70,9 +70,11 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 	if err != nil {
 		return nil, err
 	}
-	var meta struct{ Source string }
-	_ = json.Unmarshal([]byte(ev.Note), &meta)
-	r := lc.Map{"kind": "Collector", "ticket": ticket, "service": o.Service, "env": o.Environment, "namespace": o.Namespace, "source": meta.Source, "sourceRef": ev.DedupKey, "rule": o.Rule, "count": o.Count, "frame": o.Frame, "observedAt": o.At, "route": route, "deliveryVerified": false}
+	source, stamp, err := collectorEvidence(ev.Note, o.At)
+	if err != nil {
+		return nil, err
+	}
+	r := lc.Map{"kind": "Collector", "ticket": ticket, "service": o.Service, "env": o.Environment, "namespace": o.Namespace, "source": source, "sourceRef": ev.DedupKey, "rule": o.Rule, "count": o.Count, "frame": o.Frame, "observedAt": stamp, "route": route, "deliveryVerified": false}
 	ret := func(decision, reason string) (json.RawMessage, error) {
 		if reason != "" {
 			r["reason"] = reason
@@ -168,6 +170,24 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 	}
 	r["plan"] = plan
 	return ret("advance", "已提交系统计划，后续阶段以独立回执为准")
+}
+
+// The runbook checks the original observation byte-for-byte. Parsing the
+// timestamp is required for routing, but marshaling time.Time can change
+// both its offset and precision. Retain the verified event spelling here.
+func collectorEvidence(note string, instant time.Time) (string, string, error) {
+	var meta struct {
+		Source  string
+		Finding struct{ ObservedAt string }
+	}
+	if err := json.Unmarshal([]byte(note), &meta); err != nil {
+		return "", "", err
+	}
+	at, err := time.Parse(time.RFC3339Nano, meta.Finding.ObservedAt)
+	if err != nil || !instant.Equal(at) || meta.Source == "" {
+		return "", "", errors.New("采集证据与原始事件时间或来源不符")
+	}
+	return meta.Source, meta.Finding.ObservedAt, nil
 }
 
 // A waiting plan has no executable stages. Approval policy gets bound
