@@ -71,3 +71,27 @@ func TestSystemExitCloseOnce(t *testing.T) {
 		t.Fatal("lost after restart")
 	}
 }
+
+func TestSystemExitBlockedTransitionToFailed(t *testing.T) {
+	now := time.Now()
+	start := stampNano(now.Add(-2 * time.Minute))
+	at := stampNano(now.Add(-time.Second))
+	run := RunRecord{
+		Run: 2726, Involved: "ChangePlan/drama-studio/change-1", Workflow: "short-drama-development",
+		Phase: "Failed", Status: RunFailed,
+		Nodes: []NodeView{{Name: "develop", Phase: "Developing", Unit: "agent", Provider: ProviderOpenAICLI}},
+		History: []HistoryRow{
+			{From: "Idle", To: "Developing", On: EdgeAdvance, At: start},
+			{From: "Developing", To: "Developing", On: EdgeAgentCLISpawn, At: start, SessionID: "sess"},
+			{From: "Developing", To: "Developing", On: EdgeAgentCLIResume, At: at, SessionID: "sess"},
+			{From: "Developing", To: "Failed", On: "blocked", At: at},
+			{From: "Failed", To: "Failed", On: EdgeAdvance, At: at},
+		},
+		NodeArtifacts: []NodeArtifact{{Kind: "AgentSessionReceipt", Phase: "Developing", Node: "develop", Attempt: start,
+			At: at, Summary: `{"status":"completed","decision":"blocked","sessionId":"sess","summary":"git merge conflicted"}`}},
+	}
+	exit, ok := PollSystemExit(run, nil)
+	if !ok || !exit.Blocked || exit.Session != "sess" || exit.Node != "develop" {
+		t.Fatalf("blocked transition exit=%+v ok=%v", exit, ok)
+	}
+}

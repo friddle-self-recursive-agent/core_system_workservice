@@ -25,7 +25,25 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		pendingPrerequisite(run) != "" || len(run.History) == 0 {
 		return none, false
 	}
-	node, executable := agentCLINodeOf(run.Nodes, run.Phase)
+	phase := run.Phase
+	blockedExit := false
+	node, executable := agentCLINodeOf(run.Nodes, phase)
+	if !executable && run.Status == RunFailed {
+		// A blocked agent receipt may follow a declared transition
+		// (Phase -> Failed on blocked) and then settle in the terminal phase.
+		// Recover the agent phase and node from that entry so the lifecycle can
+		// turn the blocked result into a recovery question instead of dropping
+		// it as an opaque failed run.
+		for i := len(run.History) - 1; i >= 0; i-- {
+			h := run.History[i]
+			if h.To == run.Phase && h.From != run.Phase && (h.On == "blocked" || h.On == "verify-blocked") {
+				if n, ok := agentCLINodeOf(run.Nodes, h.From); ok {
+					phase, node, executable, blockedExit = h.From, n, true, true
+					break
+				}
+			}
+		}
+	}
 	// Archived outlines intentionally omit the provider. Only use them to
 	// identify an administratively reviewed failure, never for execution.
 	if !executable {
@@ -39,16 +57,31 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		node = archived
 	}
 	last := run.History[len(run.History)-1]
-	if last.To != run.Phase || last.From != run.Phase {
+	if blockedExit {
+		for i := len(run.History) - 1; i >= 0; i-- {
+			h := run.History[i]
+			if h.To == run.Phase && h.From == run.Phase {
+				continue
+			}
+			if h.To == run.Phase && h.From == phase && (h.On == "blocked" || h.On == "verify-blocked") {
+				last = h
+			} else if h.To != run.Phase {
+				break
+			}
+		}
+	} else if last.To != run.Phase || last.From != run.Phase {
 		return none, false
 	}
-	closed := run.Status == RunFailed && last.On == systemExitEdge
+	closed := run.Status == RunFailed && (last.On == systemExitEdge || blockedExit)
 	if run.Status == RunFailed && !closed && last.On != EdgeAgentCLIError {
 		return none, false
 	}
 	for i := len(run.History) - 1; i >= 0; i-- {
 		h := run.History[i]
-		if h.To != run.Phase || h.On == EdgeAgentCLIResume && run.Status != RunFailed {
+		if blockedExit && h.To == run.Phase {
+			continue
+		}
+		if h.To != phase || h.On == EdgeAgentCLIResume && run.Status != RunFailed {
 			return none, false
 		}
 		if h.On == EdgeAgentCLISpawn || h.On == EdgeAgentCLIRetry || h.On == EdgePrerequisiteReady {
@@ -56,6 +89,22 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 		}
 	}
 	attempt := AttemptID(run)
+	if blockedExit {
+		attempt = ""
+		for i := len(run.History) - 1; i >= 0; i-- {
+			h := run.History[i]
+			if h.To == run.Phase {
+				continue
+			}
+			if h.To != phase {
+				break
+			}
+			if h.On == EdgeAgentCLISpawn || h.On == EdgeAgentCLIRetry || h.On == EdgePrerequisiteReady {
+				attempt = h.At
+				break
+			}
+		}
+	}
 	start, _ := time.Parse(time.RFC3339Nano, attempt)
 	if start.IsZero() || start.After(time.Now()) {
 		return none, false
@@ -63,7 +112,7 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 	var failed, seen bool
 	for i := len(records) - 1; i >= 0; i-- {
 		s := records[i]
-		if s.Run != run.Run || s.Workflow != run.Workflow || s.Phase != run.Phase || s.Node != node.Name || s.At.Before(start) {
+		if s.Run != run.Run || s.Workflow != run.Workflow || s.Phase != phase || s.Node != node.Name || s.At.Before(start) {
 			continue
 		}
 		if s.Status == SpawnAgentCLIStarted {
@@ -101,7 +150,7 @@ func PollSystemExit(run RunRecord, records []AgentCLISpawnRecord) (SystemExit, b
 	}
 	for i := len(run.NodeArtifacts) - 1; i >= 0; i-- {
 		a := run.NodeArtifacts[i]
-		if a.Kind != schemelib.ArtifactKindAgentSessionReceipt || a.Node != node.Name || a.Phase != run.Phase {
+		if a.Kind != schemelib.ArtifactKindAgentSessionReceipt || a.Node != node.Name || a.Phase != phase {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, a.At)
