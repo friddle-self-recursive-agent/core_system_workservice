@@ -316,29 +316,35 @@ test('depending state shows assistance version and dependency source in director
   assert.match(q('.sm-assist .chip').textContent,/sso · v2 · AssistantReport\/sso\/assist-users-sso-v2/);
 });
 
-test('deleted systems stay hidden by default, and parents show rolled-up child state', async t => {
+test('deleted and predelete systems stay hidden by default, and parents show rolled-up child state', async t => {
   const stateRows = [
     {name:'parent',scope:'parent',state:'insync'},
     {name:'child',scope:'child',state:'outofsync',parent:'parent'},
     {name:'gone',scope:'gone',state:'delete'},
+    {name:'pending',scope:'pending',state:'predelete'},
   ];
-  const lifecycle={states:[{state:'insync',label:'已同步'},{state:'outofsync',label:'未同步'},{state:'delete',label:'已删除'}],operations:[]};
+  const lifecycle={states:[{state:'insync',label:'已同步'},{state:'outofsync',label:'未同步'},{state:'delete',label:'已删除'},{state:'predelete',label:'待删除'}],operations:[]};
   const data={systems:stateRows,lifecycle,plans:[],nodes:[]};
   const facets={systems:{
     parent:{parent:'',children:['child'],scopes:['core'],aggregateState:'outofsync',aggregateStateLabel:'未同步'},
     child:{parent:'parent',scopes:['core'],aggregateState:'outofsync',aggregateStateLabel:'未同步'},
     gone:{parent:'',scopes:['core'],aggregateState:'delete',aggregateStateLabel:'已删除'},
+    pending:{parent:'',scopes:['core'],aggregateState:'predelete',aggregateStateLabel:'待删除'},
   }};
   const {el,q,set}=await page(t,'',{concepts:async()=>({ok:true,data}),systemFacets:async()=>({ok:true,data:facets})});
   assert.equal(el.querySelectorAll('.sm-link').length,2);
   assert.doesNotMatch(el.querySelector('[data-directory]').textContent,/gone/);
+  assert.doesNotMatch(el.querySelector('[data-directory]').textContent,/pending/);
   assert.equal(q('.sm-link .sys-state').textContent,'未同步');
   assert.equal(q('.sm-link .sys-state').dataset.status,'outofsync');
-  assert.equal(q('[data-count]').textContent,'2 / 3 个系统');
+  assert.equal(q('[data-count]').textContent,'2 / 4 个系统');
   set('[data-filter=state]','delete');
   assert.equal(el.querySelectorAll('.sm-link').length,1);
   assert.match(el.querySelector('[data-directory]').textContent,/gone/);
-  assert.deepEqual(systemTreeOrder({parent:{parent:''},gone:{parent:'',state:'delete'}}).map(r=>r.name),['parent']);
+  set('[data-filter=state]','predelete');
+  assert.equal(el.querySelectorAll('.sm-link').length,1);
+  assert.match(el.querySelector('[data-directory]').textContent,/pending/);
+  assert.deepEqual(systemTreeOrder({parent:{parent:''},gone:{parent:'',state:'delete'},pending:{parent:'',state:'predelete'},root:{parent:'',aggregateState:'predelete'}}).map(r=>r.name),['parent','root']);
 });
 
 test('system detail overview shows lifecycle, docs and recent reports instead of empty observation cards', async t => {

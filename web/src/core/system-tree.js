@@ -3,7 +3,7 @@
 // {name, parent} rows. Unknown parents are treated as roots; cycles stop.
 export function systemTreeOrder(input, { includeDeleted = false } = {}) {
   const hidden = (value) => !includeDeleted && typeof value === 'object' && value !== null &&
-    (value.state === 'delete' || value.aggregateState === 'delete');
+    (value.state === 'delete' || value.state === 'predelete' || value.aggregateState === 'delete');
   const entries = Array.isArray(input)
     ? input.filter((item) => !hidden(item)).map((item) => typeof item === 'string'
       ? { name: item, parent: '' }

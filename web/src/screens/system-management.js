@@ -85,7 +85,7 @@ export function bindDirectory(root, rows) {
   const fields = Array.from(root.querySelectorAll('[data-filter]'));
   const draw = (sync = true) => {
     const f = Object.fromEntries(fields.map(i=>[i.dataset.filter,i.value]));
-    const pool = f.state === 'delete' ? rows : rows.filter(s => s.state !== 'delete');
+    const pool = f.state === 'delete' || f.state === 'predelete' ? rows : rows.filter(s => s.state !== 'delete' && s.state !== 'predelete');
     const results = pool.filter(s=>(!f.scope || s.scopes.includes(f.scope)) && (!f.state || displayState(s)===f.state) &&
       s.name.toLowerCase().includes(f.q.trim().toLowerCase()));
     root.querySelector('[data-count]').textContent = `${results.length} / ${systemCount(rows.length)}`;

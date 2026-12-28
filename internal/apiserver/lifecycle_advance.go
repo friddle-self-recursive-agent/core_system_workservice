@@ -660,12 +660,16 @@ func (l *systemLifecycle) reconcile(ctx context.Context) error {
 	if repo, ok := l.objects.(repository.Repository); ok {
 		ctx = repository.WithDocumentAccess(ctx, "scheduler", func(_, a string) bool { return a == "read" || a == "write" })
 		l.mu.Lock()
-		if g, e := l.graph(ctx); e == nil {
+		g, e := l.graph(ctx)
+		if e == nil {
 			if _, err := l.scheduleWaitingLocked(ctx, repo, g); err != nil {
 				log.Printf("SystemChannel: 等待队列调度失败: %v", err)
 			}
 		}
 		l.mu.Unlock()
+		if e == nil {
+			l.recoverCollectors(ctx, g)
+		}
 	}
 	states, err := lc.Statuses(ctx, l.objects)
 	if err != nil {
