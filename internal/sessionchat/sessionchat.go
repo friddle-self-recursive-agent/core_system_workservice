@@ -1130,7 +1130,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 	nativeSearch := nativeWebSearchTools(cfg)
 	// Attachment content must stay inside the authorized conversation, even
 	// for providers with built-in web search and on text-only retries.
-	if (intent != nil && intent.attachment) || notice != "" {
+	if (intent != nil && (intent.attachment || intent.systemChecked)) || notice != "" {
 		nativeSearch = nil
 	}
 	var taskReceipt string
@@ -1159,7 +1159,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 			} else {
 				instructions += chatToolInstruction()
 			}
-			if slices.Contains(tools, "system.read") {
+			if slices.Contains(tools, "system.read") && (intent == nil || !intent.systemChecked) {
 				instructions += "\n已知系统名时优先用 system_read 直接核对，不要让用户重复提供在册信息。区分职责域、环境和分支。分阶段工作流必须从系统计划发起。用户明确要求委派时，优先核对适用入口和已有回执，保留范围、附件要点和验收条件，避免反复探测或重复提交。"
 			}
 			if round == maxChatToolRounds-1 {

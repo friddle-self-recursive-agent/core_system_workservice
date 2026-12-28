@@ -108,6 +108,19 @@ func (p agentCLIProvider) sessionRequest(prompt, model string) connectorAgentReq
 	}
 }
 
+// A transport completion without a decision, response or structured result
+// provides no evidence that a bound assignment produced any work.
+func (r connectorAgentReceipt) missingWorkResult(response string) bool {
+	if r.Status != "completed" || strings.TrimSpace(r.Decision) != "" || strings.TrimSpace(response) != "" || r.Verification != nil || r.Delivery != nil || r.WriteSet != nil {
+		return false
+	}
+	switch strings.TrimSpace(cleanAgentReport(r.Report)) {
+	case "", "{}", "[]", `""`:
+		return true
+	}
+	return false
+}
+
 func (r connectorAgentReceipt) applyRuntimeModel(snapshot *workflow.LLMSnapshot) {
 	if r.SessionID == "" || !codexRuntimeModelLabel.MatchString(r.Model) || workflow.RedactSecrets(r.Model) != r.Model {
 		return
@@ -496,6 +509,9 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 
 	if directory != nil && result.Status == "completed" && result.DirectorySHA != directory.SHA256 {
 		return "", "", fmt.Errorf("worker did not confirm the synchronized context directory")
+	}
+	if bound && result.missingWorkResult(response) {
+		return "", "", fmt.Errorf("执行端已退出，但未返回决策、正文或工作产物，请核对节点回执后重试")
 	}
 	if bound && result.Status == "completed" {
 		// A negative business verdict dominates a contradictory transport marker.

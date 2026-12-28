@@ -626,7 +626,9 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 		}
 	}
 	text = t.references.prompt(text, sess.Selection)
-	return s.completeTurn(t.references.WithSearchGrants(ctx), cfg, knowledge, text, ask, tools, sess, turn, t.intent)
+	ctx = t.references.WithSearchGrants(ctx)
+	text += s.systemContext(ctx, t, turn, tools)
+	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn, t.intent)
 }
 
 // activeMode 本回合实际生效的模式（决策缺席=talk 兜底——与 turnSources 同判据）。

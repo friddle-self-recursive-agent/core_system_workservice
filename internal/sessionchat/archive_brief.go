@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,10 +13,8 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
 
-var archiveTarget = regexp.MustCompile(`(?i)^\s*(?:system|系统)\s*(?:就是|是|[:：=])\s*[a-z0-9][a-z0-9_.-]*`)
-
 func wantsArchiveContext(text string) bool {
-	return archiveTarget.MatchString(text) || strings.Contains(text, "附件") || strings.Contains(text, "压缩包") || strings.Contains(strings.ToLower(text), "zip")
+	return systemHint(text, "") != "" || strings.Contains(text, "附件") || strings.Contains(text, "压缩包") || strings.Contains(strings.ToLower(text), "zip")
 }
 
 func (s *Service) stagedArchivePrompt(d *documentDraft) (string, bool) {
