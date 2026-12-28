@@ -59,6 +59,10 @@ func (l *systemLifecycle) routeCollector(ctx context.Context, op string, raw jso
 }
 
 func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow.RunRecord, ev opslog.EventLog) (json.RawMessage, error) {
+	return l.admitObservation(ctx, row, ev, nil)
+}
+
+func (l *systemLifecycle) admitObservation(ctx context.Context, row workflow.RunRecord, ev opslog.EventLog, held *report.Spec) (json.RawMessage, error) {
 	if ev.Source != "connector" || ev.EventID == "" || ev.EventID != row.EventID || ev.Type != row.Type || ev.Involved != row.Involved || ev.DedupKey != row.DedupKey || row.ParentRun != 0 || row.ReplayOf != 0 || row.Run <= 0 {
 		return nil, errors.New("运行和归档事件不匹配")
 	}
@@ -66,7 +70,14 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 	if err != nil {
 		return nil, err
 	}
-	o, route, ticket, err := p.VerifyEvent(ev.Note, ev.Involved, ev.Type, ev.DedupKey, "Workflow/"+row.WorkflowScope+"/"+row.Workflow, time.Now())
+	at := time.Now()
+	if held != nil {
+		if row.StartedAt.IsZero() || row.StartedAt.After(at) {
+			return nil, errors.New("无效采集时间")
+		}
+		at = row.StartedAt // retention applies at collection; held reports are durable
+	}
+	o, route, ticket, err := p.VerifyEvent(ev.Note, ev.Involved, ev.Type, ev.DedupKey, "Workflow/"+row.WorkflowScope+"/"+row.Workflow, at)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +126,13 @@ func (l *systemLifecycle) acceptCollectedEvent(ctx context.Context, row workflow
 	}
 	r["system"] = s.System
 	r["instance"] = s.Source
+	if held != nil {
+		ref := "Report/global/" + report.NameOf(*held)
+		current, exists := report.Object(g.Object(ref))
+		if !exists || report.NameOf(current) != report.NameOf(s) || report.NameOf(*held) != report.NameOf(s) || !slices.Equal(s.Evidence, current.Evidence) || !wasHeld(row, current, ref) {
+			return nil, errors.New("暂缓报告、实例版本或采集证据不再匹配")
+		}
+	}
 	ref, e := report.Record(ctx, repo, s)
 	if e != nil {
 		return nil, e

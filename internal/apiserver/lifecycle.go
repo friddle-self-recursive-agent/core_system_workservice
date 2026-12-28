@@ -39,7 +39,8 @@ func WithLifecycleRepos(m map[string]string, health *providerhealth.Registry) Op
 
 type systemLifecycle struct {
 	*deps
-	mu sync.Mutex
+	mu      sync.Mutex
+	backlog collectorQueue
 
 	envMu    sync.Mutex
 	envKey   string
@@ -100,6 +101,7 @@ func registerLifecycle(d *deps, mux *http.ServeMux) {
 		l.registerCollectorIntake()
 		go l.follow(d.o.lifecycleCtx)
 	}
+	mux.HandleFunc("GET /v1/system/lifecycle/collector-queue", l.collectorQueueView)
 	mux.HandleFunc("GET /v1/system/observations", l.observations)
 	mux.HandleFunc("GET /v1/concepts", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
