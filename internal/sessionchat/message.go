@@ -15,19 +15,21 @@ import (
 const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
 
 type messageTurn struct {
-	recipient  *Session
-	scheme     string
-	references References
-	sess       *Session
-	text       string
-	mode       ModeRoute
-	policy     *sessionpolicy.Effective
-	decision   *ModeDecision
-	suggestion bool
-	revision   *documentRevision
-	async      bool
-	intent     *turnIntent
-	requestID  string
+	fileContext  string
+	fileReadable bool
+	recipient    *Session
+	scheme       string
+	references   References
+	sess         *Session
+	text         string
+	mode         ModeRoute
+	policy       *sessionpolicy.Effective
+	decision     *ModeDecision
+	suggestion   bool
+	revision     *documentRevision
+	async        bool
+	intent       *turnIntent
+	requestID    string
 }
 
 func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +45,7 @@ func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if !suggestion && s.queueBusyTurn(w, r, text, opts) {
 		return
 	}
-	if !suggestion && opts.ToAgent == "" && !mentionToken.MatchString(text) && s.handleDocumentTurn(w, r, text, "", nil) {
+	if !suggestion && opts.ToAgent == "" && !mentionToken.MatchString(text) && s.handleDocumentTurn(w, r, text, opts.RequestID, nil) {
 		return
 	}
 
@@ -208,6 +210,9 @@ func (t *messageTurn) channel() messageChannel {
 		return channelBug
 	case t.mode.AllowsTask() && chatWorkflowCommandLike(t.text):
 		return channelWorkflow
+	case t.sess != nil && t.sess.DocumentDraft != nil && wantsArchiveContext(t.text) && IsTaskSubmission(t.text):
+		// Resolve the requested attachment before formulating the task.
+		return channelChat
 	case t.mode.AllowsTask() && IsTaskSubmission(t.text):
 		return channelTask
 	default:
@@ -606,6 +611,19 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 		tools = nil
 	} else if t.revision == nil {
 		t.intent = newTurnIntent(mode, t.decision)
+	}
+	if t.fileContext == "" && !suggestion && t.revision == nil && t.recipient == nil && sess.DocumentDraft != nil && wantsArchiveContext(t.text) {
+		t.fileContext, t.fileReadable = s.stagedArchivePrompt(sess.DocumentDraft)
+	}
+	if t.fileContext != "" {
+		text += t.fileContext
+		if t.intent != nil {
+			t.intent.attachment = true
+			t.intent.attachmentTask = t.fileReadable && t.recipient == nil && mode.AllowsTask() && !readOnlyRequest(strings.ToLower(t.text)) && IsTaskSubmission(t.text)
+			tools = t.intent.filterAttachmentTools(tools)
+		} else {
+			tools = nil
+		}
 	}
 	text = t.references.prompt(text, sess.Selection)
 	return s.completeTurn(t.references.WithSearchGrants(ctx), cfg, knowledge, text, ask, tools, sess, turn, t.intent)
