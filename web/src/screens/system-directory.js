@@ -62,7 +62,7 @@ export async function render(el, ctx) {
     return;
   }
   const rows = systemRows(data?.systems ? data : {systems:Object.entries(meta.systems).map(([name,r])=>({...r,name}))},meta)
-    .filter(r => r.state !== 'delete');
+    .filter(r => r.state !== 'delete' && r.state !== 'predelete');
   const search = find('input'),kind = find('select'),toggle = find('[data-toggle]');
   const paint = () => {
     const query = search.value.trim().toLowerCase();
