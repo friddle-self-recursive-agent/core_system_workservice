@@ -49,7 +49,7 @@ func (t *coredChatTools) Supports(name string) bool {
 		return t.runs != nil
 	case "event.read":
 		return t.events != nil
-	case "provider.read", "ops.read":
+	case "provider.read", "ops.read", "system.read":
 		return t.objects != nil
 	case "secret.status":
 		return t.secrets != nil
@@ -80,6 +80,8 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 		return t.readRuns(ctx, args, true)
 	case "event.read":
 		return t.eventRead(ctx, args)
+	case "system.read":
+		return t.systemRead(ctx, stringOf(args["system"]))
 	case "provider.read":
 		return t.providerRead(ctx, strings.ToLower(strings.TrimSpace(stringOf(args["q"]))))
 	case "ops.read":

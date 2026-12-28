@@ -30,15 +30,16 @@ func parseDesignDocRef(raw string) (repo, path string, ok bool) {
 // 一次用户发言独立选模式。追问续行保留当时的模式，下一次用户发言重新从 talk 开始。
 // route 是本轮允许的全集，不能让模型把自己的选择变成会话固定模式。
 type turnIntent struct {
-	documents   map[string]map[string]string
-	route       ModeRoute
-	current     Mode
-	document    map[string]string
-	related     []relatedDraft
-	workflow    string
-	run         int64
-	runWorkflow string
-	proposal    map[string]any
+	attachment, attachmentTask bool
+	documents                  map[string]map[string]string
+	route                      ModeRoute
+	current                    Mode
+	document                   map[string]string
+	related                    []relatedDraft
+	workflow                   string
+	run                        int64
+	runWorkflow                string
+	proposal                   map[string]any
 }
 
 func newTurnIntent(route ModeRoute, decision *ModeDecision) *turnIntent {

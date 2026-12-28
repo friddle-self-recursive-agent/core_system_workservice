@@ -28,6 +28,8 @@ func attachmentText(path string, file Attachment, budget int) (string, bool) {
 		return "", false
 	}
 	switch {
+	case strings.EqualFold(filepath.Ext(file.Name), ".zip"):
+		return archiveBrief(path, budget)
 	case textAttachment(file):
 		return readTextAttachment(path, budget)
 	case officeDocument(file):

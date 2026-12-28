@@ -26,12 +26,20 @@ type documentDraft struct {
 	At   int64  `json:"at"`
 }
 
-var documentImportRequest = regexp.MustCompile(`(?i)导入|入库|归档|存到.{0,12}文档库|\bimport\b`)
-var documentImportNegation = regexp.MustCompile(`(?i)(不要|先别|暂不|不用|不需要|禁止).{0,12}(导入|入库|归档)|\b(do not|don't|without)\s+import\b`)
-var documentScope = regexp.MustCompile(`(?i)\bscope\s*[:：=]?\s*([a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)`)
+const documentScopePattern = `\bscope\s*[:：=]?\s*([a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?)`
+
+var documentScope = regexp.MustCompile("(?i)" + documentScopePattern)
+
+// Match a whole command. Discussion of an import feature, an example or a
+// negation must not write documents or consume the user's other instructions.
+var documentImportRequest = regexp.MustCompile(`(?i)^\s*(?:请|帮我|请帮我)?\s*` +
+	`(?:(?:把|将)?(?:这个|这些|该|本次)?(?:附件|文档|文件|压缩包|zip)\s*)?` +
+	`(?:(?:导入|入库|归档)(?:附件|文件|文档|压缩包|zip)?(?:到|至)?(?:文档库)?` +
+	`|存到文档库|import(?:\s+(?:file|zip|attachment))?(?:\s+to)?)` +
+	`(?:\s*` + documentScopePattern + `)?\s*[。！!]?\s*$`)
 
 func wantsDocumentImport(text string) bool {
-	return documentImportRequest.MatchString(text) && !documentImportNegation.MatchString(text)
+	return documentImportRequest.MatchString(text)
 }
 
 // sessionVisible is called while holding the session lock.
@@ -85,10 +93,10 @@ func (s *Service) attachDocumentDraft(header *multipart.FileHeader) (*documentDr
 // asking to import the staged attachment. It does not send the payload to chatWith.
 func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, text, requestID string, files []*multipart.FileHeader) bool {
 	importing := wantsDocumentImport(text)
-	staging := s.DocumentImport != nil && len(files) == 1 && strings.EqualFold(path.Ext(files[0].Filename), ".zip")
+	staging := text == "" && s.DocumentImport != nil && len(files) == 1 && strings.EqualFold(path.Ext(files[0].Filename), ".zip")
 	s.mu.Lock()
 	sess := s.sessionForRequest(r)
-	if sess != nil && sess.DocumentDraft != nil && documentScope.MatchString(text) && !documentImportNegation.MatchString(text) {
+	if sess != nil && sess.DocumentDraft != nil && len(files) == 0 && documentScope.FindString(text) == text && text != "" {
 		importing = true
 	}
 	if !staging && (!importing || len(files) == 0 && (sess == nil || sess.DocumentDraft == nil)) {
@@ -160,7 +168,7 @@ func (s *Service) handleDocumentTurn(w http.ResponseWriter, r *http.Request, tex
 	var result docimport.Result
 	switch {
 	case !importing:
-		reply = "已收到 ZIP。需要入库时，直接告诉我要导入的 scope。"
+		reply = "已暂存 ZIP 一小时。可以直接说明要核对或执行的附件需求。仅需入库时请回复「导入附件到 scope：系统名」。"
 	case scope == "" || scope == "global" || scope == "builtin":
 		reply = "需要目标 system 的 scope。可以在当前对话里回复，例如「导入到 scope：devops」。"
 	case !repository.DocumentAllowed(ctx, scope, "read") || !repository.DocumentAllowed(ctx, scope, "write"):
