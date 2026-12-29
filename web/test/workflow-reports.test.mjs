@@ -85,3 +85,18 @@ test('late, denied, incomplete and legacy responses cannot imply zero results or
   assert.ok(app.querySelector('[role=alert]'));
   assert.doesNotMatch(app.textContent,/暂无可见/);
 });
+
+test('a daily snapshot remains visible above bugs without inventing a run link', async t => {
+  const {app,signal} = panel(t);
+  const daily = {...row, category:'daily', run:0, title:'Report <script>', summary:'## Section\n\nScope',
+    stage:'snapshot', outcome:'partial', name:'digest'};
+  await mountWorkflowReports(app, {signal,api:{request:async()=>response(row,daily)}});
+  const first = app.querySelector('li');
+  assert.equal(first.querySelectorAll('a').length,1);
+  assert.equal(first.querySelector('a').hash,'#/obj/Report/global/digest');
+  assert.equal(first.querySelector('script'),null);
+  assert.match(first.textContent,/进度快照/);
+  assert.match(first.textContent,/数据未齐/);
+  assert.match(first.textContent,/Scope/);
+  assert.doesNotMatch(first.textContent,/#0|已完成/);
+});

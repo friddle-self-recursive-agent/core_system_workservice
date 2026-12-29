@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/runtimestore"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/scheme"
@@ -53,6 +54,11 @@ spec:
 		src.objs = append(src.objs, &repository.Object{Kind: "Report", Name: name, Scope: "global", Content: []byte("spec: {summary: " + name + ", system: shop, evidence: [hidden], " + body + "}")})
 	}
 	src.objs = append(src.objs, &repository.Object{Kind: "Report", Name: "other", Scope: "global", Content: []byte("spec: {type: BugReport, summary: private, run: 11, system: other}")})
+	snapshot := report.Spec{Type: report.TypeDaily, Source: "Workflow/global/review", System: "shop", Target: report.DailyRule, Alias: "Daily progress",
+		Revision: "2025-08-31", Stage: "snapshot", Outcome: "partial", CreatedAt: "2025-09-01T16:01:00Z",
+		Evidence: []string{report.DailyRule + "@1", "review"}, Summary: report.DailyBody{Window: "previous day", Workflow: "executed",
+			Development: "pending", Added: "1", Resolved: "0", Reopened: "0", Open: "1", Acceptance: "pending", Evidence: "review"}.Summary()}
+	src.objs = append(src.objs, report.Body("global", report.NameOf(snapshot), snapshot))
 	app := New(sch, src, nil, nil, nil, workflow.NewRunLog(nil), nil, nil, nil, WithRunRecordStore(store))
 	v := &consoleVisibility{read: func(path string) bool { return path == "systems/shop" }}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +70,11 @@ spec:
 	code, daily := get(t, ts, day)
 	if code != 200 || daily["total"] != float64(3) || daily["bugs"] != float64(2) || daily["partial"] != false || daily["items"].([]any)[0].(map[string]any)["status"] != "failed" {
 		t.Fatal(code, daily)
+	}
+	_, tomorrow := get(t, ts, path+"&from=2025-09-01T16:00:00Z&until=2025-09-02T16:00:00Z")
+	first := tomorrow["items"].([]any)[0].(map[string]any)
+	if tomorrow["total"] != float64(2) || first["category"] != "daily" || first["run"] != float64(0) || first["stage"] != "snapshot" || first["workflow"] != "review" {
+		t.Fatal(tomorrow)
 	}
 	_, filtered := get(t, ts, day+"&workflow=review")
 	if filtered["total"] != float64(2) || len(filtered["groups"].(map[string]any)) != 2 {

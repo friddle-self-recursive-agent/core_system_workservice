@@ -22,6 +22,14 @@ export function publishedReports(data, daily) {
     const time = Number.isFinite(+at) ? (daily ? '' : localDate(at) + ' ') +
       pad(at.getHours()) + ':' + pad(at.getMinutes()) : '';
     const route = objRoute('Report', item.scope, item.name);
+    if (item.category === 'daily') {
+      const preview = String(item.summary || '').split('\n').find(line => line.trim() && !line.startsWith('#'));
+      return '<li><div class="report-context"><b>' + t(item.stage === 'final' ? '正式日报' : '进度快照') +
+        '</b>' + (item.outcome === 'partial' ? '<span>' + t('数据未齐') + '</span>' : '') +
+        (item.run ? runLink(item) : '') + '<time>' + esc(time) + '</time></div>' +
+        '<a class="report-summary" href="#/' + esc(route) + '"><b>' + esc(item.title) + '</b><br>' +
+        esc((preview || '').slice(0, 220)) + '</a></li>';
+    }
     return '<li><div class="report-context">' +
       (item.category === 'bug' ? '<strong>' + t('缺陷报告') + '</strong>' : '') +
       (item.system ? '<span>' + esc(item.system) + '</span>' : '') +
@@ -30,12 +38,14 @@ export function publishedReports(data, daily) {
       '<a class="report-summary" href="#/' + esc(route) + '">' + esc(item.summary) + '</a></li>';
   };
   const list = items => '<ul>' + items.map(row).join('') + '</ul>';
+  const reports = data.items.filter(r => r.category === 'daily');
   const bugs = data.items.filter(r => r.category === 'bug');
-  const rest = data.items.filter(r => r.category !== 'bug');
+  const rest = data.items.filter(r => r.category !== 'bug' && r.category !== 'daily');
   return (data.partial ? '<p role="alert">' + t('部分工作报告暂不可读') + '</p>' : '') +
     (data.total ? '<div class="report-context"><b>' + t('缺陷报告') + ' ' + Number(data.bugs) +
       '</b><span>' + t('全部报告') + ' ' + Number(data.total) + '</span></div>' :
       !data.partial ? '<p class="small faint">' + t('暂无可见的工作流报告') + '</p>' : '') +
+    (reports.length ? list(reports) : '') +
     (bugs.length ? '<p class="small faint">' + t('按报告计数，建单和修复情况请查看关联工单。') + '</p>' + list(bugs) : '') +
     (bugs.length && rest.length ? '<details><summary>' + t('本页其他报告') + ' · ' + rest.length +
       '</summary>' + list(rest) + '</details>' : rest.length ? list(rest) : '');
@@ -90,7 +100,7 @@ export function mountWorkflowReports(host, ctx, run = 0) {
     }
     if (daily) {
       groups.replaceChildren();
-      const choices = Object.entries(data.groups || {}).sort(([a], [b]) => a.localeCompare(b));
+      const choices = Object.entries(data.groups || {}).filter(([key]) => key).sort(([a], [b]) => a.localeCompare(b));
       if (choices.length > 1 || workflow) {
         for (const [key, count] of [['', null], ...choices]) {
           button(groups, key ? key + ' · ' + count : tr('全部工作流'), () => {

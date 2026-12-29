@@ -3,6 +3,7 @@ package apiserver
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/pagination"
@@ -13,6 +14,9 @@ import (
 // Read only published reports. A completed run, a log line and a report
 // are different things. In particular, a BugReport need not have a ticket.
 type workflowReport struct {
+	Title     string `json:"title,omitempty"`
+	Stage     string `json:"stage,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
 	Scope     string `json:"scope"`
 	Name      string `json:"name"`
 	Run       int64  `json:"run"`
@@ -49,6 +53,19 @@ func (d *deps) serveWorkflowReports(w http.ResponseWriter, r *http.Request, opts
 	visible := visibility(ctx)
 	byRun := map[int64][]workflowReport{}
 	var first, last int64
+	groups := map[string]int{}
+	rows := []workflowReport{}
+	bugs := 0
+	add := func(row workflowReport) {
+		groups[row.Workflow]++
+		if wf := q.Get("workflow"); wf != "" && wf != row.Workflow {
+			return
+		}
+		if row.Category == "bug" {
+			bugs++
+		}
+		rows = append(rows, row)
+	}
 	partial := false
 	for _, o := range docs {
 		if ctx.Err() != nil {
@@ -58,14 +75,14 @@ func (d *deps) serveWorkflowReports(w http.ResponseWriter, r *http.Request, opts
 			continue
 		}
 		spec, ok := report.Parse(o.Content)
-		if spec.Run <= 0 || (runID != 0 && spec.Run != runID) || !visible.design(spec.System) {
+		if (spec.Run <= 0 && spec.Type != report.TypeDaily) || (runID != 0 && spec.Run != runID) || !visible.design(spec.System) {
 			continue
 		}
 		at, parseErr := time.Parse(time.RFC3339Nano, spec.CreatedAt)
 		if runID == 0 && parseErr == nil && (at.Before(from) || !at.Before(until)) {
 			continue
 		}
-		if !ok || (runID == 0 && parseErr != nil) {
+		if !ok || (runID == 0 && parseErr != nil) || spec.Type == report.TypeDaily && report.ValidateSpec(spec) != nil {
 			partial = true
 			continue
 		}
@@ -73,20 +90,29 @@ func (d *deps) serveWorkflowReports(w http.ResponseWriter, r *http.Request, opts
 		if parseErr == nil {
 			row.CreatedAt = at.UTC().Format(time.RFC3339Nano)
 		}
-		rank := "1"
-		if spec.Type == report.TypeBug {
+		rank := "2"
+		if spec.Type == report.TypeDaily {
 			rank = "0"
+			row.Title, row.Stage, row.Outcome, row.Category = spec.Alias, spec.Stage, spec.Outcome, "daily"
+		} else if spec.Type == report.TypeBug {
+			rank = "1"
 		}
 		row.order = rank + pagination.Desc(uint64(max(0, at.Unix()))) + pagination.Desc(uint64(at.Nanosecond())) + o.Scope + "\x00" + o.Name
+		// A published snapshot can describe multiple runs. Only the day
+		// view should include it. Never manufacture an execution receipt.
+		if spec.Run == 0 {
+			if src := strings.Split(spec.Source, "/"); len(src) == 3 && src[0] == "Workflow" {
+				row.Workflow = src[2]
+			}
+			add(row)
+			continue
+		}
 		byRun[spec.Run] = append(byRun[spec.Run], row)
 		if first == 0 || spec.Run < first {
 			first = spec.Run
 		}
 		last = max(last, spec.Run)
 	}
-	groups := map[string]int{}
-	rows := []workflowReport{}
-	bugs := 0
 	if first > 0 {
 		err = d.visitWorkRunRange(ctx, false, first, last, func(run workflow.RunRecord) {
 			associated := byRun[run.Run]
@@ -98,17 +124,10 @@ func (d *deps) serveWorkflowReports(w http.ResponseWriter, r *http.Request, opts
 			if system != "" && !visible.system(system) {
 				return
 			}
-			groups[run.Workflow] += len(associated)
-			if wf := q.Get("workflow"); wf != "" && wf != run.Workflow {
-				return
-			}
 			for _, row := range associated {
 				row.Workflow = run.Workflow
 				row.Status = run.Status
-				if row.Category == "bug" {
-					bugs++
-				}
-				rows = append(rows, row)
+				add(row)
 			}
 		})
 		if err != nil {

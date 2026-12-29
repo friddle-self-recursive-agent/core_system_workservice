@@ -162,6 +162,8 @@ func TypeLabel(typ string) string {
 		return "状态报告"
 	case TypeConvergence:
 		return "收敛报告"
+	case TypeDaily:
+		return "工作流日报"
 	case TypeStatus:
 		return "状态汇总"
 	default:
@@ -370,6 +372,9 @@ func ValidateSpec(s Spec) error {
 	if len([]rune(strings.TrimSpace(s.Alias))) > 160 {
 		return errors.New("报告别名过长（最多 160 字符）")
 	}
+	if strings.TrimSpace(s.Type) == TypeDaily {
+		return validateDaily(s)
+	}
 	return nil
 }
 
@@ -450,6 +455,15 @@ func Record(ctx context.Context, repo Writer, spec Spec) (string, error) {
 		return "", err
 	}
 	spec.Type = strings.TrimSpace(spec.Type)
+	if spec.Type == TypeDaily {
+		version, err := DailyRuleVersion(ctx, repo)
+		if err != nil {
+			return "", err
+		}
+		if spec.Evidence[0] != version {
+			return "", errors.New("日报验收规则已变化，请重新核对")
+		}
+	}
 	spec.Summary = strings.TrimSpace(spec.Summary)
 	if spec.CreatedAt == "" {
 		spec.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)

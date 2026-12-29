@@ -1,4 +1,7 @@
 {
+  "正式日报": "Published daily report",
+  "进度快照": "Progress snapshot",
+  "数据未齐": "Incomplete data",
   "按报告计数，建单和修复情况请查看关联工单。": "Counts reflect reports. See linked tickets for filing and resolution status.",
   "工作流日报": "Daily workflow reports",
   "本次运行报告": "Reports for this run",
