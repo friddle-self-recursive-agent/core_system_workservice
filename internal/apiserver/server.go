@@ -695,6 +695,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 				engine.SetSpecSemantics(schemelib.KindChatMode, d.validateChatMode)
 			}
 		}
+		d.o.chat.SubmitChange = d.chatChangeTask
 		d.o.chat.Register(mux) // #236 内置会话（独立部署时首页/会话屏的真实通路）
 		registerSessionChatModeRoutes(d, mux)
 	}

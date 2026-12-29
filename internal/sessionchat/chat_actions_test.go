@@ -38,8 +38,8 @@ func TestChatActionToolsCreateCardsAndReceipts(t *testing.T) {
 	if !strings.Contains(out, `"count":2`) {
 		t.Fatalf("cards not recorded: %s", out)
 	}
-	out = call(ToolTaskSubmit, `{"text":"修复一个长时间任务"}`)
-	if !strings.Contains(out, `"run":9`) || tasks.text != "修复一个长时间任务" {
+	out = call(ToolTaskSubmit, `{"text":"核对一个长时间任务"}`)
+	if !strings.Contains(out, `"run":9`) || tasks.text != "核对一个长时间任务" {
 		t.Fatalf("task receipt: %s (%q)", out, tasks.text)
 	}
 	out = call(ToolWorkflowRun, `{"workflow":"release-check","request":"参数 A=1"}`)

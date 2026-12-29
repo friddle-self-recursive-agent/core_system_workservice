@@ -242,6 +242,7 @@ type SecretGetter interface {
 // Service 内置会话服务。
 type Service struct {
 	Composer          func(*http.Request, Selection, []string) (References, error)
+	SubmitChange      func(*http.Request, ChangeRequest) (TaskReceipt, error)
 	Lifecycle         func(*http.Request, lifecycle.Request) (string, error)
 	SystemFileChanged func(context.Context, string, string, string) string
 	DefaultAgentRef   func(context.Context) string
@@ -908,6 +909,8 @@ func (s *Service) answerSession(ctx context.Context, sess *Session, rawCallID st
 	if interactive {
 		intent = newTurnIntent(mode, previousMode)
 		if intent != nil {
+			resumed := messageTurn{mode: mode, decision: previousMode, policy: policy}
+			intent.noDispatch = discussionOnly(requestText) || !resumed.tasksAllowed() || len(skipped) > 0
 			tools = s.declaredChatTools(intent.current)
 			selected := mode
 			selected.Fixed = intent.current.Name
@@ -1133,7 +1136,7 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 	if (intent != nil && (intent.attachment || intent.systemChecked)) || notice != "" {
 		nativeSearch = nil
 	}
-	var taskReceipt string
+
 	if len(nativeSearch) > 0 {
 		// 原生服务端搜索可用时，不再暴露客户端 web.search 函数工具（避免同名冲突与重复检索）。
 		tools = withoutTool(tools, ToolWebSearch)
@@ -1151,6 +1154,10 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 				offer = append(offer, extra...)
 				instructions += intentGuidance
 			}
+		}
+		if intent != nil && intent.noDispatch {
+			tools = withoutTool(withoutTool(tools, ToolTaskSubmit), ToolWorkflowRun)
+			instructions += "\n本轮禁止派发任务、运行工作流或通过其他工具代为执行。"
 		}
 		schemas := s.chatToolSchemas(tools)
 		if len(schemas) > 0 {
@@ -1226,16 +1233,20 @@ func (s *Service) completeTurnOnce(ctx context.Context, cfg resolvedCfg, knowled
 					continue
 				}
 				var result string
-				if call.Name == ToolTaskSubmit && taskReceipt != "" {
-					result = taskReceipt
-				} else if isChatActionTool(call.Name) {
+				if isChatActionTool(call.Name) {
 					result = s.runChatAction(ctx, sess, turn, call, cfg.Model)
-					if intent != nil && intent.attachment && call.Name == ToolTaskSubmit {
+					if call.Name == ToolTaskSubmit {
 						var receipt struct {
-							OK bool `json:"ok"`
+							OK      bool   `json:"ok"`
+							Message string `json:"message"`
 						}
 						if json.Unmarshal([]byte(result), &receipt) == nil && receipt.OK {
-							taskReceipt = result
+							// runChatAction has already saved the receipt. A second
+							// completion could fail or issue another submission.
+							if intent != nil {
+								intent.receipted = true
+							}
+							return receipt.Message, nil
 						}
 					}
 				} else {

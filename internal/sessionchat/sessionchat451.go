@@ -54,8 +54,13 @@ func (s *Service) AttachChatTaskPublisher(p ChatTaskPublisher) {
 //
 // 纯函数直测；判错可一句话纠正（纠正形态优先级最高——判错不丢单口径同族）。
 func IsTaskSubmission(msg string) bool {
+	return explicitTaskSubmission(msg) || !IsBugReportSubmission(msg) && changeAssignment(msg)
+}
+
+// Attachment forwarding requires an explicit command, never an inferred change.
+func explicitTaskSubmission(msg string) bool {
 	m := strings.ToLower(strings.TrimSpace(msg))
-	if m == "" {
+	if m == "" || discussionOnly(m) {
 		return false
 	}
 	if IsBugReportSubmission(m) {
@@ -76,7 +81,7 @@ func IsTaskSubmission(msg string) bool {
 			return goal != "" && !strings.HasPrefix(goal, "为什么") && !strings.HasPrefix(goal, "如何") && !strings.HasPrefix(goal, "怎么")
 		}
 	}
-	return commandStartsWith(m, taskWords) || researchTask(m)
+	return commandStartsWith(m, taskWords) || shortTaskCommand(taskCommandText(m)) || researchTask(m)
 }
 
 // IsBugReportSubmission 缺陷反馈句式判定（2026-12-17「chat 可以触发提交 bug」）——
@@ -90,7 +95,7 @@ func IsBugReportSubmission(msg string) bool {
 		return true
 	}
 	// 支持“提交任务，报个 bug”，讨论文字中的例子不会自动提交。
-	if commandStartsWith(m, taskWords) {
+	if commandStartsWith(m, taskWords) || shortTaskCommand(taskCommandText(m)) {
 		for _, word := range bugWords {
 			if strings.Contains(m, word) {
 				return true

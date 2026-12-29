@@ -47,6 +47,10 @@ func (s *Service) runChatAction(ctx context.Context, sess *Session, turn int, ca
 			out = `{"error":"task.submit 需要非空 text（不超过 12 KiB）"}`
 			break
 		}
+		if changeAssignment(text) {
+			out = jsonError("变更任务须由用户请求经目标系统授权派发，不能使用普通任务代办")
+			break
+		}
 		if s.ChatTasks == nil {
 			out = `{"error":"任务通道未接线"}`
 			break

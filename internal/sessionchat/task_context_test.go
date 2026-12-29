@@ -2,11 +2,12 @@ package sessionchat
 
 import (
 	"context"
-	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
 )
 
 type taskCapture struct {
@@ -31,6 +32,13 @@ func TestSubmitVersionedDiscussion(t *testing.T) {
 	s := svc.sessionForRequest(req)
 	if s == nil {
 		t.Fatal("missing session")
+	}
+	s.Scope = "shop"
+	svc.SubmitChange = func(r *http.Request, q ChangeRequest) (TaskReceipt, error) {
+		if q.System != "shop" {
+			t.Fatal(q.System)
+		}
+		return pub.SubmitChatTask(r.Context(), q.Session, q.Text)
 	}
 	policy, err := sessionpolicy.Resolve(t.Context(), nil, "global", "", nil)
 	if err != nil {
