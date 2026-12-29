@@ -40,7 +40,7 @@ func (l *systemLifecycle) routeCollector(ctx context.Context, op string, raw jso
 	}
 	row, ok := findRunForTrace(l.runs, nil, a.Run)
 	if !ok || row.Workflow != a.Workflow || row.EventID == "" || row.ParentRun != 0 || row.Status != workflow.RunSuspended || row.SuspendWhy != workflow.SuspendNodeExecute || !slices.ContainsFunc(row.Nodes, func(n workflow.NodeView) bool {
-		return n.Name == a.Node && n.Phase == row.Phase && n.Unit == "nodeExecute" && n.NodeExecute == collectorNode && n.Op == op
+		return n.Name == a.Node && n.Phase == row.Phase && n.Unit == schemelib.NodeUnitNodeExecute && n.NodeExecute == collectorNode && n.Op == op
 	}) {
 		return nil, errors.New("缺少当前采集阶段的运行身份")
 	}
@@ -173,12 +173,12 @@ func (l *systemLifecycle) admitObservation(ctx context.Context, row workflow.Run
 	if e = g.CheckCollectorPlan(s); e != nil {
 		return ret("unsupported", e.Error())
 	}
-	plan := l.planInput(context.WithValue(ctx, collectorInput{}, true), g, eventbus.Event{Type: "SystemChannel", Source: "collector", Involved: ref, Ref: ref, Revision: s.Revision, Action: "report"})
+	plan := l.planInput(context.WithValue(ctx, collectorInput{}, true), g, eventbus.Event{Type: schemelib.EventTypeSystemChannel, Source: "collector", Involved: ref, Ref: ref, Revision: s.Revision, Action: "report"})
 	name, ok := strings.CutPrefix(plan, "ChangePlan/"+sys.Scope+"/")
 	if !ok || name == "" {
 		return nil, fmt.Errorf("系统未接收报告 %s: %s", ref, plan)
 	}
-	obj, e := repo.Get(ctx, "ChangePlan", sys.Scope, name)
+	obj, e := repo.Get(ctx, schemelib.KindChangePlan, sys.Scope, name)
 	if e != nil {
 		return nil, e
 	}

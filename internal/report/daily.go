@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -88,7 +89,7 @@ func DailyRuleVersion(ctx context.Context, repo Writer) (string, error) {
 	if repo == nil {
 		return "", errors.New("日报规则存储不可用")
 	}
-	obj, err := repo.Get(ctx, "RuleScheme", "global", "workflow-report-v1")
+	obj, err := repo.Get(ctx, schemelib.KindRuleScheme, "global", "workflow-report-v1")
 	if err != nil {
 		return "", err
 	}
