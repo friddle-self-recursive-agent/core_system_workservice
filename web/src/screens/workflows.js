@@ -1,3 +1,4 @@
+import { mountWorkflowReports } from './workflow-reports.js';
 import { actionBar, btn } from '../ui/kit.js';
 import { createNodeInspector } from './workflow-node-inspector.js';
 import { renderAssistant } from './workflow-receipt.js';
@@ -86,6 +87,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
   const runNo = Number(no);
   const stamp = hashOf();
   const reportPage = new URLSearchParams(stamp.split('?')[1]).get('tab') === 'acceptance';
+  let reportHost, reportStatus;
   let planReport;
   let acceptanceDocs = [];
   let traceError = false;
@@ -192,6 +194,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<div class="run-detail-status">' + chip(runStatusWord(run), run.status === 'failed' ? 'danger' : isTerminalRun(run.status) ? 'ok' : 'acc') +
       (fromArchive || run.archived ? chip(tr('归档'), 'mute') : '') + '</div></header>' +
       (run.description ? '<p class="wf-description">' + esc(run.description) + '</p>' : '') +
+      '<div data-published-slot></div>' +
       requestHtml(run.runRequest) + executionLocationHtml(runTrace?.run?.execution || run.execution) +
       (planReportHtml(planReport) || runSummaryHtml(run, runTrace, children, releaseFollowup)) +
       runBugDocHtml(runTrace?.bugDoc) +
@@ -199,6 +202,15 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         events: [...new Map([...(runTrace.events || []).map((e) => [e.eventId, e]), ...earlierEvents]).values()],
         eventNextUntil: nextEventPage ?? runTrace.eventNextUntil,
       }, wfDecl, children, ctx.store, control ? '<div data-run-control>' + control + '</div>' : '', approvalActions());
+    const slot = shell.querySelector('[data-published-slot]');
+    if (slot && ctx.api?.request) {
+      if (!reportHost || reportStatus !== run.status) {
+        reportStatus = run.status;
+        reportHost = document.createElement('section');
+        slot.replaceWith(reportHost);
+        void mountWorkflowReports(reportHost, ctx, runNo);
+      } else slot.replaceWith(reportHost);
+    }
     for (const placeholder of shell.querySelectorAll('[data-run-transcript]')) {
       const previous = transcripts.get(placeholder.dataset.runTranscript);
       if (previous) {

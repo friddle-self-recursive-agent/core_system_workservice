@@ -1781,3 +1781,23 @@
 .cc-app .design-doc-reference > .btn, .cc-app .design-doc-disabled > .btn, .cc-app .design-doc-draft > .btn { margin-inline-start: auto; }
 .cc-app .workspace-list-row .chip { max-width: 100%; }
 .cc-app .workspace-list-row .doc-type-id { overflow: hidden; text-overflow: ellipsis; }
+
+.cc-app .workflow-reports { margin-block: 12px 16px; border-color: var(--border); }
+.cc-app .workflow-reports .workspace-section-heading { border-color: var(--border); }
+.cc-app .workflow-reports .report-body { padding: 12px 16px; overflow-wrap: anywhere; }
+.cc-app .workflow-reports :is(.report-controls, .report-context) {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px;
+}
+.cc-app .workflow-reports .report-controls { gap: 4px; }
+.cc-app .workflow-reports .report-controls input { width: auto; max-width: 100%; }
+.cc-app .workflow-reports .report-controls button { white-space: normal; overflow-wrap: anywhere; }
+.cc-app .workflow-reports [aria-pressed=true] { background: var(--panel-3); color: var(--ds-accent-text); }
+.cc-app .workflow-reports [data-groups]:not(:empty) { margin-bottom: 10px; }
+.cc-app .workflow-reports .report-context { font-size: var(--fs-small); color: var(--text-2); }
+.cc-app .workflow-reports strong { color: var(--warn); }
+.cc-app .workflow-reports time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.cc-app .workflow-reports ul { list-style: none; padding: 0; margin: 0; }
+.cc-app .workflow-reports li { border-top: 1px solid var(--border); padding: 10px 0; margin-top: 6px; }
+.cc-app .workflow-reports .report-summary { display: block; color: var(--text); margin-top: 4px; }
+.cc-app .workflow-reports .report-summary:hover { color: var(--ds-accent-text); text-decoration: underline; }
+.cc-app .workflow-reports summary { cursor: pointer; color: var(--ds-accent-text); padding-block: 6px; }
