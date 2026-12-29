@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/connectors"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/eventbus"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/patrol"
@@ -181,7 +182,7 @@ func setupAutoAuditPatrol(fl *coredFlags, bus *eventbus.Bus, store *opslog.SQLit
 				for class, n := range inboxCount {
 					snap.Inbox = append(snap.Inbox, patrol.InboxSample{Class: class, Count: n})
 				}
-				if n, err := store.CountDraft(); err == nil && n > 0 {
+				if n, err := store.CountActiveDraftsExcept(draft.ChatFieldManager); err == nil && n > 0 {
 					snap.Inbox = append(snap.Inbox, patrol.InboxSample{Class: "DocReview", Count: n})
 				}
 			}

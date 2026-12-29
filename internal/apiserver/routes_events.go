@@ -654,7 +654,7 @@ func inboxPayload(objects ObjectSource, drafts DraftStaging, face InboxFace, eve
 	bindDraftMeta := map[string]*draft.Draft{}
 	if drafts != nil {
 		for _, d := range drafts.List() {
-			if d == nil || d.SupersededBy != "" || probeSource.MatchString(d.FieldManager) || strings.HasSuffix(strings.ToLower(d.Name), "-probe") || strings.HasSuffix(strings.ToLower(d.FieldManager), "-probe") {
+			if d == nil || d.Stale() || probeSource.MatchString(d.FieldManager) || strings.HasSuffix(strings.ToLower(d.Name), "-probe") || strings.HasSuffix(strings.ToLower(d.FieldManager), "-probe") {
 				continue
 			}
 			draftRows = append(draftRows, flowbind.InboxDraftRow{Kind: d.Kind, Scope: d.Scope,

@@ -142,7 +142,10 @@ func TestBuildInboxClasses(t *testing.T) {
 		{Ts: now, EventID: "e3", Type: "ApprovalNeeded", Involved: "ConnectorOps/global/wf-a"},
 		{Ts: now, EventID: "e4", Type: "SystemChannel", Involved: "Workflow/global/wf-a"}, // 非人注意类=零行
 	}
-	drafts := []InboxDraftRow{{Kind: "Workflow", Scope: "global", Name: "wf-a", FieldManager: "agent:probe", UpdatedAt: now.UTC().Format(time.RFC3339Nano)}}
+	drafts := []InboxDraftRow{
+		{Kind: "Workflow", Scope: "global", Name: "wf-a", FieldManager: "agent:probe", UpdatedAt: now.UTC().Format(time.RFC3339Nano)},
+		{Kind: "Task", Scope: "global", Name: "saved", FieldManager: "console:chat"},
+	}
 	proposals := []InboxProposalRow{
 		{Name: "p2", Scope: "global", Title: "对话式录入", Status: "submitted", UpdatedAt: now.UTC().Format(time.RFC3339Nano)},
 		{Name: "p3", Scope: "global", Title: "已批", Status: "approved", UpdatedAt: now.UTC().Format(time.RFC3339Nano)},

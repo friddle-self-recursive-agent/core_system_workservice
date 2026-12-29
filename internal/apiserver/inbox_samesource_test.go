@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/flowbind"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/proposal"
@@ -103,4 +104,47 @@ func TestInboxProposalNotificationFollowsCurrentStatus(t *testing.T) {
 	if events, err := log.QueryEvents(opslog.EventQuery{Type: "ApprovalNeeded"}); err != nil || len(events) != 2 {
 		t.Fatalf("event history changed: count=%d err=%v", len(events), err)
 	}
+}
+
+func TestSessionDraftsStayReadableOutsideApprovalInbox(t *testing.T) {
+	ds := draft.NewStore(nil)
+	for _, kind := range []string{"WorkflowDesign", "Task", "Rule", "Proposal", "DesignDoc"} {
+		if err := ds.Put(&draft.Draft{Kind: kind, Scope: "global", Name: "example", FieldManager: "console:chat", ReasonRef: "chat:sample", Content: []byte("saved text")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	face := &flowbind.SyncApprovals{Log: flowbind.NewApprovalLog(nil)}
+	check := func(want int) {
+		t.Helper()
+		ts := httptest.NewServer(New(&scheme.Scheme{}, nil, nil, ds, workflow.NewTriggerHub(nil), nil, nil, nil, nil, WithInboxFace(face)))
+		defer ts.Close()
+		for _, path := range []string{"/v1/inbox", "/v1/snapshot?fields=inbox,drafts"} {
+			code, box := get(t, ts, path)
+			if code != 200 {
+				t.Fatalf("%s code=%d", path, code)
+			}
+			if path != "/v1/inbox" {
+				if len(box["drafts"].([]any)) != 5+want {
+					t.Fatalf("missing drafts in snapshot")
+				}
+				box = box["inbox"].(map[string]any)
+			}
+			ap := box["approvals"].(map[string]any)
+			if box["count"] != float64(want) || len(box["items"].([]any)) != want || ap["pending"] != float64(want) || len(ap["items"].([]any)) != want || box["watchdog"].(map[string]any)["pending"] != float64(want) {
+				t.Fatalf("%s unexpected inbox: %+v", path, box)
+			}
+			if want > 0 && ap["items"].([]any)[0].(map[string]any)["key"] != "draft|DesignDoc|global|published.md" {
+				t.Fatal("wrong review")
+			}
+		}
+		code, body := get(t, ts, "/v1/drafts/Task/example?scope=global")
+		if code != 200 || body["reasonRef"] != "chat:sample" || body["content"] != "saved text" {
+			t.Fatalf("draft %d %v", code, body)
+		}
+	}
+	check(0)
+	if err := ds.Put(&draft.Draft{Kind: "DesignDoc", Scope: "global", Name: "published.md", FieldManager: "console:doc-chat", ReasonRef: "chat:sample", Content: []byte("mentions console:chat")}); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
 }

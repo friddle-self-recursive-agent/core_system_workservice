@@ -1,3 +1,4 @@
+import { isSessionDraft } from '../core/session-draft.js';
 import { cachedPendingInbox } from '../core/pending-counts.js';
 /* approvals-model.js —— 审批中心纯模型（#260 拆分）：待审清单/来源闸门/终态出队。
  * 从 approvals.js 抽出——入口壳的侧栏徽标需要 pendingItems 同步计数，但不能因此把
@@ -125,6 +126,7 @@ export function draftRunAnchorInLedger(store, anchor, d) {
  * 未过 = 不进生产清单。正文形态只做提示，不再单独隔离。 */
 export function draftProdExcludeReason(d, store) {
   if (!d) return '草稿缺席';
+  if (isSessionDraft(d)) return '会话草稿';
   /* 2026-12-02：探针稿按来源形态直接排除（fieldManager/name 带 probe）——此前只有翻过正文
    * 的探针稿才进 probeDrafts，导致侧栏徽标按「有草稿」算 1、页面按「非生产」算 0 两套口径。 */
   {
@@ -241,7 +243,11 @@ export function runGrantedInLedger(store, r) {
  * 挂起卡/归档行 join 当前出队（#57 案 B——终态审批动作无意义，不挂「待批」）。 */
 export function attentionItems(ctx) {
   const inbox = (ctx.api && cachedPendingInbox()) || ctx.store.inbox?.();
-  return Array.isArray(inbox?.approvals?.items) ? inbox.approvals.items : null;
+  const rows = inbox?.approvals?.items;
+  if (!Array.isArray(rows)) return null;
+  // An older snapshot can still carry a saved chat as a keyed placeholder.
+  const saved = new Set((ctx.store.drafts?.() || []).filter(isSessionDraft).map(draftKey));
+  return saved.size ? rows.filter(row => !saved.has(row.key)) : rows;
 }
 
 export function pendingItems(ctx) {

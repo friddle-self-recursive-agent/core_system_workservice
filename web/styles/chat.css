@@ -1103,3 +1103,7 @@
 .cc-app .chat-mode-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
 .cc-app .chat-mode-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .cc-app .chat-mode-detail h3 { margin: 14px 0 6px; font-size: var(--fs-body); }
+
+.cc-app .chat-target-bar:has([data-cc-session-drafts]) { align-items: center; gap: var(--sp-2); }
+.cc-app [data-cc-session-drafts] { flex: none; }
+.cc-app .chat-saved-content { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: var(--sp-3); }

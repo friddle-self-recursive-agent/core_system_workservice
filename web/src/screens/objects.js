@@ -1,3 +1,4 @@
+import { isSessionDraft } from '../core/session-draft.js';
 import { actionBar } from '../ui/kit.js';
 import { bindObjectReferences } from './design-relations.js';
 import { mountProviderHealth, mountConnectorHealth } from './provider-health.js';
@@ -839,7 +840,7 @@ async function hydrateRules(el, ctx) {
 
 /** 对象相关草稿（同 kind/scope/name 的在册草稿——session.md §4：draft 可见 + 中文小结）。 */
 function relatedDraftsPanel(ref, ctx) {
-  const mine = ctx.store.drafts().filter((d) => d && String(d.kind || '') === ref.kind &&
+  const mine = ctx.store.drafts().filter((d) => d && !isSessionDraft(d) && String(d.kind || '') === ref.kind &&
     String(d.scope || 'global') === (ref.scope || 'global') && String(d.name || '') === ref.name).slice(0, 5);
   const key = ref.kind + '/' + (ref.scope || 'global') + '/' + ref.name;
   const rows = mine.map((d) => {

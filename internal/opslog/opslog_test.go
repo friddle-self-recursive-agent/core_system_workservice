@@ -342,3 +342,23 @@ func TestDraftAnchorSupersedeRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewPatrolExcludesConversationDrafts(t *testing.T) {
+	s, err := OpenSQLite("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, r := range []DraftRow{{Name: "session", FieldManager: "console:chat"}, {Name: "review", FieldManager: "console:doc-chat"}, {Name: "old", FieldManager: "editor", SupersededBy: "new"}} {
+		r.Kind, r.Scope, r.Content = "Task", "global", []byte("example")
+		if err := s.UpsertDraft(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := s.CountActiveDraftsExcept("console:chat"); err != nil || n != 1 {
+		t.Fatalf("review count %d %v", n, err)
+	}
+	if n, err := s.CountDraft(); err != nil || n != 3 {
+		t.Fatalf("stored count %d %v", n, err)
+	}
+}

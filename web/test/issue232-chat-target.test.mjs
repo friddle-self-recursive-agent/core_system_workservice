@@ -2,7 +2,7 @@
  * 验收锚：① 头部「未绑定 · 点此选择目标对象」可操作（不是死文案）；
  * ② composer 上方 Kind+名称选择（留空=自由会话）；③ 意图「创建/修改 <Kind>」预绑；
  * ④ 生成草稿把对话落成目标 Kind 草稿（Proposal=frontmatter / WorkflowDesign=YAML）；
- * ⑤ 产出给「去审批 / 去 docApply」深链；不旁路 Apply。 */
+ * ⑤ 草稿留在对话中，可继续编辑。 */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -126,12 +126,10 @@ test('#232 定稿写面：走既有 saveDraft（POST /v1/drafts），端口异�
   assert.equal(boom.error, 'net');
 });
 
-test('#232 生成草稿产物：去审批（携带草稿锚直达详情）+ 去 docApply 深链（不旁路 Apply）', () => {
+test('#232 生成草稿产物：保留编辑入口，不提交审批', () => {
   const html = targetArtifactHtml({ kind: 'Proposal', scope: 'global', name: 'daily' });
   assert.match(html, /已生成草稿/);
-  // #452 B2：去审批不再裸跳 approvals 清单，而是携带 draftKey 直达 approvalDetail。
-  assert.match(html, /data-go="approvals\/draft%7CProposal%7Cglobal%7Cdaily"/);
-  assert.doesNotMatch(html, /data-go="approvals"/);
+  assert.doesNotMatch(html, /去审批|data-go="approvals/);
   assert.match(html, /data-go="doc\/Proposal\/global\/daily"/);
   assert.equal(targetArtifactHtml(null), '');
 });

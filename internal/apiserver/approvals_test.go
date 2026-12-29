@@ -337,3 +337,19 @@ func indexOf(s, sub string) int {
 	}
 	return -1
 }
+
+func TestChatDraftDiscardIsNotARejection(t *testing.T) {
+	ts, _ := approvalServer(t)
+	body := agentDraftBody("note", 0)
+	body["fieldManager"] = "console:chat"
+	body["reasonRef"] = "chat:example"
+	if code, _ := post(t, ts, "/v1/drafts", body); code != 200 {
+		t.Fatal(code)
+	}
+	if code, _ := del(t, ts, "/v1/drafts/Agent/note?scope=global"); code != 200 {
+		t.Fatal(code)
+	}
+	if rows := approvalsRows(t, ts, ""); len(rows) != 0 {
+		t.Fatalf("unexpected decisions: %v", rows)
+	}
+}

@@ -317,3 +317,23 @@ func TestApplyDraftSameAnchorSerialized(t *testing.T) {
 		t.Fatalf("同 anchor 并发只应一份入库，成功数=%d（e1=%v e2=%v）", success, e1, e2)
 	}
 }
+
+func TestChatDraftRejectsStaleApprovalButtons(t *testing.T) {
+	w, s := draftWorld(t)
+	d := &draft.Draft{Kind: "Agent", Scope: "global", Name: "example", FieldManager: "console:chat", ReasonRef: "chat:example", Content: agentYAML("example", "")}
+	if err := s.Put(d); err != nil {
+		t.Fatal(err)
+	}
+	for _, manager := range []string{"console:approve", "console:reject", "workflow:approve", "workflow:reject"} {
+		_, err := w.engine.ApplyDraft(context.Background(), d.Kind, d.Scope, d.Name, Options{FieldManager: manager})
+		if !errors.Is(err, ErrDraftChanged) {
+			t.Fatalf("stale %s action: %v", manager, err)
+		}
+	}
+	if _, err := s.Get(d.Kind, d.Scope, d.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.repo.Get(context.Background(), d.Kind, d.Scope, d.Name); !errors.Is(err, repository.ErrNotFound) {
+		t.Fatalf("unexpected publication: %v", err)
+	}
+}

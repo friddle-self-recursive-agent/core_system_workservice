@@ -55,3 +55,41 @@ test('core transcript cursor appends only the suffix and handles reset and older
   assert.deepEqual(reset.events, [{ seq: 1 }]);
   assert.equal(mergeTranscriptRead('chat', null, { events: [{ seq: 1 }] }).cache, null);
 });
+
+test('reopening a chat lists its own saved drafts and reads a single scoped body on demand', async t => {
+  const { paintTarget } = await import('../src/screens/chat-target.js');
+  const { openSavedChatDrafts, savedChatDrafts } = await import('../src/screens/chat-saved.js');
+  const { modalShown } = await import('./helpers/console-dom.mjs');
+  const { app } = consoleDom(t);
+  const previous = { ...CHAT };
+  t.after(() => Object.assign(CHAT, previous));
+  const one = {kind:'Task', scope:'global', name:'one', fieldManager:'console:chat', reasonRef:'chat:abc'};
+  const rows = [one, {...one, name:'two'}, {...one, name:'foreign', reasonRef:'chat:abc-2'},
+    {...one, name:'formal', fieldManager:'console:doc-chat'}, {...one, name:'stale', stale:true}];
+  const reads = [];
+  const api = { draft: async (kind, name, scope) => {
+    reads.push([kind, name, scope]);
+    return {ok:true, data:{...one, name, reasonRef:name==='two'?'chat:other':'chat:abc', content:'<em>' + name + '</em>'}};
+  } };
+  Object.assign(CHAT, {ctx:{store:{ drafts:()=>rows },api},sessionId:'abc',lastNodes:[],artifact:null,target:null,destinationTurn:null});
+  app.innerHTML = '<div data-cc-target-bar></div>';
+  paintTarget(app);
+  assert.match(app.querySelector('[data-cc-session-drafts]').textContent, /2/);
+  assert.deepEqual(savedChatDrafts().map(d=>d.name), ['one','two']);
+  assert.equal(reads.length,0);
+  openSavedChatDrafts();
+  await modalShown(app.querySelector('.modal'));
+  const pre = app.querySelector('pre');
+  assert.equal(pre.textContent,'<em>one</em>');
+  assert.equal(pre.querySelector('em'), null);
+  const select = app.querySelector('select');
+  select.selectedIndex = 1;
+  select.dispatchEvent(new Event('change'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.doesNotMatch(pre.textContent,/two/);
+  assert.deepEqual(reads,[['Task','one','global'],['Task','two','global']]);
+  app.querySelector('[data-cc-modal-x]').click();
+  CHAT.sessionId='unrelated';
+  paintTarget(app);
+  assert.equal(app.querySelector('[data-cc-session-drafts]'),null);
+});

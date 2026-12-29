@@ -1,3 +1,4 @@
+import { isSessionDraft, sessionDraftOwner } from '../core/session-draft.js';
 import { btnGo } from '../ui/kit.js';
 import { reviewForRun, reviewSections } from './approval-review.js';
 /* approval-detail.js —— #160 审批详情页（#/approval/<id>）：
@@ -292,7 +293,9 @@ export async function resolveDraftLink(ctx, id) {
   if (isDeadDraftResult(result)) return { gone: true };
   if (!result?.ok || !result.data) return { unavailable: true };
   const draft = { kind, scope, name, ...result.data };
-  if (draftKey(draft) !== id || ignored.has(id) || !isProdDraft(draft, ctx.store)) return {};
+  if (draftKey(draft) !== id || ignored.has(id)) return {};
+  if (isSessionDraft(draft)) return { session: sessionDraftOwner(draft) };
+  if (!isProdDraft(draft, ctx.store)) return {};
   return { item: { kind: 'draft', key: id, draft } };
 }
 
@@ -310,12 +313,14 @@ export function render(el, ctx) {
   }
   if ((!it || it.kind === 'attention') && id.startsWith('draft|') && typeof ctx.api?.draft === 'function') {
     el.innerHTML = screenHead(tr('审批详情'), tr('正在加载…'));
-    resolveDraftLink(ctx, id).then(({ item, gone, unavailable }) => {
+    resolveDraftLink(ctx, id).then(({ item, gone, unavailable, session }) => {
       if (!el.isConnected || ctx.signal?.aborted || ctx.params.id !== id) return;
       if (item) { showApprovalItem(el, ctx, item); return; }
-      const message = unavailable ? tr('暂时无法读取草稿，请稍后重试。') :
+      const message = session ? tr('草稿已保存在原会话，无需审批。') : unavailable ? tr('暂时无法读取草稿，请稍后重试。') :
         (gone ? tr('草稿已处理或已删除，请查看已决记录。') : tr('待批项不在册（可能已处理或尚未提交）'));
-      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(message, '', chipGo(tr('返回审批事件'), 'approvals', 'acc', true));
+      el.innerHTML = screenHead(tr('审批详情'), '') + emptyBox(message, '', session
+        ? chipGo(tr('查看会话'), 'session/' + encodeURIComponent(session), 'acc', true)
+        : chipGo(tr('返回审批事件'), 'approvals', 'acc', true));
       el.querySelectorAll('[data-go]').forEach((x) => x.addEventListener('click', () => ctx.go(x.dataset.go)));
     });
     return;

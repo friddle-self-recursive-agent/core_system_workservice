@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
@@ -568,8 +569,16 @@ func BuildInbox(events []opslog.EventLog, drafts []InboxDraftRow, proposals []In
 		}
 	}
 	for _, d := range drafts {
+		if d.FieldManager == draft.ChatFieldManager {
+			continue
+		}
+		target := d.Kind + "/" + d.Scope + "/" + d.Name
+		digest := "审阅变更 · " + target
+		if d.Kind == "DesignDoc" {
+			digest = "审阅设计文档变更 · " + d.Scope + "/" + d.Name
+		}
 		rows = append(rows, InboxRow{Class: inboxDocReview, Kind: d.Kind, Name: d.Name, Scope: d.Scope,
-			Digest: d.FieldManager + " 稿待审（" + d.Kind + "/" + d.Name + "）", At: d.UpdatedAt,
+			Digest: digest, At: d.UpdatedAt,
 			Link: inboxDocLinkOf(d.Kind, d.Scope, d.Name)})
 	}
 	for _, p := range proposals {

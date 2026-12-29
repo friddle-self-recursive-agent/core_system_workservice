@@ -115,6 +115,14 @@ func (s *SQLiteStore) CountDraft() (int, error) {
 	return n, nil
 }
 
+// CountActiveDraftsExcept excludes session drafts from the review patrol.
+// CountDraft remains the total number of persisted rows for diagnostics.
+func (s *SQLiteStore) CountActiveDraftsExcept(manager string) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM draft WHERE superseded_by = '' AND field_manager <> ?`, manager).Scan(&n)
+	return n, err
+}
+
 // stampOptional 可空时间戳：零值=空串（未作废/无该留痕）；否则 UTC RFC3339Nano。
 func stampOptional(t time.Time) string {
 	if t.IsZero() {

@@ -77,6 +77,14 @@ func objKey(kind, scope, name string) string {
 	return kind + "/" + scope + "/" + name
 }
 
+// ChatFieldManager marks a saved conversation artifact. Only a separate
+// submission can create a review. Never infer this from the draft text.
+const ChatFieldManager = "console:chat"
+
+func (d *Draft) SessionOnly() bool {
+	return d != nil && d.FieldManager == ChatFieldManager
+}
+
 func (d *Draft) key() string { return objKey(d.Kind, d.Scope, d.Name) }
 
 // AnchorKey 有效同源锚：显式 Anchor 优先；空=按对象键退化（旧稿/未标来源的稿仍有确定归属）。
@@ -152,7 +160,10 @@ func (s *Store) put(d *Draft, ifAbsent bool, expected time.Time) error {
 	if !expected.IsZero() && (!exists || !old.UpdatedAt.Equal(expected) || old.Stale()) {
 		return ErrChanged
 	}
-	if exists && ifAbsent {
+	// Saving a chat must not displace an outstanding review or another
+	// conversation's work at the same object key.
+	if exists && (ifAbsent || (d.SessionOnly() && !old.Stale() &&
+		(!old.SessionOnly() || old.ReasonRef != d.ReasonRef))) {
 		return ErrAlreadyStaged
 	}
 	now := time.Now().UTC()
@@ -218,26 +229,37 @@ func (s *Store) Delete(kind, scope, name string) error {
 
 // DeleteAt removes the selected revision of a draft. A zero timestamp preserves unconditional deletion.
 func (s *Store) DeleteAt(kind, scope, name string, expectedUpdatedAt time.Time) error {
+	_, err := s.discard(kind, scope, name, expectedUpdatedAt)
+	return err
+}
+
+// Discard returns the removed revision so the caller can distinguish a
+// conversation discard from a review decision without a read/delete race.
+func (s *Store) Discard(kind, scope, name string) (*Draft, error) {
+	return s.discard(kind, scope, name, time.Time{})
+}
+
+func (s *Store) discard(kind, scope, name string, expectedUpdatedAt time.Time) (*Draft, error) {
 	if s == nil {
-		return ErrNoStore
+		return nil, ErrNoStore
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := objKey(kind, scope, name)
 	d, ok := s.m[k]
 	if !ok {
-		return ErrNoDraft
+		return nil, ErrNoDraft
 	}
 	if !expectedUpdatedAt.IsZero() && !d.UpdatedAt.Equal(expectedUpdatedAt) {
-		return ErrChanged
+		return nil, ErrChanged
 	}
 	if s.p != nil {
 		if err := s.p.DeleteDraft(kind, scope, name); err != nil {
-			return fmt.Errorf("draft: 写穿弃稿: %w", err)
+			return nil, fmt.Errorf("draft: 写穿弃稿: %w", err)
 		}
 	}
 	delete(s.m, k)
-	return nil
+	return d, nil
 }
 
 // Supersede 同 anchor 批量作废（req-proposal-discuss-and-reapply，cored-bridge.md §2.2）：

@@ -1,27 +1,11 @@
-/* issue452-chat-three-breaks.test.mjs —— #452 浏览器实测三断点的源码侧单测锚。
- *
- * 背景会话 sc-20261209-173417-2286：浏览器 console chat 提交「修改 install-task 设计文档」，
- * M3 主链走通但三处断/坏。R-DOC-12 文档先行核对结论：B1（Enter 发送+乐观回显，chat.js
- * 11-26）、B3（版本漂移黄条 main.js 12-02 + DEPLOY_SYNC.md §6.3 一键重建脚本）与草稿入
- * pendingItems（#20/#318）均已在册且与现象不矛盾→文档无需改；实测断链根因是部署面旧 dist
- * （B3，属 deploy 链 pin/dist 同步，不在本仓源码范围），源码侧真实断链是 B2「去审批」裸跳。
- *
- * 本测试锚定源码侧可判定事实（零真实网络）：
- *   B1：composer 的 Enter（无 Shift）→doSend 绑定在场；doSend 成功前 push CHAT.pending
- *       （乐观回显 user 气泡）；Shift+Enter 不发送。
- *   B2：草稿产物「去审批」携带 draftKey 锚直达 approvalDetail；该锚经 parseHash 解码后
- *       被 findApprovalItem 精确命中（不再是裸跳 approvals 清单吃旧快照）；草稿与挂起 run
- *       同清单（pendingItems 同源）。
- *   B3：版本漂移黄条形态在场 + 一键重建通路脚本在场（部署闭环由 deploy 链出账）。
- */
+/* Chat submission, draft navigation and frontend version checks. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { targetApprovalRouteOf, targetArtifactHtml } from '../src/screens/chat-target.js';
+import { targetArtifactHtml } from '../src/screens/chat-target.js';
 import { draftKey, pendingItems } from '../src/screens/approvals-model.js';
-import { findApprovalItem } from '../src/screens/approval-detail.js';
-import { parseHash } from '../src/core/router.js';
+import { findApprovalItem, resolveDraftLink } from '../src/screens/approval-detail.js';
 import { setLocale } from '../src/core/i18n.js';
 
 setLocale('zh');
@@ -49,40 +33,21 @@ test('#452 B1 乐观回显：doSend 在请求返回前 push CHAT.pending 并立�
   assert.ok(repaintAt > pushAt, '入账后立即重绘 user 待达气泡');
 });
 
-/* ── B2：去审批携带草稿锚，直达审批详情 ── */
-test('#452 B2 去审批不再裸跳：携带与 draftKey 同形的草稿锚', () => {
-  const artifact = { kind: 'Proposal', scope: 'global', name: 'daily' };
-  const route = targetApprovalRouteOf(artifact);
-  const key = draftKey(artifact);
-  assert.equal(key, 'draft|Proposal|global|daily');
-  assert.equal(route, 'approvals/draft%7CProposal%7Cglobal%7Cdaily');
-  const html = targetArtifactHtml(artifact);
-  assert.match(html, /data-go="approvals\/draft%7CProposal%7Cglobal%7Cdaily"/,
-    '去审批 chip 直达该草稿详情');
-  assert.doesNotMatch(html, /data-go="approvals"/, '裸跳清单已退役（不吃旧快照）');
-  assert.equal(targetApprovalRouteOf(null), '', '缺席 artifact=无锚，不造死链');
-});
-
-test('#452 B2 草稿锚经 parseHash 解码后被 approvalDetail 精确命中（闭环验证）', () => {
-  const draft = { kind: 'Proposal', scope: 'global', name: 'daily', fieldManager: 'console:chat' };
-  const store = {
-    drafts: () => [draft],
-    runs: () => [],
-    proposals: () => [],
-    events: () => [],
-  };
+test('session draft links never become review actions, even on older servers', async () => {
+  const draft = { kind: 'Proposal', scope: 'global', name: 'daily', fieldManager: 'console:chat', reasonRef: 'chat:example' };
+  const other = { ...draft, name: 'submitted', fieldManager: 'console:doc-chat', summary: 'console:chat' };
+  const key = draftKey(draft);
+  const store = { drafts: () => [draft, other], runs: () => [], proposals: () => [], events: () => [] };
   const ctx = { store };
-  // 草稿与挂起 run 同清单（#20/#318 已在册）——pendingItems 含本草稿。
-  const items = pendingItems(ctx);
-  assert.ok(items.some((it) => it.kind === 'draft' && it.key === draftKey(draft)),
-    '草稿进待批清单，与 pendingRuns 同源');
-  // 路由段 decodeURIComponent → it.key 精确命中 findApprovalItem。
-  const route = targetApprovalRouteOf(draft);
-  const id = parseHash('#/' + route)[1]; // ['approvals', 'draft|Proposal|global|daily']
-  assert.equal(id, draftKey(draft), 'parseHash 还原草稿键（单段整体编码，不被 / 切碎）');
-  const hit = findApprovalItem(ctx, id);
-  assert.ok(hit, '详情屏精确定位到该草稿（不是空态/旧快照清单）');
-  assert.equal(hit.key, draftKey(draft));
+  assert.doesNotMatch(targetArtifactHtml(draft), /去审批|data-go="approvals/);
+  assert.deepEqual(pendingItems(ctx).map(it => it.key), [draftKey(other)]);
+  store.inbox = () => ({ approvals: { items: [{key}, {key:draftKey(other)}, {key:'run|daily#1'}] } });
+  assert.equal(findApprovalItem(ctx, key), null);
+  assert.deepEqual(pendingItems(ctx).map(it => it.key), [draftKey(other), 'run|daily#1']);
+  ctx.api = { draft: async () => ({ok:true, data:draft}) };
+  assert.deepEqual(await resolveDraftLink(ctx, key), {session:'example'});
+  ctx.api.draft = async () => ({ok:true, data:other});
+  assert.deepEqual((await resolveDraftLink(ctx, draftKey(other))).item.draft, other);
 });
 
 /* ── B3：版本漂移黄条 + 一键重建通路 ── */

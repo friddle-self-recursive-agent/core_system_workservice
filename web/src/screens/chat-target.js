@@ -1,14 +1,5 @@
-/* chat-target.js —— #232 会话目标对象与定稿落地（R-UX-10 同族）。
- * 现象：会话详情头部「不在册关联——这是独立会话」，三段式没有绑定目标，对话产出
- * 只留文本、没有 Proposal/WorkflowDesign 草稿，也没有「去审批 / 去 docApply」入口。
- * 本模块把「绑哪个对象 → 改它 → 定稿成草稿」接成可操作闭环：
- *   - 目标对象选择（Kind + 名称，留空=自由会话；绑定持久化到会话面，宿主缺席回退本机）；
- *   - 自由对话不按关键词预绑，用户可手动指定草稿保存位置；
- *   - 定稿：把对话正文按 Kind 生成草稿（Proposal=frontmatter markdown；WorkflowDesign=YAML），
- *     走既有 POST /v1/drafts 草稿面（不旁路 Apply），并给审批/文档 Apply 深链。
- * 纯函数（normalize/targetFromText/draft）零 DOM；DOM 只在本文件挂载函数里。
- * 依赖单向：chat-state 叶子 + 既有 format/i18n/modal；不 import 门面/stream/dock。 */
-
+/* Chat targets save a draft for this session. Saving does not submit it for review. */
+import { savedChatDrafts } from './chat-saved.js';
 import { esc, trunc } from '../core/format.js';
 import { t as tr } from '../core/i18n.js';
 import { humanWord, humanScope } from '../core/human-words.js';
@@ -141,24 +132,11 @@ export function targetHeaderHtml(target) {
     '</div>';
 }
 
-/** #452 B2 去审批断链修复：草稿产物的「去审批」必须携带草稿锚直达审批详情，
- *  不再裸跳 `approvals` 清单（该页快照未刷新 + 草稿脱节 → 新草稿在列表里找不到）。
- *  锚形态与 approvals-model.draftKey 同形（`draft|Kind|scope|name`，单段整体编码）：
- *  `approvals/:id` 投到 approvalDetail，findApprovalItem 以 it.key 精确命中该草稿。
- *  保持本模块零新依赖（不 import 审批面），仅复刻键形态；纯函数、缺席=空串。 */
-export function targetApprovalRouteOf(artifact) {
-  const a = artifact && typeof artifact === 'object' ? artifact : null;
-  if (!a || !a.kind || !a.name) return '';
-  const key = 'draft|' + a.kind + '|' + (a.scope || 'global') + '|' + a.name;
-  return 'approvals/' + encSeg(key);
-}
-
 export function targetArtifactHtml(artifact) {
-  const approval = targetApprovalRouteOf(artifact);
-  if (!approval) return '';
+  if (!artifact?.kind || !artifact.name) return '';
   const route = 'doc/' + [artifact.kind, artifact.scope || 'global', artifact.name].map(encSeg).join('/');
   return interactionHtml(artifact.kind, artifact.name,
-    btnGo('编辑草稿', route, { attrs: 'data-cc-target-artifact' }) + btnGo('去审批', approval, { variant: 'primary' }), '已生成草稿');
+    btnGo('编辑草稿', route, { attrs: 'data-cc-target-artifact' }), '已生成草稿');
 }
 
 export function targetSelectorHtml(target, turn, saving) {
@@ -195,9 +173,12 @@ export function paintTarget(el) {
   if (!bar) return;
   const row = latestInteraction(bar);
   const editable = !CHAT.readOnly && canEditChatDocs(CHAT.state?.chatMode);
-  const control = row ? receiptBar(row, bar) :
+  const interaction = row ? receiptBar(row, bar) :
     CHAT.artifact && !CHAT.destinationTurn?.readyNodes ? targetArtifactHtml(CHAT.artifact) :
       targetSelectorHtml(editable && CHAT.target, CHAT.destinationTurn, CHAT.landing);
+  const count = savedChatDrafts().length;
+  const control = interaction + (count ? btn(tr('本会话草稿') + ' (' + count + ')',
+    { attrs: 'data-cc-session-drafts', variant: 'secondary' }) : '');
   if (bar.__targetControl !== control) {
     bar.__targetControl = control;
     bar.innerHTML = control;
@@ -510,7 +491,7 @@ export async function finalizeTarget(el, seq) {
     return r || null;
   }
   CHAT.destinationTurn = null;
-  CHAT.artifact = { seq, kind: payload.kind, scope: payload.scope, name: payload.name, at: Date.now() };
+  CHAT.artifact = { sessionId: sid, seq, kind: payload.kind, scope: payload.scope, name: payload.name, at: Date.now() };
   CHAT.target = { ...target, name: payload.name, auto: false };
   saveStoredTarget(sid, CHAT.target);
   const f = faces();

@@ -313,6 +313,13 @@ func (e *Engine) ApplyDraft(ctx context.Context, kind, scope, name string, opt O
 	if opt.ExpectedDraftUpdatedAt != "" && d.UpdatedAt.UTC().Format(time.RFC3339Nano) != opt.ExpectedDraftUpdatedAt {
 		return nil, ErrDraftChanged
 	}
+	// A saved chat draft may still be linked by an old approval card.
+	if d.SessionOnly() {
+		switch opt.FieldManager {
+		case "console:approve", "console:reject", "workflow:approve", "workflow:reject":
+			return nil, fmt.Errorf("%w: 会话草稿未提交审批", ErrDraftChanged)
+		}
+	}
 	if d.Stale() {
 		return nil, fmt.Errorf("%w: 保留稿=%s", draft.ErrSuperseded, d.SupersededBy)
 	}

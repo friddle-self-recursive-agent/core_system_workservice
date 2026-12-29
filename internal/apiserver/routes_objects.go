@@ -609,14 +609,21 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
 		scope := r.URL.Query().Get("scope")
-		if err := drafts.Delete(kind, scope, name); err != nil {
+		var removed *draft.Draft
+		var err error
+		if store, ok := drafts.(interface {
+			Discard(string, string, string) (*draft.Draft, error)
+		}); ok {
+			removed, err = store.Discard(kind, scope, name)
+		} else if removed, err = drafts.Get(kind, scope, name); err == nil {
+			err = drafts.Delete(kind, scope, name)
+		}
+		if err != nil {
 			writeDraftErr(w, err)
 			return
 		}
-		// 审批判定入库（v0.46 审批独立账）：驳回=弃稿（零文档面动作）——判定发生了，账面落行
-		// 才可审计（弃稿动作此前在 ops DB 零留痕）。judged_by=请求主体头（DELETE 无 body）；
-		// 幂等 404（本就无草稿）不入库——无判定发生。
-		if approval != nil {
+		// Only discarding a review request is a rejection.
+		if approval != nil && !removed.SessionOnly() {
 			logApproval(opslog.ApprovalLog{
 				Ts: time.Now(), ApprovalID: "draft:" + fmt.Sprintf("%s/%s/%s", kind, scope, name),
 				Obj: fmt.Sprintf("%s/%s/%s", kind, scope, name), Decision: opslog.DecisionRejected,

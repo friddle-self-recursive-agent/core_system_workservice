@@ -410,3 +410,31 @@ func TestSupersedeReactivationWriteFailureKeepsStale(t *testing.T) {
 		t.Fatalf("写穿失败后内存应保持 stale: %+v", p2)
 	}
 }
+
+func TestChatDraftDoesNotReplaceReviewOrAnotherChat(t *testing.T) {
+	s := NewStore(nil)
+	d := draftOf("example", 0)
+	if err := s.Put(d); err != nil {
+		t.Fatal(err)
+	}
+	d.FieldManager, d.ReasonRef = ChatFieldManager, "chat:one"
+	if err := s.Put(d); !errors.Is(err, ErrAlreadyStaged) {
+		t.Fatalf("overwriting review: %v", err)
+	}
+	d.Name = "conversation"
+	if err := s.Put(d); err != nil {
+		t.Fatal(err)
+	}
+	d.Content = []byte("updated")
+	if err := s.Put(d); err != nil {
+		t.Fatal(err)
+	}
+	d.ReasonRef = "chat:two"
+	if err := s.Put(d); !errors.Is(err, ErrAlreadyStaged) {
+		t.Fatalf("overwriting another session: %v", err)
+	}
+	saved, err := s.Get(d.Kind, d.Scope, d.Name)
+	if err != nil || saved.ReasonRef != "chat:one" || string(saved.Content) != "updated" {
+		t.Fatalf("session draft: %+v %v", saved, err)
+	}
+}

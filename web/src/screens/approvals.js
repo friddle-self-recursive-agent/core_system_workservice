@@ -171,7 +171,9 @@ function approvalSummary(it) {
     case 'draft': {
       const d = it.draft || {};
       return {
-        title: AP_HUMAN_NAMES[d.name] || String(d.summary || '').trim() || String(d.name || ''),
+        title: d.kind === 'DesignDoc' && String(d.summary || '').startsWith(tr('对话修改草稿：'))
+          ? tr('审阅设计文档变更') + ' · ' + d.name
+          : AP_HUMAN_NAMES[d.name] || String(d.summary || '').trim() || String(d.name || ''),
         label: label(String(d.kind || '')),
         id: [d.kind || '', d.scope || 'global', d.name || ''].join('/'),
       };

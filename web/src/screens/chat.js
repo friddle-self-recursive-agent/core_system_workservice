@@ -1,3 +1,4 @@
+import { openSavedChatDrafts } from './chat-saved.js';
 import { chatDraft } from './chat-drafts.js';
 import { composerPanelHtml, composerToolsHtml, mountChatComposer } from './chat-composer.js';
 import { previewDocument, prepareRun } from './chat-results.js';
@@ -497,6 +498,7 @@ function wireWorkspace(el, ctx) {
       case 'prepare-run': if (!CHAT.readOnly) prepareRun(el, CHAT.lastNodes.find(n => n.seq === Number(value))?.proposedWorkflow); break;
       case 'target-confirm': void finalizeTarget(el, Number(value)); break;
       case 'task-output': void viewTaskOutput(el, Number(value)); break;
+      case 'session-drafts': openSavedChatDrafts(); break;
       case 'target-open': openTargetPicker(el, ctx); break;
       // data-cc-dock-drawer opens the shared resource drawer.
       case 'dock-drawer': openResourceDrawer(el, ctx); break;

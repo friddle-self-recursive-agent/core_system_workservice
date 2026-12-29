@@ -1,3 +1,4 @@
+import { isSessionDraft, sessionDraftOwner } from '../core/session-draft.js';
 import { btn, btnGo } from '../ui/kit.js';
 import { workFilters, proposalWork } from './work-ui.js';
 import { newProposal } from './new-proposal.js';
@@ -493,7 +494,7 @@ export function proposalDraftHtml(ref, drafts) {
   const refScope = String(r.scope || 'global');
   const refName = String(r.name || '');
   const refAnchor = refKind + '/' + refScope + '/' + refName;
-  const rows = list.filter((d) => d && typeof d === 'object' &&
+  const rows = list.filter((d) => d && !isSessionDraft(d) && typeof d === 'object' &&
     ((String(d.kind || '') === refKind &&
       String(d.scope || 'global') === refScope &&
       String(d.name || '') === refName) ||
@@ -673,7 +674,7 @@ function proposalsScreen(el, ctx) {
 /* ---------- V-11：系统详情补 tasks / drafts / runs 三区块 ---------- */
 function systemExtraBlocks(ctx, scope) {
   const tasks = ctx.store.tasks().filter((t) => t && (String(t.scope || '') === scope || String((t.spec && t.spec.scopeRef && t.spec.scopeRef.name) || '') === scope));
-  const drafts = ctx.store.drafts().filter((d) => d && String(d.scope || 'global') === scope);
+  const drafts = ctx.store.drafts().filter((d) => d && !isSessionDraft(d) && String(d.scope || 'global') === scope);
   const runs = ctx.store.runs().filter((r) => {
     if (!r) return false;
     let hay = '';
@@ -720,6 +721,7 @@ function systemExtraBlocks(ctx, scope) {
 export function draftOfSession(d, sessionId) {
   const sid = String(sessionId || '').trim();
   if (!sid || !d) return false;
+  if (isSessionDraft(d)) return sessionDraftOwner(d) === sid;
   const hay = [d.fieldManager, d.sessionId, d.sourceRef, d.source, d.reasonRef]
     .map((x) => String(x == null ? '' : x).toLowerCase()).join(' ');
   return hay.includes(sid.toLowerCase());
@@ -734,10 +736,10 @@ export function sessionDraftCardHtml(sessionId, drafts, docEdits) {
     const key = String(d.kind || '') + '/' + String(d.scope || 'global') + '/' + String(d.name || '');
     const summary = String((d.draft && d.draft.summary) || d.summary || '');
     return '<div class="mini-row"><div class="mr-main"><div><b>' + esc(String(d.name || key)) + '</b> ' +
-      kindBadge(String(d.kind || '')) + ' ' + chip(tr('待审草稿'), 'warn') + '</div>' +
+      kindBadge(String(d.kind || '')) + ' ' + (isSessionDraft(d) ? chip(tr('会话草稿'), 'mute') : chip(tr('待审草稿'), 'warn')) + '</div>' +
       (summary ? '<div class="mr-sub small">' + esc(trunc(summary, 120)) + '</div>' : '') +
       '<div class="mr-sub small mono">' + esc(trunc(key, 60)) + '</div></div>' +
-      '<span class="ws-chip">' + chipGo(tr('去审批'), 'approvals/' + encodeURIComponent(key), 'acc', true, tr('审这份草稿')) +
+      '<span class="ws-chip">' + (isSessionDraft(d) ? '' : chipGo(tr('去审批'), 'approvals/' + encodeURIComponent(key), 'acc', true, tr('审这份草稿'))) +
       ' ' + chipGo(tr('看草稿'), docRoute(d.kind || 'DesignDoc', d.scope || 'global', d.name || ''), 'mute', true, tr('打开草稿正文')) +
       '</span></div>';
   }).join('');
