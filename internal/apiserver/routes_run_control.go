@@ -48,19 +48,26 @@ func WithRunMemo(m *workflow.RunMemo) Option {
 // controlWriteGate 写面门控（--allow-apply 边界 + write×global 权限判定）。通过=true。
 // 失败时已写响应（405/403），调用方直接 return。
 func controlWriteGate(d *deps, w http.ResponseWriter, r *http.Request) (*permission.Subject, bool) {
-	if d.applier == nil {
-		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "人工介入控制为写面（需 cored --allow-apply）；只读部署不提供"})
-		return nil, false
-	}
-	if d.o == nil || d.o.perm == nil {
-		return nil, true // 权限面缺席=既有 manual-run 同口径（内网裸奔模式，stderr 喊话归装配层）
-	}
-	sub := subjectFrom(r, nil)
-	if err := d.o.perm.Check(*sub, "global", "write", permission.ByRole); err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "人工介入被权限判定拒绝: " + err.Error()})
+	sub, status, reason := controlWriteAccess(d, r)
+	if status != 0 {
+		writeJSON(w, status, map[string]any{"error": reason})
 		return nil, false
 	}
 	return sub, true
+}
+
+func controlWriteAccess(d *deps, r *http.Request) (*permission.Subject, int, string) {
+	if d.applier == nil {
+		return nil, http.StatusMethodNotAllowed, "人工介入控制为写面（需 cored --allow-apply）；只读部署不提供"
+	}
+	if d.o == nil || d.o.perm == nil {
+		return nil, 0, ""
+	}
+	sub := subjectFrom(r, nil)
+	if err := d.o.perm.Check(*sub, "global", "write", permission.ByRole); err != nil {
+		return nil, http.StatusForbidden, "人工介入被权限判定拒绝: " + err.Error()
+	}
+	return sub, 0, ""
 }
 
 // controlActor 主体 → 留痕 actor 形态（主体缺席=console-operator 显式形态，不留空壳）。
@@ -105,15 +112,20 @@ type runOperator interface {
 }
 
 func runScopeAllowed(d *deps, w http.ResponseWriter, r *http.Request, scope string) bool {
-	if scope != "" && scope != "global" && d.o != nil && d.o.perm != nil {
-		sub := subjectFrom(r, nil)
-		sub.Workflow = ""
-		if err := d.o.perm.Check(*sub, scope, "call", permission.ByRole); err != nil {
-			writeJSON(w, 403, map[string]string{"error": "工作流作用域没有调用权限"})
-			return false
-		}
+	if !canCallRunScope(d, r, scope) {
+		writeJSON(w, 403, map[string]string{"error": "工作流作用域没有调用权限"})
+		return false
 	}
 	return true
+}
+
+func canCallRunScope(d *deps, r *http.Request, scope string) bool {
+	if scope == "" || scope == "global" || d.o == nil || d.o.perm == nil {
+		return true
+	}
+	sub := *subjectFrom(r, nil)
+	sub.Workflow = ""
+	return d.o.perm.Check(sub, scope, "call", permission.ByRole) == nil
 }
 
 func runWorkerReleased(run workflow.RunRecord) bool {

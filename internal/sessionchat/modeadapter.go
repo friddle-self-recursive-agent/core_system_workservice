@@ -402,7 +402,7 @@ func defaultModes() []Mode {
 		{Name: ModeChat, Title: "对话", Capabilities: map[string]bool{CapabilityTaskCreate: true, CapabilityCredentialInput: true, CapabilityDocEdit: true},
 			Tools:     []string{ToolSandboxExec, ToolFileRead, ToolFileWrite, ToolWebFetch, ToolWebSearch, ToolContextFind, ToolTaskSubmit, ToolWorkflowRun, ToolPresentCard, ToolDocumentEdit, ToolWorkflowAuthoring, ToolCredentialInput},
 			Workflows: []string{}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/scheme.md"},
-			Prompt: "你运行在用户授权的会话沙箱中。可调用工具完成外部检索、下载、git 分析、脚本与代码处理；内部资料读取遵循当前用户权限范围。对系统的修改默认只能通过交互提交物（文档草稿、提案、变更等）并由用户确认，不能直接改写。普通任务直接完成，预计长时间运行才提交工作流。需要切换界面预设时用 ask 卡片征求用户切换。"},
+			Prompt: "你运行在用户授权的会话沙箱中。可调用工具完成外部检索、下载、git 分析、脚本与代码处理；内部资料读取遵循当前用户权限范围。对系统的修改默认只能通过交互提交物（文档草稿、提案、变更等）并由用户确认，不能直接改写。问答和简单查询直接完成，明确委派或需要独立跟踪的任务应优先核对执行入口。需要切换界面预设时用 ask 卡片征求用户切换。"},
 		{Name: ModeChatEdit, Title: "文档编辑", Capabilities: map[string]bool{CapabilityDocEdit: true, CapabilityTaskCreate: true},
 			Tools:     []string{ToolDocumentEdit, ToolWorkflowAuthoring, ToolContextFind, ToolSandboxExec, ToolTaskSubmit},
 			Workflows: []string{}, RefDocs: []string{"DesignDoc/cored-builtin/concepts/workflow.md"},

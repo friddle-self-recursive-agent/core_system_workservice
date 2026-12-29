@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/opslog"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 	"gopkg.in/yaml.v3"
 )
 
@@ -60,7 +61,7 @@ func (boot *coredStartup) systemAllowsWorkProposalSelfApprove(ctx context.Contex
 	if system == "" || boot.stores == nil || boot.stores.repo == nil {
 		return true
 	}
-	rows, err := boot.stores.repo.List(ctx, "SystemScheme", system)
+	rows, err := boot.stores.repo.List(ctx, schemelib.KindSystemScheme, system)
 	if err != nil {
 		return true
 	}

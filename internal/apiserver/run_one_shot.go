@@ -132,21 +132,7 @@ func (d *deps) oneShotRun(w http.ResponseWriter, r *http.Request) {
 		fail(409, "一次性入口或规则版本已变化，请重新预览")
 		return
 	}
-	actor := controlActor(subjectFrom(r, nil), "")
-	now := time.Now().UTC()
-	rec := workflow.TriggerRecord{
-		Type: "ManualRun", Source: "manual", Actor: actor, For: "manual", Level: "info", At: now, ReceivedAt: now,
-		Route: "workflows/" + name, Scope: in.System, Involved: route.WorkflowRef,
-		ReplayWorkflowScope: scope, ReplayOf: in.ForkRun, QueueFork: in.ForkRun > 0,
-		DedupKey: "one-shot:" + actor + ":" + in.RequestKey,
-		RunRequest: &workflow.RunRequest{System: in.System, Intent: in.Intent, Context: in.Context, SourceWorkflow: sourceRef,
-			WorkflowRef: route.WorkflowRef, WorkflowRevision: route.WorkflowRevision, PolicyRef: route.PolicyRef, PolicyRevision: route.PolicyRevision},
-		Note: "一次性任务已排队",
-	}
-	if in.ForkRun > 0 {
-		rec.Note = fmt.Sprintf("从 %s 的 Run #%d 派生一次性任务", sourceRef, in.ForkRun)
-	}
-	out := d.o.manualRun.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name})
+	out := d.startOneShot(r, in, sourceRef, "")
 	if !out.Accepted || out.RunID < 1 {
 		fail(409, defaultStr(out.Reason, "任务未受理"))
 		return
@@ -159,4 +145,24 @@ func (d *deps) oneShotRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"run": out.RunID, "workflow": name, "status": status, "accepted": true, "forkRun": in.ForkRun})
+}
+
+func (d *deps) startOneShot(r *http.Request, in oneShotInput, sourceRef, session string) workflow.StartOutcome {
+	route := in.Route
+	_, scope, name, _ := sessionpolicy.Split(route.WorkflowRef)
+	actor := controlActor(subjectFrom(r, nil), "")
+	now := time.Now().UTC()
+	rec := workflow.TriggerRecord{
+		SessionID: session, Type: "ManualRun", Source: "manual", Actor: actor, For: "manual", Level: "info", At: now, ReceivedAt: now,
+		Route: "workflows/" + name, Scope: in.System, Involved: route.WorkflowRef,
+		ReplayWorkflowScope: scope, ReplayOf: in.ForkRun, QueueFork: in.ForkRun > 0,
+		DedupKey: "one-shot:" + actor + ":" + in.RequestKey,
+		RunRequest: &workflow.RunRequest{System: in.System, Intent: in.Intent, Context: in.Context, SourceWorkflow: sourceRef,
+			WorkflowRef: route.WorkflowRef, WorkflowRevision: route.WorkflowRevision, PolicyRef: route.PolicyRef, PolicyRevision: route.PolicyRevision},
+		Note: "一次性任务已排队",
+	}
+	if in.ForkRun > 0 {
+		rec.Note = fmt.Sprintf("从 %s 的 Run #%d 派生一次性任务", sourceRef, in.ForkRun)
+	}
+	return d.o.manualRun.StartRunOutcome(rec, workflow.ExecutorBinding{Executor: workflow.ExecWorkflow, Target: name})
 }

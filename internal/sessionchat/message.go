@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,21 +16,23 @@ import (
 const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
 
 type messageTurn struct {
-	fileContext  string
-	fileReadable bool
-	recipient    *Session
-	scheme       string
-	references   References
-	sess         *Session
-	text         string
-	mode         ModeRoute
-	policy       *sessionpolicy.Effective
-	decision     *ModeDecision
-	suggestion   bool
-	revision     *documentRevision
-	async        bool
-	intent       *turnIntent
-	requestID    string
+	fileContext   string
+	fileReadable  bool
+	recipient     *Session
+	scheme        string
+	references    References
+	sess          *Session
+	text          string
+	mode          ModeRoute
+	policy        *sessionpolicy.Effective
+	decision      *ModeDecision
+	suggestion    bool
+	revision      *documentRevision
+	async         bool
+	intent        *turnIntent
+	requestID     string
+	taskWorkflows []string
+	judgedChange  bool
 }
 
 func (s *Service) handleMessage(w http.ResponseWriter, r *http.Request) {
@@ -177,8 +180,15 @@ func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 		}
 	}
 	channel := t.channel()
-	if channel != channelChat {
-		t.decision = &ModeDecision{Mode: ModeTask, Source: "explicit"}
+	preset := activeMode(t.mode, t.decision)
+	if decision := s.judgeChange(r.Context(), t, channel); decision != nil {
+		channel, t.judgedChange, t.decision = channelTask, true, decision
+	} else if channel != channelChat {
+		source := "explicit"
+		if channel == channelTask && !explicitTaskSubmission(t.text) {
+			source = "intent"
+		}
+		t.decision = &ModeDecision{Mode: ModeTask, Source: source}
 	}
 	switch channel {
 	case channelBug:
@@ -186,6 +196,7 @@ func (s *Service) routeTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 	case channelWorkflow:
 		s.runWorkflowTurn(w, t)
 	case channelTask:
+		t.taskWorkflows = preset.Workflows
 		s.submitTaskTurn(w, r, t)
 	case channelChat:
 		s.replyTurn(w, r, t)
@@ -201,10 +212,18 @@ const (
 	channelChat     messageChannel = "chat"
 )
 
-// Generic task submission can also match an explicit command or bug report.
+func (t *messageTurn) tasksAllowed() bool {
+	if !t.mode.AllowsTask() || t.policy != nil && slices.Contains(t.policy.Rules.DeniedTools, ToolTaskSubmit) {
+		return false
+	}
+	enabled, set := activeMode(t.mode, t.decision).Capabilities[CapabilityTaskCreate]
+	return !set || enabled
+}
+
+// Explicit bug reports and named workflows take precedence over tasks.
 func (t *messageTurn) channel() messageChannel {
 	switch {
-	case readOnlyRequest(strings.ToLower(strings.TrimSpace(t.text))):
+	case discussionOnly(t.text):
 		return channelChat
 	case t.mode.AllowsBugReport() && IsBugReportSubmission(t.text):
 		return channelBug
@@ -213,7 +232,7 @@ func (t *messageTurn) channel() messageChannel {
 	case t.sess != nil && t.sess.DocumentDraft != nil && wantsArchiveContext(t.text) && IsTaskSubmission(t.text):
 		// Resolve the requested attachment before formulating the task.
 		return channelChat
-	case t.mode.AllowsTask() && IsTaskSubmission(t.text):
+	case t.tasksAllowed() && IsTaskSubmission(t.text):
 		return channelTask
 	default:
 		return channelChat
@@ -339,7 +358,9 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 	sess := t.sess
 	s.mu.Lock()
 	submitter, sessionID := s.ChatTasks, sess.ID
-	request, taskErr := taskRequest(t, s.now())
+	now := s.now()
+	request, taskErr := taskRequest(t, now)
+	change := t.judgedChange || t.needsChangeRoute(now)
 	s.mu.Unlock()
 	// Event subscribers can call back into session storage. Do not hold
 	// the session lock while awaiting an actual run receipt.
@@ -347,10 +368,20 @@ func (s *Service) submitTaskTurn(w http.ResponseWriter, r *http.Request, t *mess
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": taskErr.Error()})
 		return
 	}
-	task, err := submitChatTask(r.Context(), submitter, sessionID, request, []string{SimpleTaskWorkflow})
-	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
-		return
+	var task TaskReceipt
+	var err error
+	if change {
+		task, err = s.submitChange(r, t, request)
+		if err != nil {
+			s.pendingChange(w, t, err)
+			return
+		}
+	} else {
+		task, err = submitChatTask(r.Context(), submitter, sessionID, request, []string{SimpleTaskWorkflow})
+		if err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error()})
+			return
+		}
 	}
 	reply := task.message()
 	s.mu.Lock()
@@ -611,6 +642,9 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 		tools = nil
 	} else if t.revision == nil {
 		t.intent = newTurnIntent(mode, t.decision)
+		if t.intent != nil {
+			t.intent.noDispatch = discussionOnly(t.text) || !t.tasksAllowed()
+		}
 	}
 	if t.fileContext == "" && !suggestion && t.revision == nil && t.recipient == nil && sess.DocumentDraft != nil && wantsArchiveContext(t.text) {
 		t.fileContext, t.fileReadable = s.stagedArchivePrompt(sess.DocumentDraft)
@@ -619,7 +653,7 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 		text += t.fileContext
 		if t.intent != nil {
 			t.intent.attachment = true
-			t.intent.attachmentTask = t.fileReadable && t.recipient == nil && mode.AllowsTask() && !readOnlyRequest(strings.ToLower(t.text)) && IsTaskSubmission(t.text)
+			t.intent.attachmentTask = t.fileReadable && t.recipient == nil && mode.AllowsTask() && explicitTaskSubmission(t.text)
 			tools = t.intent.filterAttachmentTools(tools)
 		} else {
 			tools = nil

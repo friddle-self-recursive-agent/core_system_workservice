@@ -8,13 +8,6 @@ import (
 	"strings"
 )
 
-// A quoted request inside a design conversation should stay in that draft.
-// A leading task command takes priority when the selected mode allows tasks.
-func explicitTaskSubmission(text string) bool {
-	text = strings.TrimSpace(text)
-	return !readOnlyRequest(strings.ToLower(text)) && IsTaskSubmission(text)
-}
-
 // Recognize an explicit repository research assignment even with the URL
 // first. A link, a quoted command or a question alone never opens a run.
 var researchCommand = regexp.MustCompile(`^(请帮我|帮我|麻烦|请)(调研|研究|评估|分析)(一下)?[[:space:]]*(这个|该|此)?(项目|仓库|代码库|开源项目)`)
@@ -53,6 +46,9 @@ type TaskReceipt struct {
 }
 
 func (r TaskReceipt) message() string {
+	if r.Run > 0 && r.EventID == "" {
+		return fmt.Sprintf("已关联工作流 %s，运行 #%d。", r.Workflow, r.Run)
+	}
 	if r.Run > 0 {
 		return fmt.Sprintf("已关联工作流 %s，运行 #%d。事件 %s。", r.Workflow, r.Run, r.EventID)
 	}
