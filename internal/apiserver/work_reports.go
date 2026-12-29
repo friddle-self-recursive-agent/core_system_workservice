@@ -117,6 +117,10 @@ func (d *deps) serveWorkReports(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": err.Error()})
 		return
 	}
+	if q.Get("view") == "workflow" {
+		d.serveWorkflowReports(w, r, opts)
+		return
+	}
 	ctx := r.Context()
 	runs := map[int64]*workReport{}
 	byArtifact := map[string]int64{}

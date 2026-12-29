@@ -19,6 +19,11 @@ import (
 // Visit persisted runs in bounded batches. The hot log wins on overlap.
 // Neither view needs to retain full historical records or model snapshots.
 func (d *deps) visitWorkRuns(ctx context.Context, history bool, visit func(workflow.RunRecord)) error {
+	return d.visitWorkRunRange(ctx, history, 0, 0, visit)
+}
+
+// first and last are inclusive. Zero leaves that side unbounded.
+func (d *deps) visitWorkRunRange(ctx context.Context, history bool, first, last int64, visit func(workflow.RunRecord)) error {
 	hot := map[int64]bool{}
 	var lastHot int64
 	if d.runs != nil {
@@ -26,7 +31,7 @@ func (d *deps) visitWorkRuns(ctx context.Context, history bool, visit func(workf
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if !hot[run.Run] {
+			if run.Run >= first && (last == 0 || run.Run <= last) && !hot[run.Run] {
 				visit(run)
 				hot[run.Run] = true
 				lastHot = max(lastHot, run.Run)
@@ -43,17 +48,24 @@ func (d *deps) visitWorkRuns(ctx context.Context, history bool, visit func(workf
 		firstHot--
 	}
 	query, ok := store.(RunQueryStore)
-	var since int64
+	since := max(0, first-1)
 	for {
+		limit := 500
+		if last > 0 {
+			if since >= last {
+				return nil
+			}
+			limit = int(min(500, last-since))
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		var rows []runtimestore.RunRow
 		var err error
 		if ok {
-			rows, err = query.ListRunsQuery(runtimestore.RunQuery{Since: since, Limit: 500, WorkIndex: true, Slim: !history, SkipFrom: firstHot, SkipThrough: lastHot})
+			rows, err = query.ListRunsQuery(runtimestore.RunQuery{Since: since, Limit: limit, WorkIndex: true, Slim: !history, SkipFrom: firstHot, SkipThrough: lastHot})
 		} else {
-			rows, err = store.ListRuns(500, since)
+			rows, err = store.ListRuns(limit, since)
 		}
 		if err != nil {
 			return err
@@ -61,7 +73,7 @@ func (d *deps) visitWorkRuns(ctx context.Context, history bool, visit func(workf
 		before := since
 		for _, row := range rows {
 			since = max(since, row.Run)
-			if !hot[row.Run] && row.Run > before {
+			if !hot[row.Run] && row.Run > before && (last == 0 || row.Run <= last) {
 				visit(workflow.RunRecordFromRow(row))
 			}
 		}

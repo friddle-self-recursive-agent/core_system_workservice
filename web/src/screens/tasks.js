@@ -1,3 +1,4 @@
+import { mountWorkflowReports } from './workflow-reports.js';
 import { btnGo } from '../ui/kit.js';
 import { collectionCard, collectionLayout, collectionLink } from '../library/collection.js';
 import { dashboard, refreshRuns } from './task-dashboard.js';
@@ -651,7 +652,10 @@ async function tasksScreen(el, ctx) {
     return;
   }
   tasksScreenPaint(el, ctx, result.data, filters);
-  if (!q && !phase) void refreshRuns(el,ctx);
+  if (!q && !phase) {
+    void refreshRuns(el,ctx);
+    void mountWorkflowReports(el.querySelector('[data-daily-reports]'), ctx);
+  }
 }
 
 function tasksScreenPaint(el, ctx, page, filters = {}) {
@@ -706,7 +710,7 @@ function tasksScreenPaint(el, ctx, page, filters = {}) {
   el.innerHTML = '<div class="view-inner workspace-page task-center">' +
     workspaceHeading(tr('任务工作台'), collectionLink(objectBrowseRoute({ format: 'report' }), tr('报告对象'), 'report') +
       collectionLink('chat/guide', tr('导入项目'), 'plus', true)) +
-    (!filtered ? dashboard(ctx.store?.runs?.() || [], GROUPS, g, apPending, sessionsOf(ctx.store).length, page, PHASE_VIEW) : '') +
+    (!filtered ? '<section data-daily-reports></section>' + dashboard(ctx.store?.runs?.() || [], GROUPS, g, apPending, sessionsOf(ctx.store).length, page, PHASE_VIEW) : '') +
     filterBar({ attrs: 'data-task-list-search', className: 'collection-filters', submit: tr('筛选'),
       actions: filters.q || filters.phase ? '<a class="btn btn-ghost sm" href="#/tasks">' + esc(tr('重置')) + '</a>' : '' },
       filterSearch({ label: tr('搜索任务'), value: filters.q }),
