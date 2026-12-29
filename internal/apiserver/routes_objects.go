@@ -481,13 +481,20 @@ func registerObjectRoutes(d *deps, mux *http.ServeMux) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"count": len(items), "drafts": items})
 	})
-	mux.HandleFunc("GET /v1/drafts/{kind}/{name}", func(w http.ResponseWriter, r *http.Request) {
+	// Proxies may normalize an escaped slash before the request reaches Go.
+	// The entire tail is a single draft key, never a filesystem path.
+	mux.HandleFunc("GET /v1/drafts/{kind}/{name...}", func(w http.ResponseWriter, r *http.Request) {
 		if drafts == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "草稿缓存未配置"})
 			return
 		}
 		kind, name := r.PathValue("kind"), r.PathValue("name")
 		scope := r.URL.Query().Get("scope")
+		// Console clients omit the default object scope. For design docs the
+		// repository name must still be explicit.
+		if scope == "" && kind != docrepo.DraftKind {
+			scope = "global"
+		}
 		staged, err := drafts.Get(kind, scope, name)
 		if err != nil {
 			writeDraftErr(w, err)

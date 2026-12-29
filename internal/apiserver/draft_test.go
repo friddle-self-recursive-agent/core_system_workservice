@@ -377,3 +377,32 @@ func TestDraftSupersedeWriteFaceOff(t *testing.T) {
 		t.Fatalf("写面关 supersede = %d, 要 405", code)
 	}
 }
+
+func TestDraftReadMatchesConsoleAndGatewayPaths(t *testing.T) {
+	ds := draft.NewStore(nil)
+	for _, d := range []*draft.Draft{
+		{Kind: "Task", Scope: "global", Name: "sample", FieldManager: "console:chat", Content: []byte("global body")},
+		{Kind: "Task", Scope: "project", Name: "sample", FieldManager: "console:chat", Content: []byte("project body")},
+		{Kind: "DesignDoc", Scope: "repo", Name: "design/workflows/run.md", FieldManager: "console:doc-chat", Content: []byte("document body")},
+	} {
+		if err := ds.Put(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := httptest.NewServer(New(&scheme.Scheme{}, nil, nil, ds, nil, nil, nil, nil, nil))
+	defer ts.Close()
+	for path, want := range map[string]string{
+		"Task/sample":               "global body",
+		"Task/sample?scope=project": "project body",
+		"DesignDoc/design%2Fworkflows%2Frun.md?scope=repo": "document body",
+		"DesignDoc/design/workflows/run.md?scope=repo":     "document body",
+	} {
+		code, body := get(t, ts, "/v1/drafts/"+path)
+		if code != 200 || body["content"] != want {
+			t.Errorf("%s: status %d body %v", path, code, body)
+		}
+	}
+	if code, _ := get(t, ts, "/v1/drafts/DesignDoc/design/workflows/run.md?scope=other"); code != 404 {
+		t.Errorf("other repository: %d", code)
+	}
+}
