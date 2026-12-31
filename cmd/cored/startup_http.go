@@ -457,6 +457,7 @@ func (boot *coredStartup) serviceOptions(opts []apiserver.Option) []apiserver.Op
 	}
 	if boot.http.surfaceMgr != nil && boot.http.surfaceBridge != nil {
 		opts = append(opts, apiserver.WithSurfaces(boot.http.surfaceMgr, boot.http.surfaceBridge, boot.http.surfaceHostToken))
+		opts = append(opts, apiserver.WithBrowserSessions(func() string { return browserCdpEndpointOf(boot.scheme) }, func() string { return browserConnectorOf(boot.scheme) }))
 	}
 	if boot.core.skillStore != nil {
 		opts = append(opts, apiserver.WithSkills(boot.core.skillStore)) // #261 /v1/skills*

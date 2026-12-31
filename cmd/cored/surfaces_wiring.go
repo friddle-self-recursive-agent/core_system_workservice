@@ -86,6 +86,31 @@ func surfacesPolicyOf(sch *scheme.Scheme) surfaces.Policy {
 	}
 }
 
+// browserCdpEndpointOf reads scheme runtime.browserSurface.cdpEndpoint — the
+// instance-level external CDP endpoint for browser page sessions. Empty/missing
+// = 本机起无头 Chrome；实例可指向 chrome-driverless 服务的 /devtools WS 桥。
+func browserCdpEndpointOf(sch *scheme.Scheme) string {
+	return browserSurfaceLeafOf(sch, "cdpEndpoint")
+}
+
+// browserConnectorOf reads scheme runtime.browserSurface.connector — the fixed
+// ConnectorOps hosting browser page sessions. Empty = apiserver 按声明扫描。
+func browserConnectorOf(sch *scheme.Scheme) string {
+	return browserSurfaceLeafOf(sch, "connector")
+}
+
+func browserSurfaceLeafOf(sch *scheme.Scheme, leaf string) string {
+	if sch == nil || sch.Spec.Runtime == nil {
+		return ""
+	}
+	rt, _ := sch.Spec.Runtime["browserSurface"].(map[string]any)
+	if rt == nil {
+		return ""
+	}
+	v, _ := rt[leaf].(string)
+	return strings.TrimSpace(v)
+}
+
 // initSurfaces assembles the Surface Manager + Bridge + host credential.
 func (boot *coredStartup) initSurfaces() {
 	if boot.http.surfaceMgr != nil {
