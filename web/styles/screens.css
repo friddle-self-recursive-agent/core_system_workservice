@@ -685,6 +685,46 @@
   }
   .cc-app .ddedit-grid:is(.focus-left, .focus-chat) .ddedit-right { display: none; }
 }
+/* ── 页面坞（对着产品页面编辑文档）：第 4 栏插在对话与元信息之间 ─────────
+ * 开关=grid 的 with-page 类（DOM 常驻，关闭 display:none）；三栏按比例让位，
+ * 焦点展开与页面坞可并存（focus-left/focus-chat 各有 with-page 变体）。 */
+.cc-app .ddedit-screen .ddedit-grid.with-page {
+  grid-template-columns: minmax(320px, .8fr) minmax(360px, 1fr) minmax(360px, 1.1fr) minmax(240px, .6fr);
+}
+.cc-app .ddedit-screen .ddedit-grid.with-page.focus-left {
+  grid-template-columns: minmax(0, 1fr) minmax(320px, .9fr) minmax(320px, .9fr) minmax(240px, .6fr);
+}
+.cc-app .ddedit-screen .ddedit-grid.with-page.focus-chat {
+  grid-template-columns: minmax(240px, 26%) minmax(0, 1.2fr) minmax(300px, .9fr) minmax(220px, .6fr);
+}
+.cc-app .ddedit-grid:not(.with-page) .ddedit-page { display: none; }
+.cc-app .ddedit-page { position: relative; }
+.cc-app .ddedit-page .ddedit-page-body { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.cc-app .ddedit-dock-bar {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px; border-bottom: 1px solid var(--border); background: var(--panel-2);
+}
+.cc-app .ddedit-dock-bar .inp { flex: 1 1 140px; min-width: 0; }
+.cc-app .ddedit-dock-view { flex: 1 1 auto; min-height: 0; position: relative; }
+.cc-app .ddedit-dock-view .dpd-hint { padding: 12px; }
+.cc-app .ddedit-dock-status {
+  flex: 0 0 auto; min-height: 24px; padding: 4px 10px; border-top: 1px solid var(--border);
+  font-size: var(--fs-micro); color: var(--text-3);
+}
+/* 登录协助面板：坞内浮层（画面仍可见，填完即在页面里看到结果）。 */
+.cc-app .ddedit-dock-login {
+  position: absolute; inset: auto 10px 12px 10px; z-index: 5;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--ds-rad-card);
+  box-shadow: var(--shadow); padding: 10px; display: flex; flex-direction: column; gap: 8px;
+}
+.cc-app .ddedit-dock-login .row { display: flex; gap: 6px; align-items: center; }
+.cc-app .ddedit-dock-login .row .inp { flex: 1 1 auto; min-width: 0; }
+.cc-app .ddedit-dock-login details summary { cursor: pointer; }
+@media (max-width: 1279px) and (min-width: 1101px) {
+  .cc-app .ddedit-screen .ddedit-grid.with-page {
+    grid-template-columns: minmax(220px, .7fr) minmax(320px, 1fr) minmax(320px, 1fr) minmax(220px, .7fr);
+  }
+}
 @media (max-width: 1100px) {
   .cc-app .ddedit-bleed { margin: 0; }
   .cc-app .ddedit-screen .ddedit-grid { grid-template-columns: minmax(0, 1fr); }

@@ -18,6 +18,7 @@ import { renderMarkdown, rawDisclosure, splitFrontmatter } from '../render/md.js
 import { paintMetaHeader } from '../render/meta-header.js';
 import { frontmatterTags } from './tags.js';
 import { openDocChat, buildDocEditPrompt, extractDocBlock } from './doc-chat.js';
+import { mountDocPageDock } from './doc-page-dock.js';
 import { heatLevelOf } from './docs-pane.js';
 import { t as tr } from '../core/i18n.js';
 import { documentRefs, referenceRowsHtml } from './design-relations.js';
@@ -124,8 +125,9 @@ function expandTitle(side, on) {
   return side === 'left' ? tr('展开原文件（隐藏元信息）') : tr('展开对话（隐藏元信息）');
 }
 
-/** 整屏骨架（纯函数）。 */
-export function shellHtml(repo, path, focus, draftSession, chatSession) {
+/** 整屏骨架（纯函数）。pageOpen=true 时页面坞（第 4 栏）随骨架展开——CSS 类驱动，
+ * DOM 常驻（坞体惰性挂载，关闭即销毁 WS）。 */
+export function shellHtml(repo, path, focus, draftSession, chatSession, pageOpen = false) {
   const back = withDesignOrigin('designdoc/' + encodeURIComponent(repo) + '/' + encodeURIComponent(path));
   const returnSession = draftSession || chatSession;
   const btn = (side) => {
@@ -135,11 +137,14 @@ export function shellHtml(repo, path, focus, draftSession, chatSession) {
       '" aria-label="' + esc(tip) + '" title="' + esc(tip) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
       '<span class="ddedit-expand-icon" aria-hidden="true">' + (on ? '⤡' : '⤢') + '</span>' + esc(tip) + '</button>';
   };
+  const gridClass = 'ddedit-grid ' + focusClass(focus) + (pageOpen ? ' with-page' : '');
   return '<div class="view-inner workspace-page ddedit-screen">' +
     screenHead(tr('修改文档'), repo + '/' + path,
+      '<button type="button" class="btn btn-ghost sm" data-dde-page-toggle aria-pressed="' + (pageOpen ? 'true' : 'false') +
+      '" title="' + esc(tr('内嵌产品页面，对着页面改文档（宿主机 driverless Chrome 承载）')) + '">' + esc(tr('对着页面编辑')) + '</button>' +
       (returnSession ? btnGo(tr('返回会话'), 'session/' + encodeURIComponent(returnSession), { variant: 'ghost' }) : '') +
       btnGo(tr('← 返回设计文档'), back, { variant: 'ghost', attrs: 'data-dde-back' })) +
-    '<div class="ddedit-bleed"><div class="ddedit-grid ' + esc(focusClass(focus)) + '" data-dde-grid>' +
+    '<div class="ddedit-bleed"><div class="' + esc(gridClass) + '" data-dde-grid>' +
       '<section class="ddedit-pane ddedit-left"><header class="ddedit-pane-h"><div class="ddedit-pane-title"><b>' + esc(tr('原文件')) + '</b>' +
         '<span class="ddedit-status" data-dde-status></span></div>' +
         '<div class="ddedit-actions">' +
@@ -157,6 +162,9 @@ export function shellHtml(repo, path, focus, draftSession, chatSession) {
       '<section class="ddedit-pane ddedit-mid"><header class="ddedit-pane-h"><b>' + esc(tr('对话')) + '</b>' +
         btn('chat') + '</header>' +
         '<div class="ddedit-body" data-dde-mid></div></section>' +
+      '<section class="ddedit-pane ddedit-page"><header class="ddedit-pane-h"><b>' + esc(tr('产品页面')) + '</b>' +
+        '<span class="small faint">' + esc(tr('driverless Chrome 承载')) + '</span></header>' +
+        '<div class="ddedit-body ddedit-page-body" data-dde-page></div></section>' +
       '<section class="ddedit-pane ddedit-right"><header class="ddedit-pane-h"><b>' + esc(tr('元信息 · 引用 · 相关性')) + '</b></header>' +
         '<div class="ddedit-body">' + sideHtml() + '</div></section>' +
     '</div></div></div>';
@@ -237,14 +245,34 @@ export function render(el, ctx) {
   view.focus = handoff ? '' : readFocus() || view.focus;
   el.innerHTML = shellHtml(repo, path, view.focus, draftSession, chatSession);
 
+  // 页面坞（对着产品页面编辑文档）：开关只切 with-page 类；坞体惰性挂载，关闭销毁 WS。
+  let pageOpen = false;
+  let pageDock = null;
+  const pageSlot = el.querySelector('[data-dde-page]');
+  const applyGridClass = () => {
+    const grid = el.querySelector('[data-dde-grid]');
+    if (grid) grid.className = 'ddedit-grid ' + focusClass(view.focus) + (pageOpen ? ' with-page' : '');
+  };
+  const setPageDock = (on) => {
+    pageOpen = on;
+    applyGridClass();
+    const btn = el.querySelector('[data-dde-page-toggle]');
+    if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && pageSlot && !pageDock) {
+      pageDock = mountDocPageDock({ win: globalThis, doc: document, root: pageSlot, api: ctx.api, docKey: repo + '/' + path });
+    }
+    if (!on && pageDock) { pageDock.destroy(); pageDock = null; }
+  };
+  const pageToggle = el.querySelector('[data-dde-page-toggle]');
+  if (pageToggle) pageToggle.addEventListener('click', () => setPageDock(!pageOpen));
+
   // 展开按钮：只切 class，不重绘中栏（chat 会话与轮询保真）；⤢ 图标 + tooltip，展开侧记在 localStorage。
   el.querySelectorAll('[data-dde-expand]').forEach((b) => {
     b.addEventListener('click', () => {
       const side = b.getAttribute('data-dde-expand');
       view.focus = view.focus === side ? '' : side;
       writeFocus(view.focus);
-      const grid = el.querySelector('[data-dde-grid]');
-      if (grid) grid.className = 'ddedit-grid ' + focusClass(view.focus);
+      applyGridClass();
       el.querySelectorAll('[data-dde-expand]').forEach((x) => {
         const target = x.getAttribute('data-dde-expand');
         const on = view.focus === target;
