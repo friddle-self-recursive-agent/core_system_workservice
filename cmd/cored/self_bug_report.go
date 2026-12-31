@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	fioRuntimeFault = schemelib.EventTypeFioRuntimeFault
+	fioRuntimeFault = "FioRuntimeFault"   // 事件类型不再默认内置（2026-12-31 收口）——实例 opt-in 时在 scheme 声明；发射侧已由 WorkflowInstalled 门控
 	fioFaultSubject = "WorkService/global/cored"
 	fioHTTPPanic    = "http-handler-panic"
 )

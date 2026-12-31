@@ -149,7 +149,6 @@ const (
 	EventTypeSessionStalled                     = "SessionStalled"
 	EventTypeSessionHealed                      = "SessionHealed"
 	EventTypeLongTaskRunning                    = "LongTaskRunning"
-	EventTypeFioRuntimeFault                    = "FioRuntimeFault"
 	EventTypeBugReport                          = "BugReport"
 	EventTypeGhIssueEvent                       = "GhIssueEvent"
 	EventTypeGhReleaseEvent                     = "GhReleaseEvent"
@@ -162,14 +161,14 @@ const (
 
 func (v EventType) Valid() bool {
 	switch v {
-	case EventTypeUserCredentialChanged, EventTypeExternalChanged, EventTypeMetricThreshold, EventTypeSystemChannel, EventTypeSessionDocEdited, EventTypeDriftFixed, EventTypeApprovalNeeded, EventTypeAgentQuestionAsked, EventTypeApprovalGranted, EventTypeApprovalRejected, EventTypeEscalate, EventTypeNeedsHuman, EventTypeWFEdgesFenced, EventTypeEscalateAnswered, EventTypeHeartbeat, EventTypeHeartbeatLost, EventTypeInstallRequested, EventTypeTemplateFound, EventTypeSessionClosed, EventTypeReconcileTick, EventTypeLoopRequested, EventTypeChatTaskSubmitted, EventTypeTaskStateChanged, EventTypeTaskCancelRequested, EventTypeTaskConflictResolved, EventTypeSessionStalled, EventTypeSessionHealed, EventTypeLongTaskRunning, EventTypeFioRuntimeFault, EventTypeBugReport, EventTypeGhIssueEvent, EventTypeGhReleaseEvent, EventTypeGhDeployEvent, EventTypeServiceSessionCompleted, EventTypeOpenAICLISessionCompleted, EventTypeNodeInitializationSessionCompleted, EventTypeRunBatchDone:
+	case EventTypeUserCredentialChanged, EventTypeExternalChanged, EventTypeMetricThreshold, EventTypeSystemChannel, EventTypeSessionDocEdited, EventTypeDriftFixed, EventTypeApprovalNeeded, EventTypeAgentQuestionAsked, EventTypeApprovalGranted, EventTypeApprovalRejected, EventTypeEscalate, EventTypeNeedsHuman, EventTypeWFEdgesFenced, EventTypeEscalateAnswered, EventTypeHeartbeat, EventTypeHeartbeatLost, EventTypeInstallRequested, EventTypeTemplateFound, EventTypeSessionClosed, EventTypeReconcileTick, EventTypeLoopRequested, EventTypeChatTaskSubmitted, EventTypeTaskStateChanged, EventTypeTaskCancelRequested, EventTypeTaskConflictResolved, EventTypeSessionStalled, EventTypeSessionHealed, EventTypeLongTaskRunning, EventTypeBugReport, EventTypeGhIssueEvent, EventTypeGhReleaseEvent, EventTypeGhDeployEvent, EventTypeServiceSessionCompleted, EventTypeOpenAICLISessionCompleted, EventTypeNodeInitializationSessionCompleted, EventTypeRunBatchDone:
 		return true
 	}
 	return false
 }
 
 func EventTypeValues() []EventType {
-	return []EventType{EventTypeUserCredentialChanged, EventTypeExternalChanged, EventTypeMetricThreshold, EventTypeSystemChannel, EventTypeSessionDocEdited, EventTypeDriftFixed, EventTypeApprovalNeeded, EventTypeAgentQuestionAsked, EventTypeApprovalGranted, EventTypeApprovalRejected, EventTypeEscalate, EventTypeNeedsHuman, EventTypeWFEdgesFenced, EventTypeEscalateAnswered, EventTypeHeartbeat, EventTypeHeartbeatLost, EventTypeInstallRequested, EventTypeTemplateFound, EventTypeSessionClosed, EventTypeReconcileTick, EventTypeLoopRequested, EventTypeChatTaskSubmitted, EventTypeTaskStateChanged, EventTypeTaskCancelRequested, EventTypeTaskConflictResolved, EventTypeSessionStalled, EventTypeSessionHealed, EventTypeLongTaskRunning, EventTypeFioRuntimeFault, EventTypeBugReport, EventTypeGhIssueEvent, EventTypeGhReleaseEvent, EventTypeGhDeployEvent, EventTypeServiceSessionCompleted, EventTypeOpenAICLISessionCompleted, EventTypeNodeInitializationSessionCompleted, EventTypeRunBatchDone}
+	return []EventType{EventTypeUserCredentialChanged, EventTypeExternalChanged, EventTypeMetricThreshold, EventTypeSystemChannel, EventTypeSessionDocEdited, EventTypeDriftFixed, EventTypeApprovalNeeded, EventTypeAgentQuestionAsked, EventTypeApprovalGranted, EventTypeApprovalRejected, EventTypeEscalate, EventTypeNeedsHuman, EventTypeWFEdgesFenced, EventTypeEscalateAnswered, EventTypeHeartbeat, EventTypeHeartbeatLost, EventTypeInstallRequested, EventTypeTemplateFound, EventTypeSessionClosed, EventTypeReconcileTick, EventTypeLoopRequested, EventTypeChatTaskSubmitted, EventTypeTaskStateChanged, EventTypeTaskCancelRequested, EventTypeTaskConflictResolved, EventTypeSessionStalled, EventTypeSessionHealed, EventTypeLongTaskRunning, EventTypeBugReport, EventTypeGhIssueEvent, EventTypeGhReleaseEvent, EventTypeGhDeployEvent, EventTypeServiceSessionCompleted, EventTypeOpenAICLISessionCompleted, EventTypeNodeInitializationSessionCompleted, EventTypeRunBatchDone}
 }
 
 type PortalType string

@@ -139,7 +139,7 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			spec[schemelib.WorkflowFieldDesignRef] = "cored-builtin/workflows/" + name + "-design.md"
 			if name == "cored-bug-report" {
 				var events []string
-				for _, ev := range []string{schemelib.EventTypeFioRuntimeFault, schemelib.EventTypeBugReport} {
+				for _, ev := range []string{"FioRuntimeFault", schemelib.EventTypeBugReport} {
 					if _, err := sch.LookupEventType(ev); err == nil {
 						events = append(events, ev)
 					}

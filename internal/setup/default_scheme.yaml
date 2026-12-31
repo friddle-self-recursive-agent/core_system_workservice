@@ -641,10 +641,10 @@ spec:
     - {type: EscalateAnswered, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "escalate-answer:<obj>",   route: dead-letter}
     - {type: Heartbeat,        source: "agent|core", defaultLevel: debug, tier: infra,  visibility: default-hidden,  dedup: "heartbeat:<subject>:<window>", route: dead-letter}   # 周期正常心跳底层事件（event.md 规则 18）：默认不展示（default-hidden），仅调试显式开启 showInfra 时可见
     - {type: HeartbeatLost,    source: core,      defaultLevel: error, tier: attention, visibility: default-visible, dedup: "<agent>",             route: parent-agent+notification/*}
-    - {type: InstallRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<template>:<target>", route: workflows/deploy-system-workflow}
-    - {type: TemplateFound,    source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<org>:<template>",    route: workflows/deploy-system-workflow}
+    - {type: InstallRequested, source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<template>:<target>"}   # 默认无路由（dead-letter 可见）——接 deploy-system 流的实例自行声明 route
+    - {type: TemplateFound,    source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<org>:<template>"}
     - {type: SessionClosed,    source: agent,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<session>",           route: instance-docs}
-    - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: workflows/core-system-developer-loop}   # 定时巡检到点（底层节拍 tier=infra，默认不展示 default-hidden；event.md 规则 18）
+    - {type: ReconcileTick,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "reconcile:<at>",      route: dead-letter}   # 定时巡检到点（底层节拍 tier=infra，默认不展示；默认无自循环接单——实例声明自己的 dispatch）
     - {type: LoopRequested,    source: human,     defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "<loop>:<round>",       route: root-agent}   # CLI/API 请求跑一轮自循环（corectl loop；R-UX-8）：事件→wake 桥→宿主启动 core-headless 会话；source 服务侧恒 human
     - {type: ChatTaskSubmitted, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "chattask:<session>:<hash8>", route: workflows/simple-task}
     - {type: TaskStateChanged, source: core,      defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "task:<id>:<phase>",   route: observation-bus}   # 多任务调度状态变迁（concepts/task-scheduler.md）：queued/ready/running/verifying/done/failed/blocked；任务中心实时刷新
@@ -654,8 +654,7 @@ spec:
     - {type: SessionStalled,   source: core,      defaultLevel: error, tier: attention, visibility: default-visible, dedup: "session:<id>",        route: root-agent+notification/*}   # 停滞判定态=SuspectedStall（判定词与事件词分立：事件名=SessionStalled 与 HeartbeatLost 同族）；自愈固定顺序第一步=注入「继续」
     - {type: SessionHealed,    source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "session-heal:<id>",   route: dead-letter}   # 注入「继续」后心跳恢复——底层恢复事实默认不展示（tier=infra, default-hidden）
     - {type: LongTaskRunning,  source: core,      defaultLevel: info,  tier: infra,     visibility: default-hidden,  dedup: "longtask:<id>",       route: dead-letter}   # 长任务显式化（有进展心跳=不判停滞，tier=infra 默认折叠/不混入异常流）
-    - {type: FioRuntimeFault, source: core, defaultLevel: error, tier: attention, visibility: default-visible, dedup: "fio-runtime-fault:<kind>", route: workflows/cored-bug-report}
-    - {type: BugReport,        source: "core|agent", defaultLevel: error, tier: attention, visibility: default-visible, dedup: "bug:<sess>:<sig>", route: workflows/core-system-developer-loop}   # 运行期 bug 上报（workflow.md §1/§9a）：统一进 core-system-developer-loop 首节点（监听日志event→agent判断→审批→doc apply→developer-system→验收→deploy-system）
+    - {type: BugReport,        source: "core|agent", defaultLevel: error, tier: attention, visibility: default-visible, dedup: "bug:<sess>:<sig>", route: dead-letter}   # 运行期 bug 上报（类型保留供实例接自己的处理流；默认不进核心自循环——2026-12-31 收口）
     - {type: GhIssueEvent,     source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-issue:<repo>:<num>", route: workflows/gh-issue-trigger}
     - {type: GhReleaseEvent,   source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-release:<repo>:<tag>"}
     - {type: GhDeployEvent,    source: connector, defaultLevel: info,  tier: domain,    visibility: default-visible, dedup: "gh-deploy:<kind>[:<commit>]", route: dead-letter}
@@ -680,10 +679,7 @@ spec:
     - {on: EscalateAnswered, for: "any",            dispatch: dead-letter}
     - {on: Heartbeat,        for: "any",            dispatch: dead-letter}   # 底层正常心跳默认不展示（tier=infra, visibility=default-hidden），归档/活性账面备查
     - {on: HeartbeatLost,    for: "owner:agent",    dispatch: parent-agent, cc: notification/*}
-    - {on: InstallRequested, for: "any",            dispatch: workflows/deploy-system-workflow}
-    - {on: TemplateFound,    for: "any",            dispatch: workflows/deploy-system-workflow}
     - {on: SessionClosed,    for: "owner:instance", dispatch: instance-docs}
-    - {on: ReconcileTick,    for: "any",            dispatch: workflows/core-system-developer-loop}
     - {on: LoopRequested,    for: "any",            dispatch: root-agent}   # CLI 触发自循环（R-UX-8）：wake 桥按白名单转发宿主 /wake/spawn，由部署侧 loop 命令启动 core-headless 会话
     - {on: TaskStateChanged, for: "any",            dispatch: observation-bus}   # 任务状态变迁=观测事实（任务中心/事件流消费）
     - {on: TaskCancelRequested, for: "any",         dispatch: dead-letter}   # 取消请求由调度器归档扫描消费（非派发面）——dead-letter 兜底可见
@@ -691,9 +687,6 @@ spec:
     - {on: SessionStalled,   for: "any",            dispatch: root-agent, cc: notification/*}   # 会话停滞=人注意事实（KI-003，event.md 规则 14）：root-agent 主路=自愈链入口（第一动作=注入固定 prompt「继续」）；cc=bind 通知旁路
     - {on: SessionHealed,    for: "any",            dispatch: dead-letter}   # 恢复=活性事实非处置触发（自愈动作在 watchdog 侧已执行）——dead-letter 观测兜底可见
     - {on: LongTaskRunning,  for: "any",            dispatch: dead-letter}   # 长任务显式汇报=进展事实（有进展心跳=不判停滞）；dead-letter 观测兜底可见
-    - {on: FioRuntimeFault, for: "any", dispatch: workflows/cored-bug-report}
-    - {on: BugReport,        for: "any",            dispatch: workflows/cored-bug-report}
-    - {on: BugReport,        for: "any",            dispatch: workflows/core-system-developer-loop, cc: root-agent}   # 运行期异常统一进 core-system-developer-loop
     - {on: GhIssueEvent,     for: "any",            dispatch: workflows/gh-issue-trigger, cc: root-agent}
     - {on: GhDeployEvent,    for: "any",            dispatch: workflows/gh-issue-trigger}
     - {on: "*",              for: "scope:builtin/*", dispatch: workflows/builtin-root}
@@ -781,9 +774,9 @@ spec:
       approval:                     # 审批有效期三态——agent scheme 覆写位（优先于 dshAgent 缺省位）
         grantTtl: 0                 # 覆写 dshAgent.approval.grantTtl；Workflow/Task spec 仍为最高优先级
     workflows:
-      default: core-system-developer-loop
-      builtin: [simple-task, core-system-developer-loop, builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development, install-task]
-      builtinOptional: [cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development]
+      default: install-task   # 中性缺省=通用任务执行流（core-system-developer-loop 是核心运营配置，opt-in——2026-12-31 收口）
+      builtin: [simple-task, install-task]   # 默认只装中性流；核心运营流（自循环/自升级/bug-report/主开发流/devops-core）全部 opt-in（builtinOptional）——2026-12-31 收口
+      builtinOptional: [builtin-devops-core, cored-self-update, cored-bug-report, workflow-bug-autofix, workflow-design-loop, main-codex-development]
       factoryCatalog: true
       factoryEnabledDefault: false
       immutableNodes: true          # 内置 core-system-developer-loop 主干节点拓扑锁定（不可删除、不可增删/重排节点，但全节点参数/Adapter 在 Scheme 与文档层可配置）
