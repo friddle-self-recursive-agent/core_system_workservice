@@ -4,11 +4,11 @@ metadata:
   name: cored-bug-report
   scope: global
 spec:
-  title: Fio 自身缺陷上报
+  title: cored 自身缺陷上报
   enabled: false
   triggers:
     events:
-      types: [FioRuntimeFault, BugReport]
+      types: [BugReport]   # FioRuntimeFault 事件类型不再默认内置（2026-12-31 收口）——需要实例在 scheme 自行声明并补回触发
   phases:
     - {name: event, phase: Idle, unit: gate}
     - name: judge
@@ -53,7 +53,7 @@ spec:
   category: tool
   observation:
     metrics:
-      - name: events.FioRuntimeFault
-        query: events.FioRuntimeFault
+      - name: events.BugReport
+        query: events.BugReport
         thresholds:
           - {op: gte, limit: 1}
