@@ -6,8 +6,10 @@
 //   - 截图必须等 SPA 真渲染完（`--screenshot` 一次性 CLI 拿到的是一张白页——实测 1280×900
 //     只有 5.3KB 全白），所以要能「导航→等就绪→取图→取量化指标」，CDP 是唯一稳的形态。
 //
-// 只用请求/响应，不订阅事件：就绪判定一律轮询 Runtime.evaluate（awaitPromise），
-// 少一层事件状态机就少一类「事件丢了永远等」的挂死。
+// page-audit 路径只用请求/响应，不订阅事件：就绪判定一律轮询 Runtime.evaluate（awaitPromise），
+// 少一层事件状态机就少一类「事件丢了永远等」的挂死。唯一的例外是 browser surface 的
+// 连续画面（cdp_screencast.go）：Page.startScreencast 只能走事件——订阅面收窄到显式
+// Subscribe 的调用方（cdpConn.Subscribe），page-audit 行为不受影响。
 package pageaudit
 
 import (
@@ -75,10 +77,15 @@ func isExec(p string) bool {
 }
 
 // Browser 一个浏览器进程 + 一个被 attach 的 target session（page-audit 单 run 复用）。
+//
+// owned=false（Attach 路径）时不持有进程：连接的是外部 CDP 端点（如 chrome-driverless
+// 服务的 /devtools WS 桥），Close 只关自己开的 target，绝不 Browser.close 别人的浏览器。
 type Browser struct {
 	cmd      *exec.Cmd
 	conn     *cdpConn
 	session  string
+	targetID string // Attach 路径记录自己开的 target，Close 只关它
+	owned    bool   // true=Launch 起的进程归我管（杀进程+清临时目录+还并发闸）
 	userDir  string
 	minNodes int
 	closed   int32
@@ -199,7 +206,7 @@ func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
 		os.RemoveAll(dir)
 		return nil, fmt.Errorf("chrome 启动失败（%s）: %w", execPath, err)
 	}
-	b := &Browser{cmd: cmd, userDir: dir, minNodes: o.MinNodes, release: releaseChrome}
+	b := &Browser{cmd: cmd, userDir: dir, minNodes: o.MinNodes, release: releaseChrome, owned: true}
 	gated = false // 并发位移交 b（Close 归还）；以下 kill 系失败分支须显式归还
 	// DevToolsActivePort：第一行端口，第二行浏览器 ws 路径（chrome 写完即表示 CDP 可连）。
 	portFile := filepath.Join(dir, "DevToolsActivePort")
@@ -256,6 +263,7 @@ func Launch(ctx context.Context, o LaunchOptions) (*Browser, error) {
 		return nil, fmt.Errorf("CDP attachToTarget 失败: %w", err)
 	}
 	b.session = attached.SessionID
+	b.targetID = created.TargetID
 	if err := b.setViewport(ctx, o.Width, o.Height); err != nil {
 		b.Close()
 		return nil, err
@@ -393,19 +401,26 @@ func (b *Browser) EvalJSON(ctx context.Context, expr string, out any) error {
 	return json.Unmarshal(raw, out)
 }
 
-// Close 关浏览器（幂等）。
+// Close 关浏览器（幂等）。owned=true 走进程清理；attached 只关自己的 target，
+// 不动外部浏览器本体（chrome-driverless 等常驻服务是共享的，Browser.close 会误杀）。
 func (b *Browser) Close() {
 	if b == nil || !atomic.CompareAndSwapInt32(&b.closed, 0, 1) {
 		return
 	}
 	if b.conn != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		_ = b.conn.call(ctx, "", "Browser.close", map[string]any{}, nil)
+		if b.owned {
+			_ = b.conn.call(ctx, "", "Browser.close", map[string]any{}, nil)
+		} else if b.targetID != "" {
+			_ = b.conn.call(ctx, "", "Target.closeTarget", map[string]any{"targetId": b.targetID}, nil)
+		}
 		cancel()
 		b.conn.close()
 	}
-	b.kill()
-	os.RemoveAll(b.userDir)
+	if b.owned {
+		b.kill()
+		os.RemoveAll(b.userDir)
+	}
 	if b.release != nil { // 并发闸归还（CAS 保护——Close/kill 双路只归还一次）
 		b.release()
 	}
@@ -434,16 +449,59 @@ type cdpConn struct {
 	err     error
 	once    sync.Once
 	closed  chan struct{}
+	wmu     sync.Mutex // ws.Write 串行化（coder/websocket 不允许并发写；screencast ack 与命令并发后必需）
+
+	evMu   sync.Mutex
+	events map[string]map[int64]func(json.RawMessage) // method -> 订阅号 -> 处理器
+	evNext int64
 }
 
 type cdpResp struct {
 	ID     int64           `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 	SessionID string `json:"sessionId"`
+}
+
+// Subscribe 订阅 CDP 事件（method 精确匹配）。处理器在 readLoop 里同步调用——必须
+// 非阻塞（收帧存缓冲即返回，后续动作丢 goroutine/队列），否则会饿死响应分发。
+// 返回取消函数；连接关闭后订阅自动失效。
+func (c *cdpConn) Subscribe(method string, fn func(json.RawMessage)) (cancel func()) {
+	c.evMu.Lock()
+	if c.events == nil {
+		c.events = map[string]map[int64]func(json.RawMessage){}
+	}
+	c.evNext++
+	id := c.evNext
+	if c.events[method] == nil {
+		c.events[method] = map[int64]func(json.RawMessage){}
+	}
+	c.events[method][id] = fn
+	c.evMu.Unlock()
+	return func() {
+		c.evMu.Lock()
+		if c.events[method] != nil {
+			delete(c.events[method], id)
+		}
+		c.evMu.Unlock()
+	}
+}
+
+func (c *cdpConn) dispatchEvents(method string, params json.RawMessage) {
+	c.evMu.Lock()
+	subs := make([]func(json.RawMessage), 0, len(c.events[method]))
+	for _, fn := range c.events[method] {
+		subs = append(subs, fn)
+	}
+	c.evMu.Unlock()
+	for _, fn := range subs {
+		fn(params)
+	}
 }
 
 func dialCDP(ctx context.Context, url string) (*cdpConn, error) {
@@ -473,7 +531,10 @@ func (c *cdpConn) readLoop() {
 			continue
 		}
 		if r.ID == 0 {
-			continue // 事件不订阅
+			if r.Method != "" {
+				c.dispatchEvents(r.Method, r.Params) // 事件订阅见 Subscribe（处理器须非阻塞）
+			}
+			continue
 		}
 		c.mu.Lock()
 		ch, ok := c.pending[r.ID]
@@ -531,9 +592,12 @@ func (c *cdpConn) call(ctx context.Context, session, method string, params any, 
 	}
 	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if err := c.ws.Write(wctx, websocket.MessageText, buf); err != nil {
-		c.fail(err)
-		return fmt.Errorf("CDP 写失败（%s）: %w", method, err)
+	c.wmu.Lock()
+	werr := c.ws.Write(wctx, websocket.MessageText, buf)
+	c.wmu.Unlock()
+	if werr != nil {
+		c.fail(werr)
+		return fmt.Errorf("CDP 写失败（%s）: %w", method, werr)
 	}
 	select {
 	case <-ctx.Done():
