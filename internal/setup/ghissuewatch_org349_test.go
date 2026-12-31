@@ -1,7 +1,12 @@
-// ghissuewatch_org349_test.go —— #349 维护范围扩展到 friddle-self-recursive-agent
-// 全组织：内置默认 scheme 的 ghIssueWatch.repos 必须声明组织仓清单，不能再只盯
-// core_system_workservice。声明面（scheme）即订阅面——多仓订阅零代码分支，watch 桥的
-// dedup=gh-issue:<repo>:<num> / involved=Repository/global/<repo>#<n> 天然带仓名。
+// ghissuewatch_org349_test.go —— ghIssueWatch 默认收口（2026-12-31 用户裁决「不应该
+// 默认打进去」）：监听组织仓 issue 是核心运营配置，不是中性默认——其他产品实例
+// （如 hwstore）不应继承。默认 scheme 不得声明 spec.runtime.ghIssueWatch（缺席=off，
+// 启动锚 stderr 可见）；需要接单的实例显式声明，GhIssueEvent 事件行与 dispatch 表
+// 仍保留——声明后即刻生效，接单路径不回退 hourly timer（见 trigger330_test.go）。
+//
+// 历史口径（已废）：#349 曾要求默认 scheme 必须声明组织 15 仓清单（「事件源关断=
+// 接单黑洞」）。核心运营实例（devk8s/kube-inner）的部署 scheme 各自带该声明，不受
+// 本收口影响。
 package setup
 
 import (
@@ -12,6 +17,7 @@ import (
 
 // orgRepos349 组织仓清单（12 个本机在册远端 + 3 个 stand 仓——issue #349 用户裁决
 // 「组织 15 仓全维护」；core_system 是 core_design 本地目录对应的远端仓名）。
+// 需要启用 ghIssueWatch 的实例按此清单声明 repos。
 var orgRepos349 = []string{
 	"build-deploy-system", "build-developer-system", "builtin-deploy-service",
 	"common_bussiness_system", "common_connector", "connectops-gh", "connectops-magpie",
@@ -19,34 +25,12 @@ var orgRepos349 = []string{
 	"ldap-user-system", "stand-deploy-service", "stand-developer-system", "stand-user-system",
 }
 
-func TestGhIssueWatchOrgWideRepos349(t *testing.T) {
+func TestGhIssueWatchOptInByDefault(t *testing.T) {
 	sch, err := scheme.Load(DefaultScheme())
 	if err != nil {
 		t.Fatalf("内置默认 scheme 载入失败: %v", err)
 	}
-	raw, ok := sch.Spec.Runtime["ghIssueWatch"].(map[string]any)
-	if !ok {
-		t.Fatal("默认 scheme 缺 ghIssueWatch 声明（事件源关断=接单黑洞）")
-	}
-	items, ok := raw["repos"].([]any)
-	if !ok || len(items) == 0 {
-		t.Fatalf("ghIssueWatch.repos 应声明组织仓清单，得 %v", raw["repos"])
-	}
-	got := map[string]bool{}
-	for _, it := range items {
-		s, ok := it.(string)
-		if !ok || s == "" {
-			t.Errorf("repos 含非字符串项: %v", it)
-			continue
-		}
-		got[s] = true
-	}
-	for _, want := range orgRepos349 {
-		if !got[want] {
-			t.Errorf("ghIssueWatch.repos 缺组织仓 %q（该仓 issue 不会进 trigger）", want)
-		}
-	}
-	if len(got) < len(orgRepos349) {
-		t.Errorf("组织仓清单应 ≥%d 个，得 %d 个: %v", len(orgRepos349), len(got), got)
+	if _, ok := sch.Spec.Runtime["ghIssueWatch"]; ok {
+		t.Fatal("默认 scheme 不应声明 ghIssueWatch（2026-12-31 用户裁决：不应该默认打进去——其他产品实例不应继承核心运营配置）")
 	}
 }

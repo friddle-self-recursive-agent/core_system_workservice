@@ -3,16 +3,17 @@
 // gh-issue-trigger），不是 1h timer 全量重扫（权威 workflow YAML 在实例仓，引擎仓改不了；
 // 事件路径 1m 轮询天然 <10min，timer 只留兜底）。
 //
-// 本测试把两条声明钉在 default_scheme.yaml 上，防声明漂移把接单路径退回 hourly timer：
+// 2026-12-31 收口：ghIssueWatch 默认不再内置（见 ghissuewatch_org349_test.go）——
+// 轮询节奏声明移到启用实例的部署 scheme。本测试保留把事件路由两条声明钉在
+// default_scheme.yaml 上，确保实例显式声明 ghIssueWatch 后接单路径即刻生效：
 //   ① GhIssueEvent 事件行 dedup/route 直投 workflows/gh-issue-trigger；
-//   ② ghIssueWatch.interval ≤ 10m（内置轮询=接单节奏，缺省 1m）。
+//   ② dispatch 行：GhIssueEvent → gh-issue-trigger 即时入口在册。
 package setup
 
 import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestGhIssueTriggerEventDrivenPickup330(t *testing.T) {
@@ -29,35 +30,4 @@ func TestGhIssueTriggerEventDrivenPickup330(t *testing.T) {
 	if !strings.Contains(s, "on: GhIssueEvent") || !strings.Contains(s, "dispatch: workflows/gh-issue-trigger") {
 		t.Fatal("dispatch 表应含 GhIssueEvent → gh-issue-trigger 即时入口")
 	}
-	// ③ ghIssueWatch 轮询间隔 ≤10m（接单延迟上界=轮询间隔）。
-	interval := ghIssueWatchInterval330(t, s)
-	if interval <= 0 || interval > 10*time.Minute {
-		t.Fatalf("ghIssueWatch.interval 应在 (0,10m]（事件驱动接单节奏），得 %v", interval)
-	}
-}
-
-// ghIssueWatchInterval330 从 scheme yaml 文本提取 ghIssueWatch.interval（Go duration）。
-func ghIssueWatchInterval330(t *testing.T, s string) time.Duration {
-	t.Helper()
-	const key = "ghIssueWatch:"
-	idx := strings.Index(s, key)
-	if idx < 0 {
-		t.Fatal("default_scheme.yaml 缺 ghIssueWatch 段（事件源关断=接单黑洞）")
-	}
-	for _, line := range strings.Split(s[idx:], "\n")[1:] {
-		trimmed := strings.TrimSpace(line)
-		if trimmed != "" && !strings.HasPrefix(line, "      ") {
-			break // 出段
-		}
-		if v, ok := strings.CutPrefix(trimmed, "interval:"); ok {
-			v = strings.TrimSpace(strings.SplitN(v, "#", 2)[0])
-			d, err := time.ParseDuration(v)
-			if err != nil {
-				t.Fatalf("ghIssueWatch.interval 不可解析: %v", err)
-			}
-			return d
-		}
-	}
-	t.Fatal("ghIssueWatch 段缺 interval 行（缺省关断=零轮询）")
-	return 0
 }

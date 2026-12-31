@@ -764,26 +764,7 @@ spec:
       trust:
         externalConnector:
           autoPopup: false
-    ghIssueWatch:
-      interval: 1m                  # 轮询间隔（Go duration）
-      repos: [                      # 组织仓清单（owner 由 connectops-gh config.owner 注入，零明文）
-        build-deploy-system, build-developer-system, builtin-deploy-service,
-        common_bussiness_system, common_connector, connectops-gh, connectops-magpie,
-        core_system, core_system_dsh_plugin, core_system_instance, core_system_workservice,
-        ldap-user-system, stand-deploy-service, stand-developer-system, stand-user-system
-      ]
-      label: needs-triage
-      state: open
-      seenPath: ~/.dsh/gh-watch-seen.json   # 幂等账（与外部 gh-watch 同文件可迁移；部署侧绝对路径）
-      secretRef: cored-gh-token
-      maxPerPoll: 20                # 单轮最多发布事件数（首次启动防重复放风暴）
-      strategy: independent-first
-      conflictPolicy: serialize-overlap   # dependsOn 交叠 / touches 交叠 / exclusive 同值 → 串行/阻塞
-      applyConflictGate: "ask(pause-first|abort-current)"   # 两个并发任务在 Apply 关口冲突拦截：第一个任务 Apply 后，第二个任务判断有无实质冲突；有冲突直接询问暂停第一个任务(pause-first)还是放弃当前任务(abort-current)
-      leaseTtl: 30m
-      maxAttempts: 2
-      spawn: "host:/task/spawn"     # 宿主 agent spawn 桥（每任务一个 dsh session）
-      observability: "Task.status + TaskStateChanged + console #/tasks"
+    # ghIssueWatch 不再默认内置（2026-12-31 用户裁决「不应该默认打进去」——监听组织仓 issue 是核心运营配置，不是中性默认；其他产品实例不应继承）。需要实例在 spec.runtime 显式声明 ghIssueWatch（缺席=off，启动锚 stderr 可见）；GhIssueEvent 事件行与 dispatch 表保留——声明后即刻生效。
     dshAgent:
       profile: core-headless        # spawn-agent 缺省 profile（Task.spec.agent 可指定其他）
       permissionMode: danger-full-access   # 权限档全局缺省（与权限双态默认直给态一致；Task.spec.permissionMode 为 per-task 覆写口）
