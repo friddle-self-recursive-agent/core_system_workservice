@@ -305,6 +305,11 @@ type options struct {
 	surfaceMgr       *surfaces.Manager
 	surfaceBridge    *surfacebridge.Bridge
 	surfaceHostToken string
+	// 页面会话（对着产品页面编辑文档）：实例级 CDP 端点/宿主连接器取值器（nil/空=
+	// 宿主机起无头 Chrome、连接器按声明扫描；非空=固定指向，如 chrome-driverless
+	// 服务的 /devtools WS 桥）。
+	browserCdpEndpoint func() string
+	browserConnector   func() string
 	// skills #261 控制台 global Skill 面（--skills-dir 装配；nil=面 503 诚实缺席）。
 	skills SkillFace
 	// T-SEC-01：builtin env-token 鉴权（空=鉴权关闭——内网裸奔模式，stderr 喊话一次）；
@@ -679,6 +684,7 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	registerServiceHealthRoutes(d, mux)  // #392 服务实例现实面健康读面（GET /v1/service/health）
 	registerAgentTerminal(d, mux)
 	registerSurfaceRoutes(d, mux)
+	registerBrowserSessionRoutes(d, mux)
 	registerSessionCtxRoutes(d, mux)    // 会话上下文契约面（G-14——routes_sessions.go：GET/PUT/revert）
 	registerSessionToolRoutes(mux)      // 会话工具面机械闸（#51——GET 清单/POST gate；chat 档零执行 ops）
 	registerSkillRoutes(d, mux)         // #261 global Skill 面（清单/草稿/落盘/启停/dry-run）

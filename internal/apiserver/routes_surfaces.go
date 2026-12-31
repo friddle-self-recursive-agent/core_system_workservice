@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/permission"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfacebridge"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfaces"
+	"os"
 )
 
 // WithSurfaces injects the Surface control plane and data plane. hostToken gates
@@ -329,8 +330,27 @@ func serveScreenStream(d *deps, ws *websocket.Conn, ctx context.Context, id, tic
 				Type   string                     `json:"type"`
 				Events []surfacebridge.InputEvent `json:"events"`
 			}
-			if json.Unmarshal(data, &ctl) == nil && ctl.Type == "input" && len(ctl.Events) > 0 {
-				_ = sess.SendInput(ctl.Events)
+			if err := json.Unmarshal(data, &ctl); err != nil {
+				debugSurfaceInput("stream ws 文本帧不可解析: %v", err)
+			} else if ctl.Type != "input" {
+				debugSurfaceInput("stream ws 非输入帧 type=%q", ctl.Type)
+			} else if len(ctl.Events) == 0 {
+				debugSurfaceInput("stream ws 输入帧零事件")
+			} else {
+				if os.Getenv("CORE_DEBUG_SURFACE_INPUT") != "" {
+					kinds := make([]string, 0, len(ctl.Events))
+					for _, ev := range ctl.Events {
+						if ev.Type == "command" {
+							kinds = append(kinds, "command:"+ev.Code)
+						} else {
+							kinds = append(kinds, ev.Type)
+						}
+					}
+					log.Printf("surface input ws→bridge surface=%s events=%v", id, kinds)
+				}
+				if serr := sess.SendInput(ctl.Events); serr != nil {
+					debugSurfaceInput("SendInput 失败: %v", serr)
+				}
 			}
 		}
 	}()
@@ -352,6 +372,15 @@ func serveScreenStream(d *deps, ws *websocket.Conn, ctx context.Context, id, tic
 		default:
 		}
 	}
+}
+
+// debugSurfaceInput 输入链路诊断（CORE_DEBUG_SURFACE_INPUT 开启时才可见；只记类型
+// 与错误，绝不记事件载荷——凭据通道零落日志）。
+func debugSurfaceInput(format string, args ...any) {
+	if os.Getenv("CORE_DEBUG_SURFACE_INPUT") == "" {
+		return
+	}
+	log.Printf("surface input: "+format, args...)
 }
 
 func truncateReason(msg, code string) string {
