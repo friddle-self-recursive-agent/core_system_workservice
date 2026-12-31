@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 )
@@ -115,6 +117,9 @@ func (h *Host) Run(ctx context.Context, conn FrameConn) error {
 				return nil
 			}
 			return err
+		}
+		if os.Getenv("CORE_DEBUG_SURFACE_INPUT") != "" {
+			log.Printf("surface-bridge frame in type=%d stream=%d len=%d", f.Type, f.StreamID, len(f.Payload))
 		}
 		switch f.Type {
 		case FrameHello, FrameHelloAck, FramePing, FramePong:
@@ -445,6 +450,17 @@ func (h *Host) handleInput(msg ControlMessage) {
 	h.mu.Unlock()
 	if hs == nil || len(msg.Events) == 0 {
 		return
+	}
+	if os.Getenv("CORE_DEBUG_SURFACE_INPUT") != "" {
+		kinds := make([]string, 0, len(msg.Events))
+		for _, ev := range msg.Events {
+			if ev.Type == "command" {
+				kinds = append(kinds, "command:"+ev.Code)
+			} else {
+				kinds = append(kinds, ev.Type)
+			}
+		}
+		log.Printf("surface-bridge input surface=%s events=%v", msg.SurfaceID, kinds)
 	}
 	_ = hs.runtime.Input(msg.Events)
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfacebridge"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
+	"os"
 )
 
 // findConnectorOpsObject reads the ConnectorOps declaration used for Pull host
@@ -133,6 +134,7 @@ func startLocalSurfaceHost(ctx context.Context, binary string, args []string) (*
 	if err != nil {
 		return nil, err
 	}
+	cmd.Stderr = os.Stderr // 宿主诊断日志（适配器错误/输入链路）随 cored stderr 可见——不能没人收
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

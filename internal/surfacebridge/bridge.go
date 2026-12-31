@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/surfaces"
+	"log"
+	"os"
 )
 
 // Bridge is the cored-side Surface Bridge: it routes surfaces to online Host
@@ -430,6 +432,9 @@ func (st *serverStream) finish(code, message string) {
 }
 
 func (hc *hostConn) write(f Frame) error {
+	if os.Getenv("CORE_DEBUG_SURFACE_INPUT") != "" {
+		log.Printf("surface-bridge frame out type=%d stream=%d len=%d", f.Type, f.StreamID, len(f.Payload))
+	}
 	hc.writeMu.Lock()
 	defer hc.writeMu.Unlock()
 	return hc.conn.WriteFrame(f)

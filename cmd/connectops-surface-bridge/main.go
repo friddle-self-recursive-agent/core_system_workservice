@@ -67,6 +67,7 @@ func main() {
 	var allowCommands stringList
 	var artifactRoots stringList
 	var webTargets = targetList{}
+	maxBrowsers := fs.Int("max-browsers", 2, "browser 页面并发上限（chrome-driverless 式无头 Chrome，宿主缺 chrome 时诚实失败）")
 	fs.Var(&allowCommands, "allow-command", "PTY/Screen 允许的命令（可重复；缺省不限）")
 	fs.Var(&artifactRoots, "artifact-root", "文档/模型界面允许的本地目录根（可重复；缺省不限）")
 	fs.Var(webTargets, "web-target", "Web 目标别名 name=url（可重复；未列出的回环 URL 也可用）")
@@ -85,6 +86,7 @@ func main() {
 		},
 		&surfacebridge.WebAdapter{Targets: map[string]string(webTargets)},
 		&surfacebridge.ScreenAdapter{AllowedCommands: []string(allowCommands)},
+		&surfacebridge.BrowserAdapter{MaxBrowsers: *maxBrowsers},
 		&surfacebridge.DocumentAdapter{AllowedRoots: []string(artifactRoots)},
 		&surfacebridge.ModelAdapter{AllowedRoots: []string(artifactRoots)},
 	}
