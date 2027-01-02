@@ -22,6 +22,7 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/agentquestions"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apply"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/certauth"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/coredbridge"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docmedia"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/docrepo"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/draft"
@@ -746,13 +747,28 @@ func New(sch *scheme.Scheme, objects ObjectSource, applier Applier, drafts Draft
 	// ?token= 落 cookie；token 空=鉴权关闭零翻转；SSO 会话票二过一并存）。
 	// #269 客户端证书主体注入（innermost）：mTLS 验过的 client cert → CN/O/OU 映射为
 	// user/groups/roles 落 X-Core-Subject（映射留痕 certauth.AuditMap；吊销 serial=401）。
-	return withAuthGate(
-		certSubjectInject(withSessionSubject(withReadOnlyRoles(o.perm, withDocumentAccess(d, withConsoleVisibility(d, mux))), o.usersLedger, o.usersMe, o.authToken, o.ldapRoles,
-			builtinRootRoles(sch), d.directoryGroupRoles), o.clientCertCA, o.clientCertRevocations),
-		o.authToken, o.usersLedger,
-		func(r *http.Request) bool { return certAuthenticated(r, o.clientCertCA, o.clientCertRevocations) },
-		func() bool { return authGateActive(o) },
-	)
+	guard := func(next http.Handler) http.Handler {
+		return withAuthGate(next, o.authToken, o.usersLedger,
+			func(r *http.Request) bool { return certAuthenticated(r, o.clientCertCA, o.clientCertRevocations) },
+			func() bool { return authGateActive(o) })
+	}
+	api := guard(certSubjectInject(withSessionSubject(withReadOnlyRoles(o.perm, withDocumentAccess(d, withConsoleVisibility(d, mux))), o.usersLedger, o.usersMe, o.authToken, o.ldapRoles,
+		builtinRootRoles(sch), d.directoryGroupRoles), o.clientCertCA, o.clientCertRevocations))
+	if os.Getenv("CORED_MCP_ENABLED") != "1" {
+		return api
+	}
+	transport := guard(coredbridge.HTTP(api, o.version.Version))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != coredbridge.Endpoint {
+			api.ServeHTTP(w, r)
+			return
+		}
+		if !authGateActive(o) || r.URL.RawQuery != "" {
+			http.Error(w, "MCP requires authenticated header, session or certificate", http.StatusForbidden)
+			return
+		}
+		transport.ServeHTTP(w, r)
+	})
 }
 
 func objRef(o *repository.Object) map[string]any {

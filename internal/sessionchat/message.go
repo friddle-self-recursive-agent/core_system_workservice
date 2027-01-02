@@ -16,6 +16,7 @@ import (
 const suggestionRoute = "POST /v1/chat/sessions/{id}/document-suggestions"
 
 type messageTurn struct {
+	delivery      *deliveryTurn
 	fileContext   string
 	fileReadable  bool
 	recipient     *Session
@@ -248,6 +249,9 @@ func (s *Service) appendUserLocked(t *messageTurn) string {
 	if t.requestID != "" {
 		data["requestId"] = t.requestID
 	}
+	if t.delivery != nil {
+		data["bridgeRequest"], data["bridgePhase"] = t.delivery.key, "input"
+	}
 	t.addComposerData(data)
 	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, data)
 	if t.policy != nil && t.policy.Memory.Writeback && t.policy.Memory.Uses("history") {
@@ -405,7 +409,7 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 	sess, text, mode, suggestion := t.sess, t.text, t.mode, t.suggestion
 	var sources []WorkflowSource
 	reply := ""
-	if t.references.Allowed == nil && len(t.references.Sources) == 0 && t.revision == nil && !suggestion && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
+	if t.delivery == nil && t.references.Allowed == nil && len(t.references.Sources) == 0 && t.revision == nil && !suggestion && mode.allowsDocumentSuggestion() && mode.AllowsTool("", ToolContextFind) && s.ReferenceReply != nil {
 		reply = s.ReferenceReply(r.Context(), text)
 	}
 	fromReferences := reply != ""
@@ -469,8 +473,19 @@ func (s *Service) finishReply(ctx context.Context, t *messageTurn, cfg resolvedC
 		s.save(sess)
 		return userSeq, llmErr
 	}
-	s.appendReply(sess, turn, reply, cfg.Model, provider, &ask, t.intent, t.revision != nil && len(t.revision.Related) > 0)
-	s.save(sess)
+	if t.delivery != nil {
+		reply = t.delivery.answer(reply, &ask)
+	}
+	assistant := s.appendReply(sess, turn, reply, cfg.Model, provider, &ask, t.intent, t.revision != nil && len(t.revision.Related) > 0)
+	if d := t.delivery; d != nil && assistant != nil {
+		assistant["bridgeRequest"], assistant["bridgePhase"] = d.key, "done"
+		if d.result.Action != "answer" {
+			assistant["bridgePhase"], assistant["bridgeAction"], assistant["bridgeReason"] = "proposal", d.result.Action, d.result.Reason
+		}
+	}
+	if err := s.persist(sess); err != nil {
+		return userSeq, err
+	}
 	return sess.Seq, nil
 }
 
@@ -597,7 +612,10 @@ func (s *Service) startReply(t *messageTurn, selectedSources []WorkflowSource, m
 	}
 	s.appendEvent(sess, schemelib.ChatEventTypeTurnStart, start)
 
-	provisional := s.appendUserLocked(t)
+	provisional := ""
+	if t.delivery == nil || !t.delivery.resuming {
+		provisional = s.appendUserLocked(t)
+	}
 	s.save(sess)
 	userSeq := sess.Seq
 	s.mu.Unlock()
@@ -661,6 +679,12 @@ func (s *Service) generateReply(ctx context.Context, t *messageTurn, cfg resolve
 	}
 	text = t.references.prompt(text, sess.Selection)
 	ctx = t.references.WithSearchGrants(ctx)
+	access := turnToolPolicy{delivery: t.delivery}
+	if t.policy != nil {
+		access.denied = t.policy.Rules.DeniedTools
+	}
+	ctx = context.WithValue(ctx, toolPolicyKey{}, access)
+	tools = access.filter(tools)
 	text += s.systemContext(ctx, t, turn, tools)
 	return s.completeTurn(ctx, cfg, knowledge, text, ask, tools, sess, turn, t.intent)
 }

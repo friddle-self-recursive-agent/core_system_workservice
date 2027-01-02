@@ -503,6 +503,10 @@ func (boot *coredStartup) serve(ctx context.Context) error {
 	}), apiserver.WithLifecycleWorker(ctx), apiserver.WithLifecycleBootstrap(os.Getenv("CORED_LIFECYCLE_BOOTSTRAP_DIR")), apiserver.WithLifecycleRepos(boot.workflow.codeRepoDirs, &providerhealth.Current))
 	handler := observeHTTPPanics(apiserver.New(sch, boot.stores.store2, boot.apply.applier, boot.core.drafts, boot.workflow.triggers, boot.workflow.runs, boot.workflow.deliveries, boot.workflow.wakes, boot.apply.publisher, opts...),
 		&eventpub.Publisher{Sch: sch, Bus: bus})
+	// Register the shared composer and its access checks before consuming any queued messages.
+	if err := boot.startFeishuTalk(ctx); err != nil {
+		return fmt.Errorf("cored: start ChatBridge: %w", err)
+	}
 	if b := boot.bridges.cliBridge; b != nil && b.local != nil && b.local.relay != nil {
 		handler = b.local.relay.Wrap(handler)
 	}

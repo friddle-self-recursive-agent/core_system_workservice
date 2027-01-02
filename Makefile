@@ -35,7 +35,7 @@ scheme-prepare: scheme-check
 scheme-validate: scheme-check
 	@set -eu; gh_dir=$$($(GO) list -m -f '{{.Dir}}' github.com/friddle-self-recursive-agent/connectops-gh); \
 		test -n "$$gh_dir"; $(GO) run ./cmd/schemegen -tool "$$gh_dir" -check
-	$(GO) build ./cmd/cored ./cmd/corectl ./cmd/nodeexecute-ops
+	$(GO) build ./cmd/cored ./cmd/corectl ./cmd/coredbridge ./cmd/nodeexecute-ops
 
 # Match the scheme-dependent cases, including storage and restart paths.
 SCHEME_TESTS := ArchiveServiceSession|ArchiveAgentSession|ArchiveBriefing|SessionLog|W7OwnerChannelsResolver|MirrorSource|ConnectorAuthBridge|ProviderModel|ListModels|Generated|AgentWork|ModelPool|DocsSpecs|WorkflowDocumentEntryFilters|SelectPoolMember
@@ -47,7 +47,7 @@ SCHEME_TESTS := $(SCHEME_TESTS)|Requires|ValidateRequires|RequireGaps|ProbeRequi
 
 scheme-test: scheme-validate
 	CORE_SYSTEM_SCHEME="$(CHECK_SCHEME)" $(GO) test -count=1 -v ./cmd/cored -run '^TestDeploymentScheme'
-	$(GO) test -count=1 ./internal/refresolve ./internal/docimport ./internal/skill ./internal/schemedecl ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem ./internal/proxyconnector ./internal/ghwatch ./internal/ghcred
+	$(GO) test -count=1 ./cmd/coredbridge ./internal/coredbridge ./internal/chatbridge ./internal/refresolve ./internal/docimport ./internal/skill ./internal/schemedecl ./internal/sessionpolicy ./internal/workflowcontract ./internal/metricsystem ./internal/proxyconnector ./internal/ghwatch ./internal/ghcred
 	$(GO) test -count=1 ./connectors/aliyunsystemone ./connectors/docsdocs ./connectors/feishu ./connectors/gitfs \
 		./connectors/http ./connectors/jev ./connectors/magpie ./connectors/usersysso ./internal/usersys
 	$(GO) test -count=1 -run '^Test($(SCHEME_TESTS))' \

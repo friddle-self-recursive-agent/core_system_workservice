@@ -188,3 +188,47 @@ DNSRecord:
   name: '!string'
   content: '!string'
   proxied: '!bool'
+
+# Instance-only binding. The connector reads credentials outside this view.
+FeishuChatBridge:
+  tenantKey: '!string'
+  botOpenId: '?string'
+  groupChats: '?[]string'
+  scope: '!string'
+  agentRef: '!ref'
+  ownerEmail: '!string'
+  autoTasks: '!bool'
+  approvalMinutes: '!int'
+  directoryEmails: '?[]string'
+  rehearsalId: '?string'
+  rehearsalEmail: '?string'
+  rehearsalTask: '?string'
+  consoleUrl: '?string'
+  projectPush: '?{providerRef: !ref, connector: !string, baseUrl: !string, ownerRoleId: !int, ownerRole: !string, intervalSeconds: !int, gitCommits: !bool, promptChanges: !bool, directoryConnector: ?string, userPins: ?[]string}'
+
+ChatBridgeProjectSource:
+  providerRef: '!ref'
+  projectId: '!int'
+  repository: '!string'
+
+
+# Private card value. Identity is supplied by the verified Feishu event only.
+ChatBridgeDecision:
+  request: '!string'
+  decision: '!string'
+
+# Shared by the web UI and authenticated message transports. No UI text is a grant.
+ChatRepositoryPolicy:
+  providerRef: '!ref'
+  baseUrl: '!string'
+  connector: '!string'
+  aliases: '?[]{name: !string, system: !string}'
+  readers: '?[]string'
+
+ChatRepositoryHistory:
+  repository: '!string'
+  limit: '?int'
+
+ChatDeliveryRetry:
+  request: '!string'
+  attempt: '!string'
