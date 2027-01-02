@@ -64,8 +64,19 @@ func (m mention) indexKey() string {
 	return m.Kind + "/" + m.Scope + "/" + m.Name
 }
 
+type chatSubjectKey struct{}
+
+// WithChatSubject supplies a verified non-HTTP principal to the shared
+// composer. Identity is never taken from the text or model arguments.
+func WithChatSubject(ctx context.Context, subject permission.Subject) context.Context {
+	return context.WithValue(ctx, chatSubjectKey{}, subject)
+}
+
 func (ms *mentionSearch) access(r *http.Request) (context.Context, mentionKey) {
 	sub := subjectFrom(r, nil)
+	if principal, ok := r.Context().Value(chatSubjectKey{}).(permission.Subject); ok {
+		sub = &principal
+	}
 	raw, _ := json.Marshal(sub)
 	key := mentionKey{subject: string(raw), scheme: ms.d.sch.Generation()}
 	if ix, ok := ms.index.(ctxIndexMetaFace); ok && w6ctxFaceUsable(ms.index) {

@@ -58,16 +58,16 @@ func (a *chatAsk) parse(raw string) error {
 	return nil
 }
 
-func (s *Service) appendReply(sess *Session, turn int, reply, model, provider string, ask *chatAsk, intent *turnIntent, documentSet bool) {
+func (s *Service) appendReply(sess *Session, turn int, reply, model, provider string, ask *chatAsk, intent *turnIntent, documentSet bool) map[string]any {
 	if intent != nil && intent.receipted {
 		s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, map[string]any{"turn": turn, "reason": "completed"})
-		return
+		return nil
 	}
 	if ask != nil && len(ask.Questions) > 0 {
 		args, _ := json.Marshal(ask)
 		s.appendEvent(sess, schemelib.ChatEventTypeToolCall, map[string]any{"name": "ask_user_question", "channel": "chat", "turn": turn,
 			"callId": fmt.Sprintf("ask-%s-%d", sess.ID, turn), "arguments": string(args), "model": model, "provider": provider})
-		return
+		return nil
 	}
 	assistant := map[string]any{"content": []map[string]any{{schemelib.ChatBlockFieldType: schemelib.ChatBlockTypeText, schemelib.ChatBlockFieldText: reply}}, "model": model, "provider": provider}
 	intent.attach(assistant)
@@ -76,6 +76,7 @@ func (s *Service) appendReply(sess *Session, turn int, reply, model, provider st
 	}
 	s.appendEvent(sess, schemelib.ChatEventTypeAssistantMessage, assistant)
 	s.appendEvent(sess, schemelib.ChatEventTypeTurnEnd, map[string]any{"turn": turn, "reason": "completed"})
+	return assistant
 }
 
 // The transcript is the durable wait state, including after a process restart.

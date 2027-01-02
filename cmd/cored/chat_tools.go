@@ -30,6 +30,7 @@ type chatToolObjects interface {
 
 // coredChatTools 会话只读工具执行器（面缺席的 op Supports=false——schema 不下发）。
 type coredChatTools struct {
+	gitHistory    *historyPolicy
 	index         *contextidx.Index
 	runs          runtimestore.Store
 	events        *opslog.SQLiteStore
@@ -43,6 +44,8 @@ type coredChatTools struct {
 
 func (t *coredChatTools) Supports(name string) bool {
 	switch name {
+	case "repository.history":
+		return t.gitHistory != nil && t.objects != nil && t.secrets != nil
 	case "context.find":
 		return t.index != nil
 	case "run.read", "log.read":
@@ -72,6 +75,8 @@ func (t *coredChatTools) Run(ctx context.Context, name, arguments string) (strin
 		}
 	}
 	switch name {
+	case "repository.history":
+		return t.repositoryHistory(ctx, arguments)
 	case "context.find":
 		return t.contextFindAllowed(ctx, args, sessionchat.SearchGrants(ctx)), nil
 	case "run.read":
@@ -344,7 +349,7 @@ func toJSONString(v any) string {
 
 // assembleChatTools 会话只读工具执行面装配（configureChat 调用——face 缺席=对应 op 不下发）。
 func assembleChatTools(stores *coredStores) *coredChatTools {
-	return &coredChatTools{index: stores.ctxIndex, runs: stores.rtStore,
+	return &coredChatTools{gitHistory: loadHistoryPolicy(), index: stores.ctxIndex, runs: stores.rtStore,
 		events: stores.store, objects: stores.store2, secrets: stores.secrets}
 }
 

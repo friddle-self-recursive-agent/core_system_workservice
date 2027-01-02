@@ -1,5 +1,7 @@
 # Fio（friddle-self-recursive-agent）· Core System 运行实现
 
+[CoredBridge 接入指南](docs/coredbridge.md) · [飞书 ChatBridge](docs/chatbridge-feishu.md)
+
 Fio 用有版本的文档描述系统应该怎样工作，用 Scheme 定义对象、引用和校验规则，用 Workflow 组织执行与复验。这个仓库实现控制面服务 `cored`、命令行 `corectl`、控制台、运行引擎和连接器接口。
 
 假设要给每次发布增加一条要求，**审批通过后只能发布刚刚审过的源码**。设计文档说明约束，节点声明要交付的源码快照，迁移边把获批的快照交给发布节点。执行时还要核对派发与回执。下方的离线示例可以检查这条交接链。
