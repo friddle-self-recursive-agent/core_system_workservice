@@ -12,7 +12,7 @@ const path = run => '#/wf/' + encodeURIComponent(run.workflow) + '/r/' + run.run
 
 function matches(stage, run, plan) {
   return run?.involved === plan && stage.run === run.run &&
-    stage.workflow === 'Workflow/' + run.workflowScope + '/' + run.workflow;
+    stage.workflow === 'Workflow/' + (run.workflowScope || 'global') + '/' + run.workflow;
 }
 
 function narrative(trace) {
@@ -42,15 +42,16 @@ async function readArchive(api, run, findings) {
   const digest = /^evidence sha256=([0-9a-f]{64})$/.exec(row?.message || '')?.[1];
   if (!digest) return null;
   const doc = await getObject(api, 'AcceptanceDoc', 'global', 'acceptance-run' + run.run);
-  if (!doc) return null;
+  if (!doc) return { missing: true };
   const s = doc.spec;
-  if (doc.kind !== 'AcceptanceDoc' || s?.run !== run.run || s.workflow !== run.workflow ||
+  if (doc.kind !== 'AcceptanceDoc' || (doc.metadata?.scope && doc.metadata.scope !== 'global') ||
+      (doc.metadata?.name && doc.metadata.name !== 'acceptance-run' + run.run) || s?.run !== run.run || s.workflow !== run.workflow ||
       s.plan !== run.involved || typeof s.markdown !== 'string' || !s.markdown) return { mismatch: true };
   if (!globalThis.crypto?.subtle) return { unavailable: true };
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s.markdown));
   const actual = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
   if (digest !== actual) return { mismatch: true };
-  return { markdown: s.markdown, digest, synopsis: typeof s.synopsis === 'string' ? s.synopsis : '',
+  return { document: doc, markdown: s.markdown, digest, synopsis: typeof s.synopsis === 'string' ? s.synopsis : '',
     summary: typeof s.summary === 'string' ? s.summary : '', pages: Array.isArray(s.pages) ? s.pages : [] };
 }
 
@@ -81,7 +82,7 @@ function screenshotSrc(ref) {
   return '/v1/assets/' + rel.split('/').map(encodeURIComponent).join('/');
 }
 
-function screenshotGalleryHtml(refs, title = '') {
+export function screenshotGalleryHtml(refs, title = '') {
   const list = (Array.isArray(refs) ? refs : []).map(v => String(v || '').trim()).filter(Boolean);
   if (!list.length) return '';
   const figures = list.map((ref, i) => {
@@ -133,17 +134,18 @@ function normalizeDocPages(pages) {
   }));
 }
 
-function validAcceptanceDoc(doc, run, archive) {
-  if (!doc || doc.kind !== 'AcceptanceDoc') return false;
+function validEvidenceDoc(doc, run, archive, ref) {
+  if (!doc || doc.kind !== ref.kind || (doc.metadata?.scope && doc.metadata.scope !== ref.scope) ||
+      (doc.metadata?.name && doc.metadata.name !== ref.name)) return false;
   const s = doc.spec && typeof doc.spec === 'object' ? doc.spec : {};
   if (s.run != null && Number(s.run) !== Number(run.run)) return false;
-  if (s.plan && String(run.involved || '').startsWith('ChangePlan/') && s.plan !== run.involved) return false;
+  if (s.plan && s.plan !== run.involved) return false;
   if (s.workflow && run.workflow && s.workflow !== run.workflow) return false;
-  if (archive?.mismatch) return false;
+  if (doc.kind === 'AcceptanceDoc' && (archive?.mismatch || archive?.unavailable)) return false;
   return true;
 }
 
-async function readEvidenceDocs(api, run, trace, archive) {
+async function readEvidenceDocs(api, run, trace, archive, inlineArchive = false) {
   const artifacts = [...(trace?.artifacts || []), ...(trace?.run?.nodeArtifacts || [])];
   const refs = [];
   const seen = new Set();
@@ -160,19 +162,20 @@ async function readEvidenceDocs(api, run, trace, archive) {
   add('AcceptanceDoc', 'global', 'acceptance-run' + run.run);
   const docs = [];
   for (const ref of refs) {
-    if (ref.kind === 'AcceptanceDoc' && ref.name === 'acceptance-run' + run.run && archive?.mismatch) continue;
-    const doc = await getObject(api, ref.kind, ref.scope, ref.name);
-    if (!doc) continue;
-    if (doc.kind === 'AcceptanceDoc' && !validAcceptanceDoc(doc, run, archive)) continue;
-    if (doc.kind !== 'AcceptanceDoc' && doc.kind !== 'VerifyReport') continue;
+    const canonical = ref.kind === 'AcceptanceDoc' && ref.scope === 'global' && ref.name === 'acceptance-run' + run.run;
+    // Render the exact bytes that were checked, even if the document changes during the request.
+    const doc = canonical && archive ? archive.document : await getObject(api, ref.kind, ref.scope, ref.name);
+    if (!validEvidenceDoc(doc, run, archive, ref)) continue;
     const s = doc.spec && typeof doc.spec === 'object' ? doc.spec : {};
     const markdown = typeof s.markdown === 'string' && s.markdown.trim() ? s.markdown : '';
+    const counts = [['pages','页面'],['ok','通过'],['fail','未通过']].filter(([k]) => Number.isInteger(s.summary?.[k]))
+      .map(([k, label]) => tr(label) + ' ' + s.summary[k]).join(' · ');
     docs.push({
       kind: doc.kind,
       scope: ref.scope,
       name: ref.name,
-      synopsis: textOf(s.synopsis, s.summaryText, typeof s.summary === 'string' ? s.summary : ''),
-      markdown: archive?.markdown && ref.name === 'acceptance-run' + run.run ? '' : markdown,
+      synopsis: textOf(s.synopsis, s.summaryText, typeof s.summary === 'string' ? s.summary : counts),
+      markdown: canonical && archive?.markdown && !inlineArchive ? '' : markdown,
       pages: normalizeDocPages(s.pages),
       target: textOf(s.target, s.plan),
     });
@@ -265,7 +268,11 @@ export function acceptanceDocsHtml(docs) {
 }
 
 export async function readRunEvidenceDocs(api, trace) {
-  return readEvidenceDocs(api, trace?.run || {}, trace, null);
+  const run = trace?.run;
+  if (!run?.run) return [];
+  const findings = Array.isArray(run.verify?.findings) ? run.verify.findings.filter(Boolean) : [];
+  const archive = await readArchive(api, run, findings);
+  return readEvidenceDocs(api, run, trace, archive, true);
 }
 
 function evidenceSectionHtml(model) {

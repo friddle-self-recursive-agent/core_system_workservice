@@ -25,7 +25,7 @@ import { wfServiceSpawnAnchor } from './workflow-drawer.js';
 import { executionLocationHtml, executionSourceText, relatedRelease, repairFollowups, runSummaryHtml, workflowNodesHtml } from './workflow-run-detail.js';
 import { isTerminalRun, wfApiRows } from './workflow-parts.js';
 import { focusQuestionOrigin } from './question-origin.js';
-import { runAcceptanceIndexHtml } from './run-acceptance-index.js';
+import { runAcceptanceIndexHtml, runArtifactsHtml } from './run-acceptance-index.js';
 import { planReportHtml, readPlanRunReport, readRunEvidenceDocs, reportHeading } from './plan-run-report.js';
 const hashOf = () => (typeof location !== 'undefined' ? location.hash : '');
 import { runGrantedInLedger } from './approvals-model.js';
@@ -121,6 +121,18 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
       '<button type="button" class="btn btn-ghost btn-danger sm" data-gate-act="reject">' + esc(tr('驳回终止')) + '</button></div>';
   }
 
+  function showPublishedReports() {
+    const slot = shell.querySelector('[data-published-slot]');
+    if (slot && ctx.api?.request) {
+      if (!reportHost || reportStatus !== run.status) {
+        reportStatus = run.status;
+        reportHost = document.createElement('section');
+        slot.replaceWith(reportHost);
+        void mountWorkflowReports(reportHost, ctx, runNo);
+      } else slot.replaceWith(reportHost);
+    }
+  }
+
   function paint() {
     if (!current() || !run) return;
     // A poll must not collapse expanded messages or discard scroll positions in archived sessions.
@@ -131,22 +143,20 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const wf = String(run.workflow || name);
     const planRun = String(run.involved || '').startsWith('ChangePlan/');
     const backRun = '#/wf/' + encodeURIComponent(wf) + '/r/' + runNo;
-    if (reportPage && !planRun) {
+    if (reportPage) {
+      const plan = planRun && planReportHtml(planReport, true);
+      const notice = !planRun || plan || traceError ? '' : planReport === undefined ?
+        '<p>' + esc(tr('正在读取验收报告…')) + '</p>' :
+        '<p>' + esc(tr('未找到与本次运行匹配的验收计划')) + '</p><button class="btn btn-secondary" data-run-refresh>' +
+          esc(tr('重试')) + '</button>';
       shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
         esc(tr('返回运行')) + ' #' + runNo + '</a>' + runChatLink(run, runTrace) + '</div>' +
-        runAcceptanceIndexHtml(run, runTrace, traceError, acceptanceDocs);
+        '<div data-published-slot></div>' + notice +
+        (plan ? plan + runArtifactsHtml(run, runTrace, acceptanceDocs) : runAcceptanceIndexHtml(run, runTrace, traceError, acceptanceDocs));
+      showPublishedReports();
       for (const row of shell.querySelectorAll('[data-run-section]')) {
         if (open.has(row.dataset.runSection)) row.open = true;
       }
-      return;
-    }
-    if (reportPage) {
-      shell.innerHTML = '<div class="run-detail-toolbar"><a href="' + esc(backRun) + '">' +
-        esc(tr('返回运行')) + ' #' + runNo + '</a></div>' + (planReportHtml(planReport, true) ||
-        (planReport === undefined ? esc(tr('正在读取验收报告…')) :
-          '<p>' + esc(tr('未找到与本次运行匹配的验收计划')) + '</p><button class="btn btn-secondary" data-run-refresh>' +
-          esc(tr('重试')) + '</button>'));
-      if (open.has('plan-checks')) shell.querySelector('[data-run-section="plan-checks"]')?.setAttribute('open', '');
       const locate = shell.querySelector('[data-report-locate]');
       if (locate) {
         const dev = planReport.steps.find(s => s.kind === 'development');
@@ -170,7 +180,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     const config = (label, tab) => ({ label, attrs:'data-run-config="' + esc(JSON.stringify({ ...schemeTarget,tab })) + '"' });
     const menu = actionBar('run-actions', [
       ...runActionItems(run),
-      !planRun && {label:'验收报告',route:backRun.slice(2)+'?tab=acceptance'},
+      {label:'验收报告',route:backRun.slice(2)+'?tab=acceptance'},
       (run.metrics || run.llmSnapshots?.length) && {label:'耗时与用量',route:'metrics/workflows?wf=' + encodeURIComponent(wf) + '&run=' + runNo},
       config('查看工作流配置','scheme'), config('设计文档','design'),
       {label:'编辑工作流配置',route:objRoute('Workflow',schemeTarget.scope,wf)+'/edit',attrs:'data-run-config-editor'},
@@ -202,15 +212,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         events: [...new Map([...(runTrace.events || []).map((e) => [e.eventId, e]), ...earlierEvents]).values()],
         eventNextUntil: nextEventPage ?? runTrace.eventNextUntil,
       }, wfDecl, children, ctx.store, control ? '<div data-run-control>' + control + '</div>' : '', approvalActions());
-    const slot = shell.querySelector('[data-published-slot]');
-    if (slot && ctx.api?.request) {
-      if (!reportHost || reportStatus !== run.status) {
-        reportStatus = run.status;
-        reportHost = document.createElement('section');
-        slot.replaceWith(reportHost);
-        void mountWorkflowReports(reportHost, ctx, runNo);
-      } else slot.replaceWith(reportHost);
-    }
+    showPublishedReports();
     for (const placeholder of shell.querySelectorAll('[data-run-transcript]')) {
       const previous = transcripts.get(placeholder.dataset.runTranscript);
       if (previous) {
@@ -346,7 +348,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
     try {
       const result = await ctx.api.workflowRunTrace(runNo);
       if (!current()) return;
-      if (!result?.ok || !result.data?.run) {
+      if (!result?.ok || result.data?.run?.run !== runNo || result.data.run.workflow !== name) {
         if (reportPage && run) { traceError = true; planReport = null; paint(); }
         if (!run) showUnavailable(tr('运行留痕暂不可读'));
         return;
@@ -360,7 +362,11 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         paint();
       });
       // Optional failure and verification fields may disappear after a retry.
-      if (run?.status !== runTrace.run.status) run = null;
+      if (run?.status !== runTrace.run.status) {
+        run = null;
+        planReport = undefined;
+        acceptanceDocs = [];
+      }
       run = { ...run, ...runTrace.run };
       paint();
       if (String(run.involved || '').startsWith('ChangePlan/')) {
@@ -368,7 +374,7 @@ function runScreen(el, ctx, name, no, exactRun, fromArchive) {
         if (!current() || snapshot !== runTrace) return;
         planReport = model;
         paint();
-        if (reportPage) return;
+        if (reportPage && model?.verification?.trace?.run?.run === runNo) return;
       }
       if (reportPage) {
         const docs = await readRunEvidenceDocs(ctx.api, snapshot).catch(() => []);
