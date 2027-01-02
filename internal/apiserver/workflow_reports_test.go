@@ -97,3 +97,45 @@ spec:
 		}
 	}
 }
+
+func TestStandaloneStageReport(t *testing.T) {
+	sch, err := scheme.Load([]byte(`apiVersion: core/v1
+kind: Scheme
+metadata: {name: test, scope: builtin}
+spec:
+  version: core/v1
+  kinds:
+    - {kind: Report, storage: global/reports/<name>.yaml}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := repository.OpenSQLite(filepath.Join(t.TempDir(), "docs.db"), sch, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	emit := StandaloneRunReporter(repo)
+	run := workflow.RunRecord{Run: 14, Workflow: "demo", WorkflowScope: "global", Involved: "Task/shop/private-text", Status: workflow.RunSuspended}
+	emit(run)
+	run.Status = workflow.RunConverged
+	emit(run)
+	emit(run)
+	run.Run = 15
+	run.Status = workflow.RunFailed
+	emit(run)
+	run.Run = 16
+	run.Involved = "ChangePlan/shop/sample"
+	emit(run)
+	rows, err := repo.List(report.WithWriteAccess(t.Context()), report.Kind, "global")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows %d %v", len(rows), err)
+	}
+	for _, row := range rows {
+		s, ok := report.Parse(row.Content)
+		if !ok || s.Type != report.TypeStage || s.System != "shop" || s.Verdict != "" || strings.Contains(string(row.Content), "private-text") ||
+			map[int64]string{14: workflow.RunConverged, 15: workflow.RunFailed}[s.Run] != s.Outcome {
+			t.Fatal(s)
+		}
+	}
+}

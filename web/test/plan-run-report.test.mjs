@@ -167,4 +167,9 @@ test('digest-only receipts are shown honestly instead of as opaque evidence', as
   assert.match(html, /验收器只返回了证据摘要/);
   assert.match(html, /未提供可读验收报告或浏览器截图/);
   assert.match(html, /bbbbbbbbbbbb/);
+  trace.run.verify.findings[0].evidence = 'YAML audit 123';
+  const detailed = planReportHtml(await readPlanRunReport(api, trace), true);
+  assert.match(detailed, /YAML audit 123/);
+  assert.match(detailed, /bbbbbbbbbbbb/);
+  assert.doesNotMatch(detailed, /只返回了证据摘要|未提供可读验收报告|暂无可读取的验收报告原文/);
 });

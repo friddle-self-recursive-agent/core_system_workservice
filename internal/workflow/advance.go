@@ -27,6 +27,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 )
 
@@ -626,7 +627,23 @@ func (r *RunLog) Advance() int {
 	r.grantOutcomeSweepLocked(&escQ, &touched) // 授权记忆结局账回写（issue #293——grant 放行 run 终态回写，连败失效+Escalate）
 	r.runBatchSweepLocked(&rbQ)                // 每 10 条终态批量扫描（runbatch.go——circuitSweepLocked 同点、同锁）
 	r.collectApprovalNeededLocked(&needQ)
+	var finished []RunRecord
+	if r.opts.OnTerminal != nil {
+		for i := range r.ring {
+			run := &r.ring[i]
+			if !IsTerminalRunStatus(run.Status) || run.reportedTerminal == run.Status {
+				continue
+			}
+			run.reportedTerminal = run.Status
+			snapshot := *run
+			snapshot.NodeArtifacts = slices.Clone(run.NodeArtifacts)
+			finished = append(finished, snapshot)
+		}
+	}
 	r.mu.Unlock()
+	for _, run := range finished {
+		r.opts.OnTerminal(run)
+	}
 	// 每 10 条 run 终态批量上报（锁外——OnRunBatch 装配层发布 RunBatchDone，不阻塞订阅主干）。
 	if r.opts.OnRunBatch != nil {
 		for _, n := range rbQ {

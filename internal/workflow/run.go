@@ -217,7 +217,8 @@ const ReconcileWorkflow = "core-workflow"
 // RunRecord 一条对账 run 投影（触发面→workflow 域的执行留痕；观测面非账本，
 // 账本=event_log 归档，ops-log.md §2）。
 type RunRecord struct {
-	RunRequest *RunRequest `json:"runRequest,omitempty"`
+	reportedTerminal string      // transient, terminal rows restored from storage are already observed
+	RunRequest       *RunRequest `json:"runRequest,omitempty"`
 	// Retain the engine's wait state while the public status is paused.
 	operatorPaused  bool
 	heldLanding     string
@@ -430,6 +431,8 @@ type ResumeSink interface {
 
 // RunOptions run 投影环可调项（零值可用）。
 type RunOptions struct {
+	// OnTerminal observes individual completed runs after unlocking, independently of batch events.
+	OnTerminal func(RunRecord)
 	// RunsRemoved is called after a successful commit, outside RunLog.mu.
 	// IDs are unique and never reused. The callback must not wait for workers.
 	RunsRemoved func(map[int64]bool)
@@ -786,6 +789,9 @@ func NewRunLog(opts *RunOptions) *RunLog {
 			maxSeq := int64(0)
 			for i, row := range rows {
 				runs[i] = runFromRow(row)
+				if IsTerminalRunStatus(runs[i].Status) {
+					runs[i].reportedTerminal = runs[i].Status
+				}
 				if row.Run > maxSeq {
 					maxSeq = row.Run
 				}
