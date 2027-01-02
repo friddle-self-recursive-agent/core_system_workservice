@@ -281,9 +281,10 @@ function evidenceSectionHtml(model) {
   const parts = [];
   if (docs.length) {
     parts.push(acceptanceDocsHtml(docs));
-  } else if (!model.archive?.markdown) {
+  } else if (!model.archive?.markdown && !model.findings.some(f =>
+    (typeof f.evidence === 'string' && f.evidence.trim()) || (Array.isArray(f.screenshots) && f.screenshots.length))) {
     parts.push('<p class="small plan-evidence-empty">' +
-      esc(tr('本轮验收未提供可读验收报告或浏览器截图；以下仅列出验收器回执与原始会话入口。')) + '</p>');
+      esc(tr('本轮验收未提供可读验收报告或浏览器截图。')) + '</p>');
   }
   if (raw) parts.push(raw);
   return parts.join('');
@@ -355,7 +356,7 @@ function checkHtml(f) {
     details.push(screenshotGalleryHtml(f.screenshots, f.rule ? String(f.rule) : ''));
   }
   if (digest) {
-    details.push('<div class="small faint">' + esc(tr('验收器只返回了证据摘要，未附可读文字或截图')) +
+    details.push('<div class="small faint">' + esc(tr(details.length ? '证据摘要' : '验收器只返回了证据摘要，未附可读文字或截图')) +
       ' <details class="plan-digest"><summary class="mono">' + esc(digest.slice(0, 12)) + '…</summary><code>' + esc(digest) + '</code></details></div>');
   } else if (message) {
     details.push('<div class="small">' + esc(message) + '</div>');
@@ -393,5 +394,5 @@ export function planReportHtml(model, full = false) {
     esc(tr('下载 Markdown')) + '</button></header><div class="chat-md">' + renderMarkdown(archive.markdown) + '</div></article>' :
     '<p class="small">' + esc(tr(archive?.mismatch ? '报告与本轮验收回执不一致，已隐藏原文' :
       archive?.unavailable ? '浏览器无法校验报告摘要' : '暂无可读取的验收报告原文')) + '</p>';
-  return head + evidence + list + body;
+  return head + evidence + list + (archive?.markdown || archive?.mismatch || archive?.unavailable || !findings.length ? body : '');
 }

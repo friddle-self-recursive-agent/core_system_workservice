@@ -1,6 +1,9 @@
 package apiserver
 
 import (
+	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +13,31 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/report"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workflow"
 )
+
+// StandaloneRunReporter records only the workflow outcome. An AcceptanceReport
+// requires its own independent evidence and remains owned by lifecycle.
+func StandaloneRunReporter(repo report.Writer) func(workflow.RunRecord) {
+	return func(run workflow.RunRecord) {
+		if run.Run < 1 || run.Workflow == "" || !workflow.IsTerminalRunStatus(run.Status) || run.HasReviewedInputs() || strings.HasPrefix(run.Involved, "ChangePlan/") || (run.RunRequest != nil && run.RunRequest.Stage != "") {
+			return
+		}
+		scope, system := runScopeSystem(run)
+		label := "执行失败"
+		switch run.Status {
+		case workflow.RunConverged, "done", "ok", "success":
+			label = "已完成"
+		case "canceled", "cancelled":
+			label = "已取消"
+		}
+		// No prompts, session contents, artifact names or user-supplied notes
+		// belong in the globally indexed summary.
+		spec := report.Spec{Type: report.TypeStage, System: system, Target: "Workflow/" + scope + "/" + run.Workflow, Run: run.Run, Stage: "workflow", Action: "run:terminal", Outcome: run.Status,
+			Summary: fmt.Sprintf("工作流 #%d %s，记录了 %d 份节点产物。", run.Run, label, len(run.NodeArtifacts))}
+		if _, err := report.Record(report.WithWriteAccess(context.Background()), repo, spec); err != nil {
+			log.Printf("workflow #%d stage report: %v", run.Run, err)
+		}
+	}
+}
 
 // Read only published reports. A completed run, a log line and a report
 // are different things. In particular, a BugReport need not have a ticket.

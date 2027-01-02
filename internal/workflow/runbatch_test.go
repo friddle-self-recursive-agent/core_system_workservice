@@ -114,3 +114,23 @@ func TestRunBatchNilHookZeroSweep(t *testing.T) {
 		t.Fatalf("nil 钩子不应累计终态计数，got %d", r.runBatchTerminals)
 	}
 }
+
+func TestSingleTerminalNotice(t *testing.T) {
+	var r *RunLog
+	var notices []int64
+	r = NewRunLog(&RunOptions{OnTerminal: func(run RunRecord) {
+		if _, ok := r.RunOf(run.Run); !ok {
+			t.Fatal("missing terminal run")
+		}
+		notices = append(notices, run.Run)
+	}})
+	first := acceptRun(t, r, 1)
+	second := acceptRun(t, r, 2)
+	r.ring[findRing(r, first)].Status = RunConverged
+	r.ring[findRing(r, second)].Status = RunFailed
+	r.Advance()
+	r.Advance()
+	if len(notices) != 2 || notices[0] != first || notices[1] != second || r.runBatchTerminals != 0 {
+		t.Fatal(notices, r.runBatchTerminals)
+	}
+}
