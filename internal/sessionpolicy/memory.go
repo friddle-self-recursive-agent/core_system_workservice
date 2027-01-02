@@ -20,16 +20,33 @@ func (e Effective) Partition(scope, work, repo string) string {
 	return fmt.Sprintf("memory/%x", sha256.Sum256([]byte(strings.Join([]string{scope, work, repo, e.MemoryRef}, "\x00"))))
 }
 
+type FactSource struct {
+	Offset int    `json:"offset"`
+	Ref    string `json:"ref"`
+	Seq    int    `json:"seq"`
+	Hash   string `json:"hash"`
+}
+
 type Usage struct {
-	Paths     []graphiti.Path `json:"paths,omitempty"`
-	Degraded  bool            `json:"degraded,omitempty"`
-	Reference string          `json:"ref,omitempty"`
-	History   int             `json:"history"`
-	Lessons   int             `json:"lessons"`
-	Cache     string          `json:"cache,omitempty"`
-	Sources   []string        `json:"sources,omitempty"`
-	Chars     int             `json:"chars"`
-	Warning   string          `json:"warning,omitempty"`
+	GraphHashes    map[string]string `json:"graphHashes,omitempty"`
+	PrivateSources []FactSource      `json:"privateSources,omitempty"`
+	Paths          []graphiti.Path   `json:"paths,omitempty"`
+	Degraded       bool              `json:"degraded,omitempty"`
+	Reference      string            `json:"ref,omitempty"`
+	History        int               `json:"history"`
+	Lessons        int               `json:"lessons"`
+	Cache          string            `json:"cache,omitempty"`
+	Sources        []string          `json:"sources,omitempty"`
+	Chars          int               `json:"chars"`
+	Warning        string            `json:"warning,omitempty"`
+}
+
+// Only a projected reader may resolve cross-node reviews. Ordinary read
+// paths never expose a promoted row without checking its current evidence.
+const PromotionPrefix = "work-event/graphiti/"
+
+type ReviewReader interface {
+	ReviewedLessons(context.Context, repository.SessionWriteback) (refs []string, ok bool)
 }
 type Ledger interface {
 	MemoryRows(context.Context, string, int) ([]repository.SessionWriteback, error)
@@ -94,6 +111,21 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 				if m.Uses(GraphitiSource) && (at.After(now) || r.Mode != "work-memory" || r.Verdict != "done") {
 					continue
 				}
+				if strings.HasPrefix(r.Note, PromotionPrefix) {
+					review, ok := src.(ReviewReader)
+					if !ok || !pinned || !m.Uses(GraphitiSource) {
+						continue
+					}
+					refs, ok := review.ReviewedLessons(ctx, r)
+					if !ok {
+						continue
+					}
+					for _, ref := range refs {
+						if pins[ref] != "" {
+							favored = append(favored, ref)
+						}
+					}
+				}
 				for _, lesson := range r.Lessons {
 					if !seen[lesson] && u.Lessons < m.MaxLessons && add(lesson) {
 						u.Lessons++
@@ -141,6 +173,9 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 			} else {
 				pack = contextidx.AssembleRanked(ix, queryTags, allowed, k, favored)
 			}
+			if graph {
+				u.GraphHashes = map[string]string{}
+			}
 			u.Cache = pack.CacheWhy
 			if pack.GeneratedAt.Before(cutoff) {
 				u.Cache = "expired"
@@ -157,6 +192,9 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 						return
 					}
 					if !seen[ref] && add(line) {
+						if graph {
+							u.GraphHashes[ref] = pack.GraphHashes[ref]
+						}
 						u.Sources = append(u.Sources, ref)
 						seen[ref] = true
 					}
@@ -189,6 +227,7 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 					if len([]rune(line))+1 <= m.MaxChars-u.Chars && add(line) {
 						seen[p.Ref] = true
 						u.Sources = append(u.Sources, p.Ref)
+						u.GraphHashes[p.Ref] = pack.GraphHashes[p.Ref]
 						u.Paths = append(u.Paths, p)
 					}
 				}

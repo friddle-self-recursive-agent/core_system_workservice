@@ -113,6 +113,11 @@ func registerContextRoutes(d *deps, mux *http.ServeMux) {
 	mentions := newMentionSearch(d, ctxIdx)
 	if d.o.chat != nil {
 		d.o.chat.Composer = mentions.resolve
+		designs := d.o.designDocs
+		if bundle, ok := designs.(bundledDesignDocs); ok {
+			designs = bundle.DesignDocs
+		}
+		d.o.chat.DesignTimeline, _ = designs.(contextidx.DesignTimeline)
 	}
 	// 索引投影面：GET /v1/context/index?scope=&tagType= → {count, docs:[{kind,scope,name,
 	// title,importance,tags[],stale?}]}。scope=前缀同域过滤（段边界）；tagType=该类型有打标的

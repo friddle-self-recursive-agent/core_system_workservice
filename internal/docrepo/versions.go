@@ -101,3 +101,71 @@ func (s *Set) Previous(ctx context.Context, doc *Doc) (*Doc, error) {
 	}
 	return s.ReadVersion(doc.Repo, doc.Path, prev)
 }
+
+// VersionAt follows the first-parent history of the registered path, including
+// deletions. The time is the committer's clock on this branch, never the author
+// date or the time a new index happened to be built.
+func (s *Set) VersionAt(ctx context.Context, repo, path string, cut time.Time) (*Doc, time.Time, error) {
+	var zero time.Time
+	if cut.IsZero() || repo == BuiltinRepo {
+		return nil, zero, ErrInvalid
+	}
+	r, ok := s.repo(repo)
+	if !ok {
+		return nil, zero, ErrNoRepo
+	}
+	if err := validatePath(repo, path); err != nil {
+		return nil, zero, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := headBlob(r.Root, path); err != nil {
+		return nil, zero, ErrNotFound
+	}
+	line, err := r0gitCtx(ctx, r.Root, "--literal-pathspecs", "log", "--first-parent", "-1", "--format=%H%x00%cI", "--until="+cut.UTC().Format(time.RFC3339), "HEAD", "--", path)
+	if err != nil {
+		return nil, zero, ErrGit
+	}
+	if line == "" {
+		shallow, err := r0gitCtx(ctx, r.Root, "rev-parse", "--is-shallow-repository")
+		if err != nil || shallow != "false" {
+			return nil, zero, ErrGit
+		}
+		return nil, zero, nil
+	}
+	commit, raw, ok := strings.Cut(line, "\x00")
+	at, err := time.Parse(time.RFC3339, raw)
+	if !ok || err != nil || at.After(cut) {
+		return nil, zero, ErrGit
+	}
+	entry, err := r0gitCtx(ctx, r.Root, "--literal-pathspecs", "ls-tree", "-l", commit, "--", path)
+	if err != nil {
+		return nil, zero, ErrGit
+	}
+	if entry == "" {
+		return nil, zero, nil
+	}
+	fields := strings.Fields(entry)
+	if len(fields) < 5 || fields[1] != "blob" || !strings.HasPrefix(fields[0], "100") {
+		return nil, zero, ErrGit
+	}
+	size, err := strconv.Atoi(fields[3])
+	if err != nil || size < 1 || size > 4<<20 {
+		return nil, zero, ErrInvalid
+	}
+	blob := fields[2]
+	content, err := r0gitBytes(r.Root, "cat-file", "blob", blob)
+	if err != nil || len(content) != size {
+		return nil, zero, ErrGit
+	}
+	return &Doc{Repo: repo, Path: path, Sha: blob, Content: content, ContentStr: string(content), Bytes: size, LastCommit: &Commit{Sha: commit, At: at}}, at, nil
+}
+
+// DesignVersionAt exposes just the data required for a temporal projection.
+func (s *Set) DesignVersionAt(ctx context.Context, repo, path string, cut time.Time) ([]byte, string, time.Time, error) {
+	doc, at, err := s.VersionAt(ctx, repo, path, cut)
+	if err != nil || doc == nil {
+		return nil, "", time.Time{}, err
+	}
+	return doc.Content, doc.Sha, at, nil
+}

@@ -467,7 +467,11 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 	if asm, ok := r.context.(*agentCtxAssembler); ok {
 		ix = asm.ix
 	}
-	recalled, usage := e.RecallPinnedWorker(ctx, r.repo, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now(), hashes)
+	var reader sessionpolicy.Reader = r.repo
+	if ledger, ok := r.repo.(sessionpolicy.Ledger); ok && e.Memory.Uses(sessionpolicy.GraphitiSource) && run.Delivery != nil && r.library != nil {
+		reader = &graphWorkerMemory{Reader: r.repo, Ledger: ledger, lib: r.library, run: run, memory: e.MemoryRef, hashes: hashes}
+	}
+	recalled, usage := e.RecallPinnedWorker(ctx, reader, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now(), hashes)
 	providers := make(map[string]int64)
 	for ref, rev := range e.Versions {
 		if strings.HasPrefix(ref, schemelib.KindProvider+"/") {

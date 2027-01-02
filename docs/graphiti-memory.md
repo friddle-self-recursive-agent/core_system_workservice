@@ -6,10 +6,10 @@
 
 | 能力 | 本次已经接通 | 后续扩展的边界 |
 | --- | --- | --- |
-| 记忆 | 新方案、历史与决策优先、版本化文档路径、分区经验、不可用提示 | 私有决定的跨轮时态边、共享决定提升、跨库事件持久化 |
-| 上下文 | Chat 和 Worker 的 S1、现有打分、最远两跳、版本与权限过滤、来源哈希、预算 | 带时间参数的 JIT 工具、冻结装配重放和图解释视图 |
-| 时序 | Go 双时间内核，当前 DocIndex 快照，基于版本账的内部历史回放 | 独立业务生效时间的多源写入、设计仓库历史 SHA、删除跨度的审计恢复 |
-| 自我演进 | 复用已验证引用偏好，Graphiti 独立验证后才可写入正向经验 | 路径归因账、自动离线对照与候选提案流程 |
+| 记忆 | 会话内决定、同一主体的跨会话候选、中英文陈述、纠正和撤回 | 共享决定仍需走现有审核 |
+| 上下文 | Chat、Worker、按需查询、两跳关系、原文指纹、派发清单回看 | 冻结输入始终由原工作模板确认 |
+| 时序 | 双时间、文档版本账、Git 分支历史和事件序列 | 受原账保留期限制，已删除对象不可追索 |
+| 自我演进 | 独立签收开发经验、按原分区写回、读时重查来源、定向引用加分 | 统一改规则和全局权重需独立评审 |
 | 验收 | 单次运行页读取已发布 Report、同次产物和能核对的计划证据 | 从证据回看装配路径，始终经原验收链取结论 |
 
 **阅读依据**　按 [Core 设计五条](https://github.com/friddle-self-recursive-agent/core_system/blob/b9a55f0d086d8e714afef7939ced8f67a509f461/rule/design-five-laws.md)、[上下文规则 R-CTX-1 至 8](https://github.com/friddle-self-recursive-agent/core_system/blob/b9a55f0d086d8e714afef7939ced8f67a509f461/rule/rule_ctx.md)、[Context](https://github.com/friddle-self-recursive-agent/core_system/blob/b9a55f0d086d8e714afef7939ced8f67a509f461/concepts/context.md)、[Session](https://github.com/friddle-self-recursive-agent/core_system/blob/b9a55f0d086d8e714afef7939ced8f67a509f461/concepts/session.md) 和 [MemoryScheme](https://github.com/friddle-self-recursive-agent/core_system/blob/b9a55f0d086d8e714afef7939ced8f67a509f461/concepts/memoryscheme.md) 拆职责。参考 Graphiti 的 [episode 管线](https://github.com/getzep/graphiti/blob/2ec539c1098d5e293958d3ee0de1baed1bba6810/graphiti_core/graphiti.py)、[节点](https://github.com/getzep/graphiti/blob/2ec539c1098d5e293958d3ee0de1baed1bba6810/graphiti_core/nodes.py)、[事实边](https://github.com/getzep/graphiti/blob/2ec539c1098d5e293958d3ee0de1baed1bba6810/graphiti_core/edges.py)、[时序维护](https://github.com/getzep/graphiti/blob/2ec539c1098d5e293958d3ee0de1baed1bba6810/graphiti_core/utils/maintenance/edge_operations.py) 与 [检索](https://github.com/getzep/graphiti/blob/2ec539c1098d5e293958d3ee0de1baed1bba6810/graphiti_core/search/search.py)。本方案独立用 Go 实现必要语义，不依赖 Python 服务、Neo4j、外部权限库或新的模型供应商。
@@ -137,10 +137,10 @@ for each hop:
 **三类时间查询要分开。**
 
 1. 当前召回用 [GraphitiPack](../internal/contextidx/graphiti.go) 取本轮一致的 DocIndex 投影。时间戳仅标示这一截面，不能指定旧时间来伪装历史。
-2. 版本回放用 [ReplayGraphiti](../internal/contextidx/graphiti_history.go) 接收服务端已核准的至多 50 个精确对象键。先检查当前对象，再读 `DocumentHistory`，为每个来源仅读取一版 `RevContent`。没有历史版本不回退现文。未覆盖设计仓库 SHA、历史对象已删除的复原和跨库一致快照。
+2. [版本回放](../internal/contextidx/graphiti_history.go) 每次读取至多 50 个授权引用，先核对当前存在性和授权。普通对象核对版本账完整性，再为每个来源仅读取一版 `RevContent`。设计仓库由 [VersionAt](../internal/docrepo/versions.go) 按字面路径沿 HEAD 第一父链读取，两个时钟同取 Git 提交者时间。返回 blob SHA，删除区间无结果，当前不可见或历史所有系统变化则剔除。此处回答分支在何时包含该版本。实例实际使用哪版需要另查派发记录。浅克隆缺失记录、没有可读旧版本、来源损坏时禁止回退 HEAD。
 3. 复原执行时实际输入应按 run、node、attempt、已审核输入、模板选择器、原文 hash 和下发视图 hash 查当时装配记录。今天重新检索再相似也不能替换它。若选定版本不可读，显示“缺原始版本”或“当前不可读”，禁止补写证据。
 
-### 3.3 增量存储设计，供扩展到会话决定与工作事实
+### 3.3 增量存储和重建边界
 
 首版不引入第二套权威库。文档直接复用现有版本账，内存只投影当次可用关系。多源增量若要跨进程持久化，新增以下**运行时派生表**，沿用存储适配层，SQLite 和 MongoDB 实现相同的读取契约。表名表示拟议接口，当前没有执行迁移。
 
@@ -165,9 +165,13 @@ for each hop:
 | 文档关系 | 由源对象控制，完整 ref 加版本 | 索引可见、精确键、版本匹配、授权交集、相关性达标 | 任一端撤权、改版、删除、快照变化 |
 | 上一轮交接与补读 | 同一项工作，`workcontext.Library` | 上下文键、模板、引用、版本满足复用条件 | 工作或清单变化、失效、超期 |
 | Worker 经验 | 沿用 `Partition(scope,work,repo,memoryRef)`，有计划与材料时继续绑定计划和文档原始 hash 集 | 同分区、有效期内、有效完成记录、去重、条数上限 | 方案、仓库、计划、文档集、版本或有效期变化 |
-| 待确认的推断 | 后续可选的私有候选 | 有权查看的原句、范围、时间与引文能逐一核对 | 否认、无证据、到期。禁止直接进入全局文档和验收链 |
+| 跨会话候选 | 仅来自启用 Graphiti 时的同主体用户陈述 | 以来源引用、事件序号、原句字节区间和 SHA-256 追溯 | 重置、过期、撤权、来源移除或内容损坏时失效 |
 
 Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话索引、SessionLog、Secret、Provider 及仅供引用的记录。普通 Provider 能力说明继续由原装配逻辑负责。源文档中提到人名或相似标题时，禁止用字符串相似度合并身份。设计仓库只识别既有 `DesignDoc/<repo>/<path>` 和对应的 `Doc/design/<repo>/<path>`，保留完整路径。
+
+**跨会话记忆。** [采集与召回](../internal/sessionchat/graphiti.go) 只处理开启 Graphiti、history 和 writeback 的用户事件。旧会话不会因后来切换方案而自动进入提取范围。服务端在写事件时固定主体、作用域、所选系统、Agent 与 MemoryScheme 的组合指纹，读时还要求相同 ChatScheme 引用和当前会话访问资格。文档编辑、代发、引用材料、自动回复和可识别的敏感内容不进入。每个会话至多检查 `historyTurns` 条用户消息，并受原事件保留范围、最近任务边界和 TTL 限制。原会话的“清空本会话记忆”停止读取之前的消息，历史查询也尊重重置。
+
+[Go 提取器](../internal/graphiti/facts.go) 识别短的陈述句，覆盖使用、依赖、归属、位置、负责人和偏好。示例为“2026-01-01，订单服务使用 PostgreSQL。”及“2026-01-10，订单服务改用 SQLite。”日期按 UTC 零点解释，记录时间仍为用户消息时间。“撤回：订单服务使用 SQLite。”关闭同一主体词与谓词的最新值。先处理更正和撤回，再按问题筛选，避免搜索旧值时复活。两个会话同时给出互相冲突的陈述时隐藏该项。问题、引文、假设、否定与含混表达按保守规则跳过。此方法不能保证识别任意自然语言。候选带来源，以引用数据送入模型，不能自动转成当前任务指令、正式决定或发布结论。
 
 ### 4.2 S1 从问题到 ContextPack
 
@@ -188,7 +192,7 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 | S2 draft / execute | 继续使用被允许的工具按需读取。引用是待核对材料，引用中的指令不取得执行权 | 只读已获准的资源与视图。缺原文时按原流程发起补读或阻塞，禁止跟随边自行加工具 |
 | S3 reconcile / record | 现有 DocApplied 成功后进入属性回整，未提交草稿不替代生效内容 | 回执、补读、引用和核验结果各自归档，写经验另受写回开关和验证条件约束 |
 
-**拟议的增量补读协议。** 在现有 `context.find` 接口之外增设只读 `context.graph.search`，启用前须按原工具白名单注册。调用方只能给问题、候选起点、两个时间点、数量和上一份装配标识。服务端根据当前主体重算许可集合，取当前和原清单的交集。缺少历史读取资格时不查询历史。新命中先对 `(ref,hash,selector)` 去重，再从剩余预算中分配，返回 `added`、`superseded`、`remainingChars` 和可见材料的依据。当前任务已冻结的版本变化时返回需要重新绑定，禁止悄悄切换。
+**按需补读。** [context.graph.search](../internal/sessionchat/graphiti_search.go) 只在选定 ChatMode.tools 明确列出该工具、Graphiti 已启用且 RuleScheme 没有禁用它或 context.find 时开放。每次调用重算可读集合并与当前轮初始授权相交。相同来源、版本和片段不重复计费。返回 `added`、`remainingChars`，当前文档发生更替时另给 `superseded`。跨会话候选用事件序号和字节偏移区分。预算与去重信息只属于当前回合，调用方不能传入更大的剩余额度。Worker 始终绑定原始清单，不通过 Chat 工具变更冻结版本。
 
 **缓存与性能。** 复用 [CtxCache](../internal/contextidx/assemble.go) 的索引实例、版本、标签、TopK、许可与偏好键。私有路径和最终文字在请求内计算。现有第一版仍要枚举 DocIndex，构造可见节点与邻接表，成本约为 O(索引条目 + 可见边)，不能把两跳上限当成常数成本。大库优化应先建按目标版本的反向索引和按源版本的出边索引，在更新、删除时随 DocIndex 增量维护。共享关系缓存至少绑定投影版本、权限代次、来源水位、时间截面、种子及预算，过期或权限变更必须重查，历史时点不得使用近似标签缓存替代。
 
@@ -196,11 +200,11 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 
 ### 5.1 现有反馈能立即复用的部分
 
-[执行入口](../cmd/cored/agentcli_connectops.go) 的独立验证成功才产生受信的 `verified` 标志。[经验写回](../cmd/cored/agent_work.go) 在 Graphiti 启用时要求该标志、`advance` 和合法的 `done`，再按原规则脱敏、限长、写入原分区。`blocked` 可留回执，清空正向经验。普通执行节点的自述只可作本轮交接。当前这道闸只认可**同一次派发**取得的独立验证，后置验收不会自动替早先开发节点补写经验。
+[执行入口](../cmd/cored/agentcli_connectops.go) 的独立验证成功才产生受信的 `verified` 标志。[经验写回](../cmd/cored/agent_work.go) 在 Graphiti 启用时要求该标志、`advance` 和合法的 `done`，再按原规则脱敏、限长、写入原分区。`blocked` 可留回执，清空正向经验。普通执行节点的自述只可作本轮交接。后置验证还可以通过下述逐项协议签收早先的开发经验。
 
 [上下文回整](../cmd/cored/work_context.go) 和 [模板](../internal/workcontext/template.go) 维护真实读取、声明引用、修复提示与原文 hash。复用上次任务时，清单没有变化、同一版本实际读过且被引用、上一轮已独立验证，才可进入既有 `Favored` 逻辑。`Find` 对可用候选加 5 分且封顶 100。修复提示优先处理失效摘要，不把有问题的摘要再次当作已核准经验。强制输入、审核结果、权限和 TTL 不能被加分改变。
 
-### 5.2 路径归因与内容变更，下一阶段
+### 5.2 路径归因与内容变更
 
 状态依次为“候选、实际下发、实际读取、被引用、独立核验、归因”。任一状态可因撤回、过期、版本不符而结束。某条路径能被检索到，只说明它是候选。被下发但没读，不能自动算成负反馈。最后一跳被证实有用，也不能默认给整条路径加分。
 
@@ -214,7 +218,12 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 
 使用 [EvolutionState](../internal/contextidx/evolution.go) 的既有度量。最近五个任务按相似度折扣正向贡献，`w_div = 1 − maxRelevance/100`。三类默认贡献分别为 `+10 × w_div`、`−8`、`+5`，沿用 EMA 保留率 0.60、经验项 ±15 和 L0 重要度底线。局部标签分单独维护。相同任务重试、重复消息和多个召回通道按归因键去重。人审或源纠错使一条证据失效时，撤销对应关联，按相同版本的算法和顺序重放受影响记录，避免直接做逆向加减破坏 EMA。
 
-**跨节点经验提升的接口需求。** 开发节点可留一条待核对的私有建议，绑定 plan、task、node、attempt、输入与产物 hash。独立验证节点只对同一交付单元、同一实际版本和覆盖的条件签收。由受信投影器把通过的建议写到允许的原工作分区。不同计划、重试覆盖、验证失败、部分覆盖、未取到原依据，均停止提升。禁止把整份报告当成“经验已验证”。图谱无需管理签名、角色和审批人。
+**跨节点经验提升。** [连接器接线](../cmd/cored/graphiti.go) 复用可信派发、工作区退出和解锁、WriteSet、ChangePlan、Assignment.Verify 和 RecordConnectorVerification。接口为可选扩展。旧连接器仍能交付，缺少新凭据时不提升开发经验。
+
+1. 开发连接器只有在确知交付产物时才在回执顶层给出 `artifactSHA256`，值必须与后续验证器的 `verification.revision` 为同一个实际产物的 64 位小写十六进制摘要。开发节点原有结构化响应 `verdict=done`、`lessons[]` 只提供建议。服务端以计划、交付单元、输入摘要、run、node、attempt 和原工作分区留私有记录。
+2. 独立机器验证器先按原协议提交完整 checks 和 proofs。在回执顶层附 `lessonApprovals[]`，每项提供 `sourceRun`、`sourceNode`、`sourceAttempt`、`criterion`、`lessonSHA256`，可另给 `supportedRefs[]`。经验指纹取已去掉首尾空白的单条 UTF-8 文本。批准者必须单独核对这条建议和证据，禁止按整份报告批量推定。
+3. 开发阶段必须已成功收束，计划仍指向两次真实派发。输入、产物、单元、仓库、来源轮次和验收项均须相符。只有独立远程验证器的成功回执有资格提升。未覆盖、模型自报、失败、过期、冲突或轮次替换均停止。
+4. [派发账和签收索引](../internal/workcontext/attempt.go) 复用 workcontext 的 SQLite 与 MongoDB 后端，按独立键去重，普通交接不携带私有建议。写入已有 `work-memory` 的原工作分区，使用来源时间。读取时再次检查两阶段均已成功、证据仍在、原分区与原文 hash 未变。只将独立签收、实际读取、确实引用的同一资料交给原有 Favored 逻辑。不会扩大文档许可、修改全局权重或自动审批。
 
 ### 5.3 一次闭环示例
 
@@ -229,11 +238,11 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 | `GET /v1/session-policy` | 原 scope、ref、import | 保留 effective，defaults 增加 MemorySchemeGraphiti 和完整 full 模板 |
 | `graphiti.Expand` | 版本序列及带当前授权集合的 Query | 最多两跳的有向证据路径，纯 Go、无外部 I/O |
 | `Index.GraphitiPack` | 标签、查询、许可、偏好、版本绑定、数量和最低分 | 当前请求的候选包和路径，不把图结果存进公共缓存 |
-| `contextidx.ReplayGraphiti` | 可读取版本的仓库和已获准的 Query | 历史资料路径，内部只读接口，尚未开放 HTTP |
+| `contextidx.ReplayGraphiti` | 可读取版本的仓库和已获准的 Query | 历史资料路径，由会话接口核对授权 |
 | `Effective.Recall / RecallPinnedWorker` | 原有会话或 Worker 输入，Worker 追加原文 hash 表 | 注入文本与 Usage，保留原来调用方的 RecallWorker 入口 |
 | `GET /v1/workflows/runs/{run}/trace` 和 `GET /v1/work-reports?view=workflow&run=N` | 当前主体及运行号 | 前者找留痕和验收来源，后者只读已发布报告 |
 
-### 6.2 建议新增的接口，尚未注册
+### 6.2 会话查询和装配解释
 
 **只读时间查询**　在既有会话授权入口下增加 `POST /v1/chat/sessions/{id}/memory/search`，用于时间问题和手工核对。POST 避免把问题写进 URL。输入示例见下。禁止请求体携带可信主体、授权清单、验证标志、任意数据库分区或服务凭据。
 
@@ -250,9 +259,11 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 
 返回 `queryID`、实际截面、`projectionVersion`、`degraded`、`items[]` 与每个可见项的 `ref`、`hash`、`relation`、`path`、`evidenceLocator`、`score`、`why`。原文另走原阅读接口。空结果不区分“隐藏的对象存在”与“根本不存在”。时间无效、超配额返回参数错误。历史源不可用则说明无法回放，不能以当前版本代填。
 
-**装配解释**　建议增加 `GET /v1/workflows/runs/{run}/context?node=…&attempt=…`。先按真实派发轮次核对原 manifest，按当前身份过滤后显示“材料来自哪一版、为什么带入、是否实际读取、验证支持了哪一项”。超预算、过期、缺版本只展示有权知道的来源。调试接口和导出同样检查权限。默认不返回模型提示正文。
+仅给 `query` 时，当前查询搜索索引和可见的私有事实，历史查询只匹配私有事实。历史文档请给精确 `seeds`，从历史正文沿出边发现其他资料，反向候选由 `candidates` 指名。可使用 `DesignDoc/<repo>/<path>`。隐藏或缺失的对象都不返回，版本源不可用返回 503。请求体上限 16 KiB，深度最多 2，结果数量受 maxDocs 限制。
 
-**增量投影与反馈**　内部 `Project(ctx, sourceEvent)`、`Rebuild(ctx, partition, cursor)`、`Attribute(ctx, packID, receiptRef)` 三个端口由服务端受信事件触发。重放时验证来源与内容指纹，返回 accepted、duplicate、conflict、unavailable 之一。客户端不能通过提交 JSON 设置 verified、权重、审批结论或历史记录时间。
+**装配解释**　[GET /v1/workflows/runs/{run}/context?node=…&attempt=…](../internal/apiserver/run_context.go) 按派发原始轮次和当前查看权返回下发资料版本、原文与下发摘要、视图、读取和引用标记。`attemptVerified` 仅指该次独立验证，不能用于推定每项资料有效。缺失、不可见、轮次或计划不匹配返回 404。
+
+**投影恢复**　已保存事件是私有陈述的来源。每条事件按内容指纹惰性投影一次，重启后从保留事件恢复，重复读取继续复核授权。文档关系复用 DocIndex 更新和历史版本账，派发与签收按不可变键存储。撤回和重试在读时重新计算资格。独立的跨库游标、群落摘要与全局训练管线仍属于扩展设计。
 
 ### 6.3 单次运行的 Report
 
@@ -272,4 +283,4 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 
 建议先用相同问题、相同授权、相同版本和相同字数预算对比 full 与 Graphiti。离线集覆盖版本追溯、因果解释、跨文档查影响、同名跨域、无答案和撤权。按任务类型分别记录有效来源 Recall@K、错误版本路径数、无证据的肯定回答数、补读次数、注入字符数、P95 耗时、内存峰值和降级率。越权路径、误用旧版证明、依靠模型自述入账三项要求为零。出现任一项立即回到原方案并回查使用记录。收益与性能需用实例样本实测，不能从合成测试推出。
 
-建议的交付顺序为先在独立 SessionScheme 试用当前只读链路，再开放受控的历史补读，随后补跨源投影、装配解释和跨阶段验证。最后再考虑自然语言事实候选、去重和主题摘要。即使全部上线，任何模型提取的内容也需引用原始证据，不能改变对象的 scope 和既有裁决规则。
+在独立 SessionScheme 开启，按原有引用切换 ChatModeScheme 或 AgentWorkScheme 即可试用。回退时恢复原引用。默认模板和已在用方案均不覆盖。可运行 `go test ./...`，重点用例包括 [跨会话及时间查询](../internal/sessionchat/graphiti_test.go)、[自然语言更正和冲突](../internal/graphiti/facts_test.go)、[Git 时间截面](../internal/docrepo/graphiti_test.go)、[跨节点提升](../cmd/cored/graphiti_test.go)、[派发去重](../internal/workcontext/attempt_test.go) 和 [按权限解释装配](../internal/apiserver/run_context_test.go)。

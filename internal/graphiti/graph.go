@@ -27,10 +27,11 @@ type Link struct {
 type Query struct {
 	ValidAt, KnownAt time.Time
 	// Exact identities only. A missing grant, including a nil map, denies access.
-	Allowed map[string]bool
-	Seeds   []Seed
-	Limit   int
-	Minimum float64
+	Allowed  map[string]bool
+	Seeds    []Seed
+	Limit    int
+	Minimum  float64
+	MaxDepth int
 }
 
 type Seed struct {
@@ -144,7 +145,7 @@ func Expand(events []Episode, q Query) []Path {
 			break
 		}
 	}
-	for depth := 1; depth <= 2 && len(frontier) > 0; depth++ {
+	for depth := 1; depth <= 2 && (q.MaxDepth == 0 || depth <= q.MaxDepth) && len(frontier) > 0; depth++ {
 		var next []Path
 		for _, p := range frontier {
 			score := math.Round(p.Score*8.5) / 10

@@ -50,17 +50,18 @@ type MemoryItem struct {
 
 // Pack 一次装配产物（payload 形态——spawn 桥直接塞 payload["contextPack"]）。
 type Pack struct {
-	CacheKey    string       `json:"cacheKey"`
-	CacheWhy    string       `json:"cacheWhy,omitempty"` // 命中形态（#291 根因⑤：hit:精确键复用/hit:相关性复用/miss/degraded——装配日志可观测命中率）
-	Tags        []string     `json:"tags,omitempty"`
-	DocTypes    []string     `json:"docTypes,omitempty"`
-	Chunks      []ChunkRef   `json:"chunks,omitempty"`
-	Concepts    []ChunkRef   `json:"concepts,omitempty"`
-	Rules       []ChunkRef   `json:"rules,omitempty"`
-	Memories    []MemoryItem `json:"memories,omitempty"`
-	Prompt      string       `json:"prompt"`
-	Degraded    bool         `json:"degraded"`
-	GeneratedAt time.Time    `json:"generatedAt"`
+	GraphHashes map[string]string `json:"-"` // Request-local Graphiti projection only.
+	CacheKey    string            `json:"cacheKey"`
+	CacheWhy    string            `json:"cacheWhy,omitempty"` // 命中形态（#291 根因⑤：hit:精确键复用/hit:相关性复用/miss/degraded——装配日志可观测命中率）
+	Tags        []string          `json:"tags,omitempty"`
+	DocTypes    []string          `json:"docTypes,omitempty"`
+	Chunks      []ChunkRef        `json:"chunks,omitempty"`
+	Concepts    []ChunkRef        `json:"concepts,omitempty"`
+	Rules       []ChunkRef        `json:"rules,omitempty"`
+	Memories    []MemoryItem      `json:"memories,omitempty"`
+	Prompt      string            `json:"prompt"`
+	Degraded    bool              `json:"degraded"`
+	GeneratedAt time.Time         `json:"generatedAt"`
 }
 
 // packCache ② 装包缓存（并发安全；键含索引 version——索引推进键变即失效，旧项由容量上限清）。

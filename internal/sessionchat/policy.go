@@ -39,7 +39,9 @@ func (s *Service) resolveChat(ctx context.Context, scope, ref string) (ModeRoute
 		m.RefRules = sessionpolicy.Union(policy.Plan.RefRules, m.RefRules)
 		m.RefDocs = slices.DeleteFunc(sessionpolicy.Union(policy.Plan.RefDocs, m.RefDocs), func(ref string) bool { return slices.Contains(m.RefRules, ref) })
 		m.Template = policy.Plan.Template
-		m.Tools = slices.DeleteFunc(m.Tools, func(name string) bool { return slices.Contains(policy.Rules.DeniedTools, name) })
+		m.Tools = slices.DeleteFunc(m.Tools, func(name string) bool {
+			return name == ToolGraphSearch && (!policy.Memory.Uses(sessionpolicy.GraphitiSource) || slices.Contains(policy.Rules.DeniedTools, ToolContextFind)) || slices.Contains(policy.Rules.DeniedTools, name)
+		})
 		if !m.Enabled && route.Fixed == m.Name {
 			return route, nil, fmt.Errorf("固定模式未在 ChatScheme 启用")
 		}

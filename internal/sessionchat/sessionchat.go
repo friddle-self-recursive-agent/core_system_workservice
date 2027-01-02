@@ -51,10 +51,11 @@ const maxEvents = 200
 
 // Event dsh 会话事件形态（前端 chat-nodes.mapTranscript 直读：seq/type/time/data）。
 type Event struct {
-	Seq  int            `json:"seq"`
-	Type string         `json:"type"`
-	Time int64          `json:"time"`
-	Data map[string]any `json:"data,omitempty"`
+	graphProjection *privateProjection // derived only, discarded with the source event
+	Seq             int                `json:"seq"`
+	Type            string             `json:"type"`
+	Time            int64              `json:"time"`
+	Data            map[string]any     `json:"data,omitempty"`
 }
 
 // Target 会话绑定的目标对象（#232：会话与文档对象脱钩——绑定 Kind+scope+name）。
@@ -247,6 +248,7 @@ type Service struct {
 	SystemFileChanged func(context.Context, string, string, string) string
 	DefaultAgentRef   func(context.Context) string
 	Schemes           bool
+	DesignTimeline    contextidx.DesignTimeline
 	Index             *contextidx.Index
 	DocumentImport    *docimport.Service
 	DocumentStaging   string
@@ -376,6 +378,7 @@ func (s *Service) persist(sess *Session) error {
 // Register 挂载 /v1/chat/* 路由。
 func (s *Service) Register(mux *http.ServeMux) {
 	s.registerAttachments(mux)
+	mux.HandleFunc("POST /v1/chat/sessions/{id}/memory/search", s.searchMemory)
 	mux.HandleFunc("GET /v1/chat/sessions/{id}/changes", s.transcriptChanges)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/review", s.reviewSession)
 	mux.HandleFunc("POST /v1/chat/sessions/{id}/review/benchmark", s.benchmarkReview)

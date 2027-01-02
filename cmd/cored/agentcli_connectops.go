@@ -57,6 +57,8 @@ const agentCLISessionTimeout = 6 * time.Hour
 
 type sessionNoticeKey struct{}
 type connectorAgentReceipt struct {
+	ArtifactSHA256  string                          `json:"artifactSHA256,omitempty"`
+	LessonApprovals []lessonApproval                `json:"lessonApprovals,omitempty"`
 	DirectorySHA    string                          `json:"contextDirectorySHA256,omitempty"`
 	Report          json.RawMessage                 `json:"report,omitempty"`
 	ErrorCode       string                          `json:"errorCode,omitempty"`
@@ -638,6 +640,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified, workSecrets...)
 		reconciled = true
 		r.writeExperience(ctx, run, node, policy, partition, result, response, verified)
+		r.graphitiAttempt(ctx, run, node, policy, partition, assembled, reads, result, response, verified)
 	}
 	return result.SessionID, result.Decision, nil
 }

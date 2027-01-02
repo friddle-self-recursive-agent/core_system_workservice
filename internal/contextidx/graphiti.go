@@ -186,6 +186,23 @@ func (ix *Index) GraphitiPack(ctx context.Context, r GraphRequest) (*Pack, []gra
 	if ix.Version() != version {
 		return nil, nil, errors.New("图谱装配期间索引已变化")
 	}
+	ix.mu.RLock()
+	defer ix.mu.RUnlock()
+	if ix.Version() != version {
+		return nil, nil, errors.New("图谱装配期间索引已变化")
+	}
+	pack.GraphHashes = map[string]string{}
+	for _, group := range [][]ChunkRef{pack.Chunks, pack.Rules, pack.Concepts} {
+		for _, c := range group {
+			key := docKey(c.Kind, c.Scope, c.Name)
+			if d := ix.docs[key]; d != nil && visible[key] {
+				pack.GraphHashes[key] = d.sourceHash
+			}
+		}
+	}
+	for _, path := range paths {
+		pack.GraphHashes[path.Ref] = ix.docs[path.Ref].sourceHash
+	}
 	pack.Degraded = len(pack.Chunks)+len(pack.Rules)+len(pack.Concepts) == 0
 	pack.Prompt = buildPrompt(pack)
 	return pack, paths, nil
