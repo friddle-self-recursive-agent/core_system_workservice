@@ -28,6 +28,7 @@ type FactSource struct {
 }
 
 type Usage struct {
+	Promotions     []string          `json:"-"` // internal review keys for lessons actually included
 	GraphHashes    map[string]string `json:"graphHashes,omitempty"`
 	PrivateSources []FactSource      `json:"privateSources,omitempty"`
 	Paths          []graphiti.Path   `json:"paths,omitempty"`
@@ -129,6 +130,9 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 				for _, lesson := range r.Lessons {
 					if !seen[lesson] && u.Lessons < m.MaxLessons && add(lesson) {
 						u.Lessons++
+						if strings.HasPrefix(r.Note, PromotionPrefix) {
+							u.Promotions = append(u.Promotions, r.Note)
+						}
 						seen[lesson] = true
 					}
 				}

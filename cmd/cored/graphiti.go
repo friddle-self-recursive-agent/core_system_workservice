@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/apiserver"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/lifecycle"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/sessionpolicy"
@@ -269,4 +270,47 @@ func (g *graphWorkerMemory) ReviewedLessons(ctx context.Context, wb repository.S
 		}
 	}
 	return favored, true
+}
+
+// Reuse the pinned worker assembly path. A stale binding, hidden source,
+// expired review or changed plan must never produce positive evidence.
+func (r *connectorAgentRuntime) replayLessons(ctx context.Context, a *workcontext.AttemptRecord) []apiserver.LessonEvidence {
+	if a.Stage != schemelib.StageKindDevelopment || a.Partition == "" || r.ops == nil || r.ops.runs == nil || r.library == nil {
+		return nil
+	}
+	run, ok := r.ops.runs.RunOf(a.Run)
+	if !ok || run.Status != workflow.RunConverged || run.Involved != a.Plan || run.Delivery == nil || run.Delivery.Digest != a.Input || run.Worker == nil || run.Worker.Attempt != a.Attempt || run.Worker.Node != a.Node {
+		return nil
+	}
+	for _, n := range run.Nodes {
+		if n.Name != a.Node || n.AgentRef != a.Agent || n.AgentWorkRef == "" {
+			continue
+		}
+		e, err := resolveWorker(ctx, r.repo, run.WorkScope(), &n)
+		if err != nil || e.MemoryRef != a.Memory || !e.Memory.Uses(sessionpolicy.GraphitiSource) {
+			return nil
+		}
+		for ref, version := range e.Versions {
+			if run.Delivery.Bindings.Versions[ref] != version {
+				return nil
+			}
+		}
+		partition, pack, err := r.workerContext(ctx, run, n, e, workflowAgentInputs(run, n, r.ops.memo))
+		if err != nil || partition != a.Partition {
+			return nil
+		}
+		u, ok := pack["memory"].(sessionpolicy.Usage)
+		if !ok {
+			return nil
+		}
+		var out []apiserver.LessonEvidence
+		for _, note := range u.Promotions {
+			rev := r.library.Review(note)
+			if rev != nil && rev.Source == a.Run && rev.Node == a.Node && rev.Attempt == a.Attempt {
+				out = append(out, apiserver.LessonEvidence{Verifier: rev.Verifier, Criterion: rev.Criterion, Lesson: rev.Lesson})
+			}
+		}
+		return out
+	}
+	return nil
 }

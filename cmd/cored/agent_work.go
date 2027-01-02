@@ -316,6 +316,16 @@ func loadCapability(ctx context.Context, src sessionpolicy.Reader, scope, ref st
 			return c, err
 		}
 		c.Invocation, c.Ops = d.Mode, decl.Ops
+		// Machine-only workers rely on this remote instead of a model login.
+		// Freeze the actual SSH destination alongside the operation declaration.
+		if cfg, err := parseConnectorAuthConfig(obj); err == nil && cfg.settings.AgentAuthScheme == machineAuth {
+			machine := globalProviderName(cfg.Spec.Remote.Provider)
+			remote, err := src.Get(ctx, schemelib.KindProvider, "global", machine)
+			if err != nil || remote == nil || machine == "" || remote.ResourceVersion < 1 {
+				return c, fmt.Errorf("%s 缺固定执行机", ref)
+			}
+			versions["Provider/global/"+machine] = remote.ResourceVersion
+		}
 	}
 	if len(c.Ops) == 0 {
 		return c, fmt.Errorf("%s 缺少操作声明", ref)
