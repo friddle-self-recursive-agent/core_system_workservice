@@ -20,6 +20,8 @@ type item struct {
 	Check  string
 }
 type Record struct {
+	Approval  *LessonReview     `json:"approval,omitempty"`
+	Attempt   *AttemptRecord    `json:"attempt,omitempty"`
 	Trace     []Read            `json:"trace,omitempty"`
 	Selected  map[string]string `json:"selected,omitempty"`
 	Event     string            `json:"event"`

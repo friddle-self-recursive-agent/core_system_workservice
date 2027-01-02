@@ -453,19 +453,25 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 	if err != nil {
 		return "", nil, err
 	}
-	if partition != "" && len(docs) > 0 {
-		hashes := map[string]string{}
+	hashes := map[string]string{}
+	if (partition != "" || e.Memory.Uses(sessionpolicy.GraphitiSource)) && len(docs) > 0 {
 		for ref, d := range docs {
 			hashes[ref] = d.RawHash
 		}
-		partition = e.Partition(scope, work, workcontext.ID([]any{partition, hashes}))
+		if partition != "" {
+			partition = e.Partition(scope, work, workcontext.ID([]any{partition, hashes}))
+		}
 	}
 
 	var ix *contextidx.Index
 	if asm, ok := r.context.(*agentCtxAssembler); ok {
 		ix = asm.ix
 	}
-	recalled, usage := e.RecallWorker(ctx, r.repo, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now())
+	var reader sessionpolicy.Reader = r.repo
+	if ledger, ok := r.repo.(sessionpolicy.Ledger); ok && e.Memory.Uses(sessionpolicy.GraphitiSource) && run.Delivery != nil && r.library != nil {
+		reader = &graphWorkerMemory{Reader: r.repo, Ledger: ledger, lib: r.library, run: run, memory: e.MemoryRef, hashes: hashes}
+	}
+	recalled, usage := e.RecallPinnedWorker(ctx, reader, ix, partition, n.Prompt, refs, n.RefTags, assembled.Favored, time.Now(), hashes)
 	providers := make(map[string]int64)
 	for ref, rev := range e.Versions {
 		if strings.HasPrefix(ref, schemelib.KindProvider+"/") {
@@ -480,7 +486,7 @@ func (r *connectorAgentRuntime) workerContext(ctx context.Context, run workflow.
 	return partition, map[string]any{"memory": usage, "versions": e.Versions, "manifest": assembled.Manifest, "contextBytes": assembled.Bytes, "contextBudgetBytes": assembled.Budget, "changes": assembled.Changes}, nil
 }
 
-func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflow.RunRecord, n workflow.NodeView, e sessionpolicy.Effective, partition string, result connectorAgentReceipt, response string) {
+func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflow.RunRecord, n workflow.NodeView, e sessionpolicy.Effective, partition string, result connectorAgentReceipt, response string, verified bool) {
 	if !e.Memory.Enabled || !e.Memory.Writeback {
 		return
 	}
@@ -493,6 +499,10 @@ func (r *connectorAgentRuntime) writeExperience(ctx context.Context, run workflo
 	if result.Decision == "blocked" || data.Verdict == "blocked" {
 		data.Verdict = "blocked"
 		data.Lessons = nil
+	} else if e.Memory.Uses(sessionpolicy.GraphitiSource) && (!verified || result.Decision != "advance") {
+		// Only the independent connector verdict may promote a Graphiti
+		// lesson. Unverified handoff remains in the run's context record.
+		return
 	} else if parseErr != nil || data.Verdict != "done" {
 		// An execution receipt alone cannot attest a lesson or a business result.
 		return

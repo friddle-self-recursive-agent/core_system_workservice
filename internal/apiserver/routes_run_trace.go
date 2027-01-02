@@ -32,7 +32,7 @@ import (
 )
 
 // bindVerdictRe #285 bind 判决形态：plan 项 reason 命中 judge: bind / needs-friddle = 人工裁决项
-// （w6rule_inject.go §3 bind 注入形态同源——自动化面不动作，等 needs-friddle 人工裁决）。
+// （w6rule_inject.go `3 bind 注入形态同源——自动化面不动作，等 needs-friddle 人工裁决）。
 var bindVerdictRe = regexp.MustCompile(`(?i)judge:\s*bind|needs-friddle|bind-friddle`)
 
 // projectRunSpecSidecar 把 rt_run_records.SpecJSON 侧车字段解包到持久分页/追踪载荷上，
@@ -184,6 +184,7 @@ func outputPresentations(sch *scheme.Scheme, nodes []workflow.NodeView, artifact
 }
 
 func registerRunTraceRoutes(d *deps, mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/workflows/runs/{run}/context", d.runContext)
 	mux.HandleFunc("GET /v1/workflows/runs/{run}/trace", func(w http.ResponseWriter, r *http.Request) {
 		runID, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("run")), 10, 64)
 		if err != nil || runID <= 0 {

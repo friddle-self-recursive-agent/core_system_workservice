@@ -253,6 +253,7 @@ func (s *Service) appendUserLocked(t *messageTurn) string {
 		data["bridgeRequest"], data["bridgePhase"] = t.delivery.key, "input"
 	}
 	t.addComposerData(data)
+	markGraphiti(t, data)
 	s.appendEvent(sess, schemelib.ChatEventTypeUserMessage, data)
 	if t.policy != nil && t.policy.Memory.Writeback && t.policy.Memory.Uses("history") {
 		rememberDecision(sess, text, s.now())
@@ -428,6 +429,13 @@ func (s *Service) replyTurn(w http.ResponseWriter, r *http.Request, t *messageTu
 		go s.genTitle(sess.ID, cfg, text, provisional) // 起名不阻塞回复（失败=兜底名）
 	}
 
+	if t.policy != nil && t.policy.Memory.Uses(sessionpolicy.GraphitiSource) && t.recipient == nil && t.revision == nil && !t.suggestion {
+		advance := &graphTurn{request: r, ref: t.scheme, remaining: max(0, min(ChatToolResultClip-600, t.policy.Memory.MaxChars-usage.Chars)), seen: map[string]bool{}, hashes: usage.GraphHashes}
+		for _, src := range usage.PrivateSources {
+			advance.seen[fmt.Sprintf("%s@%d:%s:%d", src.Ref, src.Seq, src.Hash, src.Offset)] = true
+		}
+		r = r.WithContext(context.WithValue(r.Context(), graphTurnKey{}, advance))
+	}
 	// Interactive clients follow the transcript. Hand over the session lease
 	// only after the user's message and turn/start have been saved.
 	if !suggestion && !fromReferences && r.URL.Query().Get("async") == "1" {
@@ -574,7 +582,21 @@ func (s *Service) turnMemory(ctx context.Context, t *messageTurn, selectedSource
 			allowed = append(allowed, item.Ref)
 		}
 	}
-	return policy.Recall(ctx, s.Objects, s.Index, "", text, history, allowed, s.now())
+	now := s.now()
+	// Explicit decisions and local history keep priority. Reserve only the
+	// actual size of matching private facts before optional document recall.
+	effective := *policy
+	local := len([]rune(history))
+	if local > 0 {
+		local++
+	}
+	extra, used := s.withPrivateMemory(ctx, t, allowed, now, "", sessionpolicy.Usage{Chars: local})
+	extraChars := used.Chars - local
+	effective.Memory.MaxChars -= extraChars
+	memory, u := effective.Recall(ctx, s.Objects, s.Index, "", text, history, allowed, now)
+	u.PrivateSources = used.PrivateSources
+	u.Chars += extraChars
+	return memory + extra, u
 }
 
 func (s *Service) startReply(t *messageTurn, selectedSources []WorkflowSource, memoryText string, usage sessionpolicy.Usage) (int, int, string) {

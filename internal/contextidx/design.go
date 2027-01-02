@@ -81,7 +81,7 @@ func ParseDesignDoc(repo, path string, content []byte) *Doc {
 	d := ParseDoc(o)
 	if d == nil {
 		// 无 frontmatter 的纯 markdown：标题取首个 # 或文件名兜底。
-		d = &Doc{Kind: schemelib.KindDoc, Scope: scope, Name: name}
+		d = &Doc{sourceHash: sourceHash(content), Kind: schemelib.KindDoc, Scope: scope, Name: name}
 		d.Title = firstHeading(content)
 	}
 	d.Kind, d.Scope, d.Name = schemelib.KindDoc, scope, name

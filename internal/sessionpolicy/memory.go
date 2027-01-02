@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-
 	"strings"
 	"time"
 
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/contextidx"
+	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/graphiti"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/repository"
 )
 
@@ -20,14 +20,33 @@ func (e Effective) Partition(scope, work, repo string) string {
 	return fmt.Sprintf("memory/%x", sha256.Sum256([]byte(strings.Join([]string{scope, work, repo, e.MemoryRef}, "\x00"))))
 }
 
+type FactSource struct {
+	Offset int    `json:"offset"`
+	Ref    string `json:"ref"`
+	Seq    int    `json:"seq"`
+	Hash   string `json:"hash"`
+}
+
 type Usage struct {
-	Reference string   `json:"ref,omitempty"`
-	History   int      `json:"history"`
-	Lessons   int      `json:"lessons"`
-	Cache     string   `json:"cache,omitempty"`
-	Sources   []string `json:"sources,omitempty"`
-	Chars     int      `json:"chars"`
-	Warning   string   `json:"warning,omitempty"`
+	GraphHashes    map[string]string `json:"graphHashes,omitempty"`
+	PrivateSources []FactSource      `json:"privateSources,omitempty"`
+	Paths          []graphiti.Path   `json:"paths,omitempty"`
+	Degraded       bool              `json:"degraded,omitempty"`
+	Reference      string            `json:"ref,omitempty"`
+	History        int               `json:"history"`
+	Lessons        int               `json:"lessons"`
+	Cache          string            `json:"cache,omitempty"`
+	Sources        []string          `json:"sources,omitempty"`
+	Chars          int               `json:"chars"`
+	Warning        string            `json:"warning,omitempty"`
+}
+
+// Only a projected reader may resolve cross-node reviews. Ordinary read
+// paths never expose a promoted row without checking its current evidence.
+const PromotionPrefix = "work-event/graphiti/"
+
+type ReviewReader interface {
+	ReviewedLessons(context.Context, repository.SessionWriteback) (refs []string, ok bool)
 }
 type Ledger interface {
 	MemoryRows(context.Context, string, int) ([]repository.SessionWriteback, error)
@@ -36,16 +55,22 @@ type Ledger interface {
 // History is already filtered for the authenticated session. Cache results are
 // candidates only. Never inject the global pack or cached private memories.
 func (e Effective) Recall(ctx context.Context, src Reader, ix *contextidx.Index, partition, query, history string, allowed []string, now time.Time) (string, Usage) {
-	return e.recall(ctx, src, ix, partition, query, history, allowed, now, nil, nil, false)
+	return e.recall(ctx, src, ix, partition, query, history, allowed, now, nil, nil, false, nil)
 }
 
 // RecallWorker uses the index only for ranking. Its potentially newer brief
 // must not bypass the approved version or a template's compression decision.
 func (e Effective) RecallWorker(ctx context.Context, src Reader, ix *contextidx.Index, partition, query string, allowed, tags, favored []string, now time.Time) (string, Usage) {
-	return e.recall(ctx, src, ix, partition, query, "", allowed, now, tags, favored, true)
+	return e.recall(ctx, src, ix, partition, query, "", allowed, now, tags, favored, true, nil)
 }
 
-func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index, partition, query, history string, allowed []string, now time.Time, tags, favored []string, pinned bool) (string, Usage) {
+// RecallPinnedWorker binds graph paths to the source bytes already approved
+// by the work template. The model still receives identifiers only.
+func (e Effective) RecallPinnedWorker(ctx context.Context, src Reader, ix *contextidx.Index, partition, query string, allowed, tags, favored []string, now time.Time, pins map[string]string) (string, Usage) {
+	return e.recall(ctx, src, ix, partition, query, "", allowed, now, tags, favored, true, pins)
+}
+
+func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index, partition, query, history string, allowed []string, now time.Time, tags, favored []string, pinned bool, pins map[string]string) (string, Usage) {
 	m := e.Memory
 	u := Usage{Reference: e.MemoryRef}
 	if !m.Enabled {
@@ -83,6 +108,24 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 				if err != nil || at.Before(cutoff) || r.Resource != partition {
 					continue
 				}
+				if m.Uses(GraphitiSource) && (at.After(now) || r.Mode != "work-memory" || r.Verdict != "done") {
+					continue
+				}
+				if strings.HasPrefix(r.Note, PromotionPrefix) {
+					review, ok := src.(ReviewReader)
+					if !ok || !pinned || !m.Uses(GraphitiSource) {
+						continue
+					}
+					refs, ok := review.ReviewedLessons(ctx, r)
+					if !ok {
+						continue
+					}
+					for _, ref := range refs {
+						if pins[ref] != "" {
+							favored = append(favored, ref)
+						}
+					}
+				}
 				for _, lesson := range r.Lessons {
 					if !seen[lesson] && u.Lessons < m.MaxLessons && add(lesson) {
 						u.Lessons++
@@ -96,6 +139,12 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 	}
 	if m.Uses("CtxCache") {
 		u.Cache = "unavailable"
+		graph := m.Uses(GraphitiSource)
+		if graph && (ix == nil || (pinned && pins == nil)) {
+			u.Degraded = true
+			u.Warning = strings.TrimSpace(u.Warning + " 图谱索引或已确认版本不可用")
+			return b.String(), u
+		}
 		if ix != nil {
 			k := 8
 			if m.Full() {
@@ -110,14 +159,27 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 			// allowed=nil = 不设限（FindQuery.Allowed 同语义）；显式白名单只承载
 			// 比索引更窄的真实边界（空串/模式资料充数=零候选，不猜测放行）。
 			var pack *contextidx.Pack
-			if allowed == nil {
+			var paths []graphiti.Path
+			if graph {
+				var err error
+				pack, paths, err = ix.GraphitiPack(ctx, contextidx.GraphRequest{Text: query, Tags: queryTags, Grants: allowed, Favored: favored, Pins: pins, Now: now, Limit: k, Minimum: float64(m.MinRelevance)})
+				if err != nil {
+					u.Degraded = true
+					u.Warning = strings.TrimSpace(u.Warning + " " + err.Error())
+					return b.String(), u
+				}
+			} else if allowed == nil {
 				pack = contextidx.AssembleUnrestricted(ix, queryTags, k, favored)
 			} else {
 				pack = contextidx.AssembleRanked(ix, queryTags, allowed, k, favored)
 			}
+			if graph {
+				u.GraphHashes = map[string]string{}
+			}
 			u.Cache = pack.CacheWhy
 			if pack.GeneratedAt.Before(cutoff) {
 				u.Cache = "expired"
+				u.Degraded = graph
 			} else {
 				seen := map[string]bool{}
 				include := func(c contextidx.ChunkRef) {
@@ -126,7 +188,13 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 					if pinned {
 						line = ref
 					}
+					if graph && (len(u.Sources) >= k || len([]rune(line))+1 > m.MaxChars-u.Chars) {
+						return
+					}
 					if !seen[ref] && add(line) {
+						if graph {
+							u.GraphHashes[ref] = pack.GraphHashes[ref]
+						}
 						u.Sources = append(u.Sources, ref)
 						seen[ref] = true
 					}
@@ -136,6 +204,32 @@ func (e Effective) recall(ctx context.Context, src Reader, ix *contextidx.Index,
 						continue
 					}
 					include(c)
+				}
+				for _, p := range paths {
+					// Do not surface a path whose seed or intermediate hop was
+					// dropped by the character budget.
+					h := p.Hops[len(p.Hops)-1]
+					from := h.Source
+					if h.Reverse {
+						from = h.Target
+					}
+					if !seen[from] || seen[p.Ref] {
+						continue
+					}
+					line := p.Ref
+					if !pinned {
+						dir := " → "
+						if h.Reverse {
+							dir = " ← "
+						}
+						line = from + dir + h.Relation + dir + p.Ref
+					}
+					if len([]rune(line))+1 <= m.MaxChars-u.Chars && add(line) {
+						seen[p.Ref] = true
+						u.Sources = append(u.Sources, p.Ref)
+						u.GraphHashes[p.Ref] = pack.GraphHashes[p.Ref]
+						u.Paths = append(u.Paths, p)
+					}
 				}
 				if m.Full() {
 					// Anchors are restricted to the same grant set.

@@ -56,6 +56,10 @@ type Effective struct {
 const DefaultChat = schemelib.KindChatModeScheme + "/global/default"
 const DefaultSession = schemelib.KindSessionScheme + "/global/default"
 const DefaultWork = schemelib.KindAgentWorkScheme + "/global/default"
+const GraphitiName = "graphiti"
+const GraphitiMemory = schemelib.KindMemoryScheme + "/global/" + GraphitiName
+const GraphitiSource = "Graphiti"
+
 const DefaultMemory = schemelib.KindMemoryScheme + "/global/default"
 
 func Kinds() []string { return schemelib.SessionKinds() }
@@ -119,6 +123,8 @@ func Read(ctx context.Context, src Reader, ref string, target any) (int64, error
 			spec = DefaultSpec(k)
 		case (n == docalign.Name || n == WorkflowRunPolicy || n == SyncFlowPolicy) && k == schemelib.KindRuleScheme:
 			spec = DefaultSpec(n)
+		case ref == GraphitiMemory:
+			spec = DefaultSpec("MemorySchemeGraphiti")
 		case n == "full" && (k == schemelib.KindMemoryScheme || k == schemelib.KindMemoryMode):
 			spec = DefaultSpecFull()
 		}
@@ -136,8 +142,12 @@ func CheckMemory(m Memory) error {
 	if m.MaxChars < 1 || m.MaxChars > 50000 || m.TTLMinutes < 1 || m.TTLMinutes > 525600 || m.HistoryTurns < 0 || m.HistoryTurns > 50 || m.MaxLessons < 0 || m.MaxLessons > 20 {
 		return errors.New("记忆参数超出范围")
 	}
+	if slices.Contains(m.Sources, GraphitiSource) && (!slices.Contains(m.Sources, "CtxCache") ||
+		m.Mode != "full" || m.MinRelevance < 0 || m.MinRelevance > 100 || m.MaxDocs < 1 || m.MaxDocs > 50) {
+		return errors.New("Graphiti 需要 CtxCache、full 模式、1–50 条资料与 0–100 的相关性门槛")
+	}
 	for _, s := range m.Sources {
-		if s != "history" && s != "CtxCache" && s != "session_writeback" {
+		if s != GraphitiSource && s != "history" && s != "CtxCache" && s != "session_writeback" {
 			return fmt.Errorf("未知记忆源 %s", s)
 		}
 	}

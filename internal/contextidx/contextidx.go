@@ -44,9 +44,10 @@ func (t Tag) Key() string {
 
 // TraceRef trace 声明引用（R-DOC-9：trace.implements/verifies 数组项）。
 type TraceRef struct {
-	Doc      string   `yaml:"doc" json:"doc"`                                 // 设计/实现文档 URI 或 kind/scope/name
-	Sections []string `yaml:"sections,omitempty" json:"sections,omitempty"`   // 章节/条款锚点
-	Rev      string   `yaml:"designRev,omitempty" json:"designRev,omitempty"` // 对齐时的上游 rv/sha（verifies 侧=targetRev 同槽）
+	TargetRev string   `yaml:"targetRev,omitempty" json:"targetRev,omitempty"`
+	Doc       string   `yaml:"doc" json:"doc"`                                 // 设计/实现文档 URI 或 kind/scope/name
+	Sections  []string `yaml:"sections,omitempty" json:"sections,omitempty"`   // 章节/条款锚点
+	Rev       string   `yaml:"designRev,omitempty" json:"designRev,omitempty"` // 对齐时的上游 rv/sha（verifies 侧=targetRev 同槽）
 }
 
 // Trace frontmatter metadata.trace 段（R-DOC-9 双端结构；缺席=零值=无 trace 声明）。
@@ -59,6 +60,7 @@ type Trace struct {
 // Doc 索引条目（对象 frontmatter 的投影——只用索引字段，正文不进索引）。
 type Doc struct {
 	DesignOwner
+	sourceHash     string   // hash of the exact input bytes, never of a derived summary
 	Kind           string   `json:"kind"`
 	Scope          string   `json:"scope"`
 	Name           string   `json:"name"`
