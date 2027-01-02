@@ -164,7 +164,7 @@ func TestGraphitiChatRoundTrip(t *testing.T) {
 	s.sessions()[target].ChatSchemeRef = "ChatModeScheme/global/temporal"
 
 	for _, name := range []string{"root", "test"} {
-		meta := "title: current"
+		meta := "title: current\n  importance: 100\n  tags: [engine]"
 		if name == "test" {
 			meta = "trace: {implements: [{doc: Agent/global/root, designRev: '1'}]}"
 		}
@@ -175,6 +175,28 @@ func TestGraphitiChatRoundTrip(t *testing.T) {
 		src.docs[ref] = d
 		s.Index.UpdateObject(d)
 	}
+	// A full document page must not mask an exact statement from another
+	// session. A named seed still gets first use of the same one-item limit.
+	post("alice", "/"+first+"/messages", `{"text":"订单服务使用 PostgreSQL。"}`, 200)
+	search := func(input string) graphItem {
+		t.Helper()
+		var page graphResult
+		body := post("alice", path, input, 200)
+		if err := json.Unmarshal([]byte(body), &page); err != nil || len(page.Items) != 1 {
+			t.Fatal(body, err)
+		}
+		return page.Items[0]
+	}
+	if item := search(`{"query":"current root","limit":1}`); item.Fact != nil {
+		t.Fatal("unexpected private match", item)
+	}
+	if item := search(`{"query":"订单服务 current root","limit":1}`); item.Fact == nil || item.Fact.Value != "PostgreSQL" {
+		t.Fatal("document recall hid the matching private statement", item)
+	}
+	if item := search(`{"query":"订单服务","seeds":["Agent/global/root"],"limit":1}`); item.Ref != "Agent/global/root" {
+		t.Fatal("explicit seed lost priority", item)
+	}
+
 	input := `{"seeds":["Agent/global/root"],"candidates":["Agent/global/test"],"validAt":"1970-01-01T00:00:20Z","maxDepth":1}`
 	if got := post("alice", path, input, 200); !strings.Contains(got, "implements") || !strings.Contains(got, "rev:1") {
 		t.Fatal(got)
