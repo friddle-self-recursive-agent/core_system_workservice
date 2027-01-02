@@ -45,7 +45,7 @@ func ParseDoc(o *repository.Object) *Doc {
 	if meta == nil || meta.Kind != yaml.MappingNode {
 		meta = root
 	}
-	d := &Doc{Kind: o.Kind, Scope: o.Scope, Name: o.Name, RV: o.ResourceVersion}
+	d := &Doc{sourceHash: sourceHash(o.Content), Kind: o.Kind, Scope: o.Scope, Name: o.Name, RV: o.ResourceVersion}
 	spec := mapGet(root, "spec")
 	d.Title = scalarIn(container, root, "title")
 	if d.Title == "" {

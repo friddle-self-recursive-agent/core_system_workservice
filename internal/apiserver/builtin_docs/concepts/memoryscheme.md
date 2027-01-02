@@ -35,7 +35,9 @@ spec:
 - `MemoryScheme/global/default`：基础方案（history + CtxCache 白名单简介 + 经验回读，配额语义）。
 - `MemoryScheme/global/full`：完全体方案（mode: full，maxDocs=12、minRelevance=35、规则与概念锚随包、historyTurns=10、maxChars=12000）。默认共享方案选择 full，兼容 ChatScheme 与 WorkScheme 直接导入 full。对象缺席时以内置 full 形态兜底，创建对象后以对象为准。
 
-在 Chat 设计或工作设计展开「编辑或另存方案」即可在 default / full 间切换，或另存命名方案。
+- `MemoryScheme/global/graphiti` 是可选的 Graphiti 时序知识图谱方案。沿用 full 的预算与模式，增加 `Graphiti` 来源。切换前应另存一份共享 SessionScheme，把 `spec.memoryModeRef` 指向新方案，再让目标 Chat 或 Worker 引用这份共享方案。编辑记忆方案本身不会切换默认会话。
+
+Graphiti 按当前权限和文档版本补充最多两跳的资料关系，使用记录保留路径与来源 hash。Worker 只收到已确认版本范围内的引用，正向经验写入要求独立验证。资料相关性不能证明验收已通过。需要回退时恢复原共享会话引用。
 
 ```yaml
 apiVersion: core/v1

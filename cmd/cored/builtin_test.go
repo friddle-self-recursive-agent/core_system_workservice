@@ -31,6 +31,14 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	if err := boot.seedBuiltins(ctx); err != nil {
 		t.Fatal(err)
 	}
+	memory, err := db.Get(ctx, "MemoryScheme", "global", "graphiti")
+	if err != nil || !bytes.Contains(memory.Content, []byte("Graphiti")) {
+		t.Fatal("missing Graphiti memory scheme", err)
+	}
+	memory.Content = bytes.Replace(memory.Content, []byte("maxChars: 12000"), []byte("maxChars: 9000"), 1)
+	if _, _, err := db.Write(ctx, memory, "tester", "local override"); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"install-task", "simple-task", "core-system-developer-loop", "cored-self-update", "cored-bug-report", "workflow-bug-autofix", "workflow-design-loop", "main-codex-development"} {
 		obj, err := db.Get(ctx, "Workflow", "global", name)
 		if err != nil {
@@ -80,6 +88,10 @@ func TestBuiltinInitializationAndProtection(t *testing.T) {
 	}
 	if err := boot.seedBuiltins(ctx); err != nil {
 		t.Fatal(err)
+	}
+	memory, err = db.Get(ctx, "MemoryScheme", "global", "graphiti")
+	if err != nil || memory.ResourceVersion != 2 || !bytes.Contains(memory.Content, []byte("maxChars: 9000")) {
+		t.Fatal("lost Graphiti override", err)
 	}
 	cur, err := db.Get(ctx, mode.Kind, mode.Scope, mode.Name)
 	if err != nil || cur.ResourceVersion != 2 || !bytes.Contains(cur.Content, []byte("enable: false")) {

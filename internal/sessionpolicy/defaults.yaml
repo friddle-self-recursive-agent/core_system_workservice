@@ -22,6 +22,21 @@ MemorySchemeFull:
   injectRules: true
   injectConcepts: true
   lessonsInChat: false
+MemorySchemeGraphiti:
+  type: memory
+  enabled: true
+  mode: full
+  sources: [history, CtxCache, session_writeback, Graphiti]
+  historyTurns: 10
+  maxChars: 12000
+  ttlMinutes: 43200
+  maxLessons: 10
+  writeback: true
+  maxDocs: 12
+  minRelevance: 35
+  injectRules: true
+  injectConcepts: true
+  lessonsInChat: false
 ChatScheme:
   type: chat
   imports: [MemoryScheme/global/full]

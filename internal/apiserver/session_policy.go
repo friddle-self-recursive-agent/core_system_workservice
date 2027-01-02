@@ -25,7 +25,10 @@ func registerSessionPolicies(d *deps, mux *http.ServeMux) {
 			writeJSON(w, 422, map[string]string{"error": err.Error()})
 			return
 		}
-		defaults := map[string]any{}
+		defaults := map[string]any{
+			"MemorySchemeFull":     sessionpolicy.DefaultSpecFull(),
+			"MemorySchemeGraphiti": sessionpolicy.DefaultSpec("MemorySchemeGraphiti"),
+		}
 		for _, k := range sessionpolicy.Kinds() {
 			defaults[k] = sessionpolicy.DefaultSpec(k)
 		}

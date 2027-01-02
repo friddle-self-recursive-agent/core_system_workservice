@@ -72,6 +72,9 @@ func (boot *coredStartup) seedBuiltins(ctx context.Context) error {
 			return err
 		}
 		if kind == schemelib.KindMemoryScheme {
+			if err := save(kind, sessionpolicy.GraphitiName, sessionpolicy.DefaultSpec("MemorySchemeGraphiti")); err != nil {
+				return err
+			}
 			if err := save(kind, "full", sessionpolicy.DefaultSpecFull()); err != nil {
 				return err
 			}

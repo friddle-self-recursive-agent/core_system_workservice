@@ -131,7 +131,7 @@ async function readPolicy(ctx,tab,selected) {
   const refs = {};
   await Promise.all(names.map(async kind=>{
     const r = await api.request('v1/objects/'+kind+'?scope=',{signal}).catch(()=>null);
-    refs[kind] = [...new Set([...(kind==='Provider'?[]:[kind+'/global/default']),...(kind==='MemoryScheme'?[kind+'/global/full']:[]),
+    refs[kind] = [...new Set([...(kind==='Provider'?[]:[kind+'/global/default']),...(kind==='MemoryScheme'?[kind+'/global/full',kind+'/global/graphiti']:[]),
       ...(r?.ok ? r.data.objects || [] : []).map(row=>[kind,row.scope,row.name].join('/'))])];
   }));
   const choices = kinds[tab].flatMap(k=>refs[k]);

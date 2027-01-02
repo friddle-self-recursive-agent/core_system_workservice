@@ -637,7 +637,7 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if bound {
 		r.recordContext(run, node, assembled, reads, workResponse(response, result.Decision), result.Decision, verified, workSecrets...)
 		reconciled = true
-		r.writeExperience(ctx, run, node, policy, partition, result, response)
+		r.writeExperience(ctx, run, node, policy, partition, result, response, verified)
 	}
 	return result.SessionID, result.Decision, nil
 }

@@ -86,7 +86,7 @@ func TestAgentWorkExperienceReuse(t *testing.T) {
 	if err != nil || key == "" {
 		t.Fatal(err)
 	}
-	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{SessionID: "demo"}, `{"verdict":"done","filesTouched":["test.go"],"lessons":["check the version"]}`)
+	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{SessionID: "demo"}, `{"verdict":"done","filesTouched":["test.go"],"lessons":["check the version"]}`, false)
 	if len(src.rows) != 1 || len(src.rows[0].FilesTouched) != 1 {
 		t.Fatal(src.rows)
 	}
@@ -98,7 +98,7 @@ func TestAgentWorkExperienceReuse(t *testing.T) {
 		t.Fatal(in, err)
 	}
 	e.Memory.Writeback = false
-	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{}, `{}`)
+	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{}, `{}`, false)
 	if len(src.rows) != 1 {
 		t.Fatal("writeback disabled")
 	}
@@ -181,5 +181,34 @@ spec:
 	docs := workflow.DocsSpecs{Lookup: func(string) ([]byte, bool) { return []byte(source), true }}
 	if docs.ResolveSpec("pipeline").BindingError == "" {
 		t.Fatal("unbound manual start allowed")
+	}
+}
+
+func TestGraphitiLessonRequiresIndependentVerification(t *testing.T) {
+	ctx := t.Context()
+	e, err := sessionpolicy.Imports(ctx, nil, "team", []string{sessionpolicy.GraphitiMemory})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &workerMemoryStore{}
+	r := &connectorAgentRuntime{repo: src}
+	key := e.Partition("team", "AgentWorkScheme/team/check", "Repository/team/example")
+	run := workflow.RunRecord{Run: 12}
+	n := workflow.NodeView{Name: "check"}
+	reply := `{"verdict":"done","lessons":["check source versions"]}`
+	result := connectorAgentReceipt{SessionID: "one", Decision: "advance"}
+	r.writeExperience(ctx, run, n, e, key, result, reply, false)
+	if len(src.rows) != 0 {
+		t.Fatal("model verdict promoted")
+	}
+	result.Decision = "blocked"
+	r.writeExperience(ctx, run, n, e, key, result, reply, true)
+	if len(src.rows) != 1 || len(src.rows[0].Lessons) != 0 {
+		t.Fatal("blocked lessons promoted")
+	}
+	result.Decision = "advance"
+	r.writeExperience(ctx, run, n, e, key, result, reply, true)
+	if len(src.rows) != 2 || len(src.rows[1].Lessons) != 1 || src.rows[1].Resource != key {
+		t.Fatal(src.rows)
 	}
 }

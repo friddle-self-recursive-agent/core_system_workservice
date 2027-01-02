@@ -69,9 +69,11 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
     const [config, read] = await Promise.all([ctx.api.request('v1/session-policy'), ctx.api.object('MemoryScheme','global',schemeName,{ editor:true })]);
     if (!config.ok || (!read.ok && read.status !== 404)) throw new Error(tr('设置暂不可读'));
     if (!host.isConnected || ctx.signal?.aborted) return;
-    const fallbackSpec = schemeName === 'full' ? (config.data.defaults.MemorySchemeFull || config.data.defaults.MemoryScheme) : config.data.defaults.MemoryScheme;
+    const fallbackSpec = schemeName === 'graphiti' ? config.data.defaults.MemorySchemeGraphiti :
+      schemeName === 'full' ? (config.data.defaults.MemorySchemeFull || config.data.defaults.MemoryScheme) : config.data.defaults.MemoryScheme;
     const doc = read.ok ? yaml.load(read.data.content) : { apiVersion:'core/v1',kind:'MemoryScheme',metadata:{scope:'global',name:schemeName},spec:fallbackSpec };
     const m = doc.spec;
+    if (!m) throw new Error(tr('设置暂不可读'));
     const full = overrideMode !== undefined ? overrideMode : m.mode === 'full';
     const fields = [
       ['historyTurns', '历史对话轮数', 0, 50, '最多带入多少轮近期对话。0 表示不带入历史。'],
@@ -84,17 +86,18 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
       ] : []),
     ];
     const sources = [['history', '近期对话'], ['CtxCache', '已缓存的相关资料'], ['session_writeback', '跨任务经验']];
+    if (schemeName === 'graphiti' || m.sources?.includes('Graphiti')) sources.push(['Graphiti','时序知识图谱（Graphiti）']);
     const fullChecks = [['injectRules','随包装配规则锚'],['injectConcepts','随包装配概念锚'],['lessonsInChat','对话会话消费经验回读']];
     const canSave = writable && read.data?.editable !== false;
     const ref = 'MemoryScheme/global/' + schemeName;
     const check = (key,label,selected) => '<label><input type="checkbox" name="' + key + '"' + (selected ? ' checked' : '') + '> ' + t(label) + '</label>';
     host.innerHTML = '<section class="settings-quick-config memory-settings"><div class="settings-object-heading"><div><h2>' +
-      t('默认记忆') + '</h2><code class="settings-ref small faint">' + esc(ref) + '</code></div>' + schemeButton() + '</div>' +
+      t(schemeName === 'graphiti' ? '时序知识图谱（Graphiti）' : '默认记忆') + '</h2><code class="settings-ref small faint">' + esc(ref) + '</code></div>' + schemeButton() + '</div>' +
       '<p class="settings-help">' + t(read.ok ? '已保存的配置' : '正在使用内置默认值') + '</p>' +
       '<form data-memory-form><fieldset class="memory-fields"' + (canSave ? '' : ' disabled') + '>' +
       '<div class="memory-settings-group"><h3>' + t('方案') + '</h3><div class="scheme-switches">' +
       '<label>' + t('方案') + '<select class="inp" name="schemeName">' +
-      ['default','full'].map((n) => '<option value="' + n + '"' + (n === schemeName ? ' selected' : '') + '>' + t(n === 'default' ? '基础（default）' : '完全体（full）') + '</option>').join('') +
+      ['default','full','graphiti'].map((n) => '<option value="' + n + '"' + (n === schemeName ? ' selected' : '') + '>' + t(n === 'graphiti' ? '时序知识图谱（Graphiti）' : n === 'default' ? '基础（default）' : '完全体（full）') + '</option>').join('') +
       '</select></label>' + check('fullMode','完全体模式',full) + '</div></div>' +
       '<div class="memory-settings-group"><h3>' + t('记忆开关') + '</h3><div class="scheme-switches">' +
       check('enabled','启用记忆',m.enabled) + check('writeback','允许保存工作经验',m.writeback) + '</div></div>' +
@@ -121,7 +124,7 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
     host.querySelector('[data-settings-scheme]').addEventListener('click', () => void showSettingsScheme({
       ref, title: '记忆 Scheme', description: tr('引用这个 Scheme 的会话和工作节点共享这些规则。'),
       fields: fieldRows(), document: { spec: projection(m) },
-      route: read.ok ? objRoute('MemoryScheme', 'global', 'default') + '?from=system%2Fmemory' : '',
+      route: read.ok ? objRoute('MemoryScheme', 'global', schemeName) + '?from=system%2Fmemory' : '',
     }));
     const form = host.querySelector('form');
     const button = form.querySelector('button[type="submit"]');
@@ -138,10 +141,13 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
       ...Object.fromEntries(fields.map(([key]) => [key, form.elements[key].valueAsNumber])) });
     const update = () => {
       const changed = JSON.stringify(projection(m)) !== JSON.stringify(projection(readForm()));
+      const invalid = form.elements.Graphiti?.checked && (!form.elements.fullMode.checked || !form.elements.CtxCache.checked);
+      if (form.elements.Graphiti) form.elements.Graphiti.setCustomValidity(invalid ? tr('Graphiti 需要启用完全体模式和已缓存的相关资料。') : '');
       preview.disabled = button.disabled = saving || !changed;
       fieldset.disabled = saving;
     };
     form.oninput = update;
+    update();
     form.elements.schemeName.onchange = () => void mountMemorySettings(host, ctx, writable, false, form.elements.schemeName.value);
     form.elements.fullMode.onchange = () => void mountMemorySettings(host, ctx, writable, false, schemeName, form.elements.fullMode.checked);
     preview.onclick = () => {
@@ -157,7 +163,7 @@ export async function mountMemorySettings(host, ctx, writable, saved = false, sc
       update();
       try {
         if (await savePolicy(ctx,doc,read.data?.resourceVersion || 0,read.data?.content || yaml.dump(doc),yaml.dump({...doc,spec:next}))) {
-          await mountMemorySettings(host,ctx,writable,true);
+          await mountMemorySettings(host,ctx,writable,true,schemeName);
         }
       } catch (error) {form.querySelector('[role=status]').textContent=error.message;}
       finally { saving = false; update(); }

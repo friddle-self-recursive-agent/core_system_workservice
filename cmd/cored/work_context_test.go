@@ -59,7 +59,7 @@ func TestWorkerContextReconciliation(t *testing.T) {
 	}
 	feedback := `{"verdict":"done","lessons":["tested"],"contextFeedback":{"handoff":"review next","citations":["` + ref + `"],"cacheIssues":["` + ref + `"],"documentIssues":[{"ref":"` + ref + `","before":"old text","after":"new text","reason":"inconsistent with test"}]}}`
 	r.recordContext(run, n, p, []string{ref}, feedback, "advance", false)
-	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{SessionID: "ok"}, feedback)
+	r.writeExperience(ctx, run, n, e, key, connectorAgentReceipt{SessionID: "ok"}, feedback, false)
 	d, err := r.drafts.Get(docrepo.DraftKind, "sample", "systems/demo/docs/a.md")
 	if err != nil || d.BaseSHA != "blob1" || !strings.Contains(string(d.Content), "new text") || !strings.Contains(src.doc.ContentStr, "old text") {
 		t.Fatal("proposal missing or source mutated", err)
