@@ -7,6 +7,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -678,6 +679,34 @@ func collectRunInterventions(rec workflow.RunRecord, approvalLog ApprovalLogFace
 	return workflow.SanitizeInterventions(out)
 }
 
+// A scheme can choose any report name. Only use the legacy name convention
+// when the object has no run binding. No object content joins the trace.
+func runOwnsReport(o *repository.Object, rec workflow.RunRecord, legacy bool) bool {
+	// Most unrelated documents can be rejected without decoding their pages.
+	if !legacy && !bytes.Contains(o.Content, []byte(strconv.FormatInt(rec.Run, 10))) {
+		return false
+	}
+	var doc struct {
+		Spec struct {
+			Run      *string `yaml:"run"`
+			Plan     string  `yaml:"plan"`
+			Workflow string  `yaml:"workflow"`
+		} `yaml:"spec"`
+	}
+	if yaml.Unmarshal(o.Content, &doc) != nil {
+		return false
+	}
+	s := doc.Spec
+	if s.Plan != "" && s.Plan != rec.Involved || s.Workflow != "" && s.Workflow != rec.Workflow {
+		return false
+	}
+	if s.Run != nil {
+		n, err := strconv.ParseInt(*s.Run, 10, 64)
+		return err == nil && n == rec.Run
+	}
+	return legacy
+}
+
 // collectRunDocsAndRawSessions 合并 run 显式登记的节点产物/原始会话 + docs DB 中归属本 run 的所有在册对象。
 func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, objects ObjectSource) ([]workflow.NodeArtifact, []workflow.RawSessionRef) {
 	arts := make([]workflow.NodeArtifact, 0, len(rec.NodeArtifacts)+4)
@@ -758,7 +787,14 @@ func collectRunDocsAndRawSessions(ctx context.Context, rec workflow.RunRecord, o
 				}
 			}
 			for _, o := range list {
-				if o == nil || !re.MatchString(o.Name) {
+				if o == nil {
+					continue
+				}
+				matched := re.MatchString(o.Name)
+				if kind == schemelib.KindVerifyReport || kind == schemelib.KindAcceptanceDoc {
+					matched = runOwnsReport(o, rec, matched)
+				}
+				if !matched {
 					continue
 				}
 				role := "artifact"
