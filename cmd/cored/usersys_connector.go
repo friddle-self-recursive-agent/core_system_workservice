@@ -61,11 +61,12 @@ func newConnectorAuthBridge(repo connectorOpsSource, secrets secretResolver) *co
 const connectorAuthTimeout = 15 * time.Second
 
 type connectorAuthConfig struct {
-	ref      string
-	revision int64
-	cli      *connectors.CLIChannel
-	Spec     schemelib.ConnectorBindingSpec
-	settings schemelib.ConnectorRuntime
+	machineRevision int64
+	ref             string
+	revision        int64
+	cli             *connectors.CLIChannel
+	Spec            schemelib.ConnectorBindingSpec
+	settings        schemelib.ConnectorRuntime
 }
 
 // String settings fall back on blank or non-string values. Environment entries

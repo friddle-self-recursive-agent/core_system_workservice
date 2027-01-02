@@ -233,6 +233,7 @@ type Option func(*options)
 type options struct {
 	bootstrapDir        string
 	sessionLibrary      *workcontext.Library
+	replayLessons       LessonReplay
 	deliveryWorkflow    func(context.Context, *repository.Object, string) workflow.SpecView
 	agentTerminal       AgentTerminal
 	documentMedia       *docmedia.Store

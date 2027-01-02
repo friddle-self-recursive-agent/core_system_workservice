@@ -44,7 +44,7 @@ func invokeConnectorRuntime(ctx context.Context, repo repository.Repository, sec
 	if config.Spec.Remote.Provider == "" {
 		return config.cli.InvokeWithRuntime(ctx, op, payload, runtime)
 	}
-	channel, err := machineRuntimeChannel(ctx, repo, secrets, config.Spec.Remote.Provider, config.cli.Binary)
+	channel, err := pinnedMachineRuntimeChannel(ctx, repo, secrets, config.Spec.Remote.Provider, config.cli.Binary, config.machineRevision)
 	if err != nil {
 		return nil, err
 	}
@@ -54,6 +54,9 @@ func invokeConnectorRuntime(ctx context.Context, repo repository.Repository, sec
 
 func machineRuntimeChannel(ctx context.Context, repo repository.Repository, secrets secretResolver,
 	provider, binary string) (*connectors.SSHCLIChannel, error) {
+	return pinnedMachineRuntimeChannel(ctx, repo, secrets, provider, binary, 0)
+}
+func pinnedMachineRuntimeChannel(ctx context.Context, repo repository.Repository, secrets secretResolver, provider, binary string, revision int64) (*connectors.SSHCLIChannel, error) {
 	if repo == nil || secrets == nil {
 		return nil, fmt.Errorf("ConnectorOps machine Provider 或秘密库缺席")
 	}
@@ -62,8 +65,8 @@ func machineRuntimeChannel(ctx context.Context, repo repository.Repository, secr
 		return nil, fmt.Errorf("ConnectorOps machine 需要全局 Provider 引用")
 	}
 	obj, err := repo.Get(ctx, schemelib.KindProvider, "global", name)
-	if err != nil {
-		return nil, fmt.Errorf("ConnectorOps machine Provider 不可读")
+	if err != nil || obj == nil || revision != 0 && obj.ResourceVersion != revision {
+		return nil, fmt.Errorf("ConnectorOps machine Provider 不可读或版本不符")
 	}
 	decl, ok := scheme.ParseProviderMachineDecl(obj.Content)
 	if !ok || decl.Subtype != scheme.ProviderSubtypeMachine {

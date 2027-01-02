@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,6 +12,17 @@ import (
 	"github.com/friddle-self-recursive-agent/core_system_workservice/internal/workcontext"
 	"github.com/friddle-self-recursive-agent/core_system_workservice/schemelib"
 )
+
+// Replay is a current read against the source dispatch, not a claim that
+// the development worker originally saw its own future verification.
+type LessonEvidence struct {
+	Verifier  int64  `json:"verifierRun"`
+	Criterion string `json:"criterion"`
+	Lesson    string `json:"lessonSHA256"`
+}
+type LessonReplay func(context.Context, *workcontext.AttemptRecord) []LessonEvidence
+
+func WithLessonReplay(f LessonReplay) Option { return func(o *options) { o.replayLessons = f } }
 
 type contextEvidence struct {
 	Ref       string `json:"ref"`
@@ -52,7 +64,11 @@ func (d *deps) runContext(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, contextEvidence{Ref: entry.Ref, Revision: entry.Revision, Hash: entry.Hash, Delivered: entry.Digest, View: entry.View, Read: slices.Contains(a.Reads, entry.Ref), Cited: slices.Contains(a.Citations, entry.Ref), Why: "工作模板已下发"})
 	}
-	writeJSON(w, 200, map[string]any{"run": no, "node": node, "attempt": attempt, "items": items, "attemptVerified": a.Verified})
+	result := map[string]any{"run": no, "node": node, "attempt": attempt, "items": items, "attemptVerified": a.Verified}
+	if r.URL.Query().Get("replay") == "true" && d.o.replayLessons != nil && len(items) == len(a.Manifest) {
+		result["recalledNow"] = append([]LessonEvidence{}, d.o.replayLessons(r.Context(), a)...)
+	}
+	writeJSON(w, 200, result)
 }
 
 func (d *deps) evidenceVisible(r *http.Request, m workcontext.Entry) bool {

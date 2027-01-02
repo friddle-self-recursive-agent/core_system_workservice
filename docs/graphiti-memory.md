@@ -284,3 +284,19 @@ Chat 没有工作分区时不会读 Worker 经验。图路径排除私有会话�
 建议先用相同问题、相同授权、相同版本和相同字数预算对比 full 与 Graphiti。离线集覆盖版本追溯、因果解释、跨文档查影响、同名跨域、无答案和撤权。按任务类型分别记录有效来源 Recall@K、错误版本路径数、无证据的肯定回答数、补读次数、注入字符数、P95 耗时、内存峰值和降级率。越权路径、误用旧版证明、依靠模型自述入账三项要求为零。出现任一项立即回到原方案并回查使用记录。收益与性能需用实例样本实测，不能从合成测试推出。
 
 在独立 SessionScheme 开启，按原有引用切换 ChatModeScheme 或 AgentWorkScheme 即可试用。回退时恢复原引用。默认模板和已在用方案均不覆盖。可运行 `go test ./...`，重点用例包括 [跨会话及时间查询](../internal/sessionchat/graphiti_test.go)、[自然语言更正和冲突](../internal/graphiti/facts_test.go)、[Git 时间截面](../internal/docrepo/graphiti_test.go)、[跨节点提升](../cmd/cored/graphiti_test.go)、[派发去重](../internal/workcontext/attempt_test.go) 和 [按权限解释装配](../internal/apiserver/run_context_test.go)。
+
+### 机器签收与原分区回放
+
+[connectops-docs](../cmd/connectops-docs/main.go) 是一个可选的 Go 文档交付执行器。它只支持一个交付单元的 YAML 文档集。工作流依次使用三个独立的 Agent、Provider 和 ConnectorOps 配置。每个连接器的 mode 为 cli，remote.provider 指向有固定主机公钥的执行机。配置 agentAuthScheme 为 machine，Provider 必须指定同一个系统、连接器和 auth.scheme，不配模型、代理或额外凭据。机器身份由已有 SSH 通道提供。计划冻结执行机版本，阶段、单元、版本或系统不符即拒绝。模型使用的登录文件和默认 MemoryScheme 均无须改动。
+
+| 固定角色 | 唯一操作 | 负责的工作 |
+| --- | --- | --- |
+| development | docs-development | 从预置源规范化 CRLF，输出候选目录、来源轮次、产物 SHA256 和一条候选经验 |
+| deployment | docs-deployment | 对照源检查候选的完整文件集，原子发布至本计划的 release/docs |
+| verification | docs-verification | 只读比对发布文件，调用 connectops-code-audit 的 cored-lint 后复算摘要，签收与这项检查对应的固定经验 |
+
+用 `go build ./cmd/connectops-docs` 构建，在执行机分别安装三个可执行文件。运维为每个文件写入同名加 `.json` 的配置，包含 system、repo、unit、role、root、scheme 和 sourceSHA256。root 是专用绝对目录，scheme 是检查使用的注册表路径。将只读源文件放在 root/source，sourceSHA256 是按相对路径排序的紧凑 JSON 对象的 SHA256，键为使用正斜杠的相对路径，值为小写十六进制文件 SHA256。仅部署管理员可修改配置、可执行文件、输入和检查器。不同角色应分别控制写权限。三角色若共用同一 SSH 账号，独立性限于操作与证据来源，不能防御该账号或宿主机被控制。单次文档集限制为 1024 个非空 .yaml 文件和 16 MiB，拒绝链接。并发冲突或已有产物不覆盖，异常中断需核对锁及产物后重新规划。
+
+验收项 document-lint 的 owner 为单元名，level 为 unit，evidence 只列 document-lint。只有验证端在 config 声明 verificationOperation 为 docs-verification、requiredChecks 为 document-lint。开发与验证工作均显式使用 Graphiti。提升仍需通过原有的计划、工作区退出、证据、轮次和经验摘要校验。验证结果只覆盖已检查的文档集。
+
+在开发运行的 context 查询加 `&replay=true`，可在原授权下使用当前方案和相同的工作分区重新装配。recalledNow 仅列出确实再次纳入上下文的已签收经验摘要、验证运行号与验收项。此字段与原始下发清单分开，不触发新的模型调用或写回。权限不足、资料或绑定变更、轮次替换、记录过期、运行已退出内存或阶段尚未成功时，可能没有回放结果。

@@ -126,7 +126,10 @@ func TestGraphitiPromoteAcrossAttempts(t *testing.T) {
 		}
 		recall := func(want bool) {
 			t.Helper()
-			prompt, _ := e.RecallPinnedWorker(t.Context(), reader, nil, key, "check", nil, nil, nil, now, reader.hashes)
+			prompt, usage := e.RecallPinnedWorker(t.Context(), reader, nil, key, "check", nil, nil, nil, now, reader.hashes)
+			if (len(usage.Promotions) == 1 && usage.Promotions[0] == wb.Note) != want {
+				t.Fatalf("unexpected replay %v", usage.Promotions)
+			}
 			if strings.Contains(prompt, lesson) != want {
 				t.Fatalf("want lesson %v got %s", want, prompt)
 			}

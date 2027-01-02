@@ -236,6 +236,12 @@ func (r *connectorAgentRuntime) invokeContext(parent context.Context, run workfl
 	if err != nil {
 		return "", "", err
 	}
+	if config.settings.AgentAuthScheme == machineAuth && (!bound || run.Delivery == nil || run.RunRequest == nil || run.RunRequest.Stage != run.Delivery.Stage ||
+		run.ReviewedInputs().Versions["Provider/global/"+globalProviderName(config.Spec.Remote.Provider)] != config.machineRevision ||
+		workflow.AttemptID(run) == "" || !strings.HasPrefix(run.Involved, "ChangePlan/"+run.WorkScope()+"/") ||
+		run.WorkScope() != provider.Spec.System || node.Model != "" || node.Params["checkoutRepository"] != nil) {
+		return "", "", fmt.Errorf("机器执行器仅接受本系统固定版本的交付单元")
+	}
 	if frozen := run.ReviewedInputs(); frozen != nil && frozen.Versions[config.ref] != config.revision {
 		return "", "", fmt.Errorf("Agent ConnectorOps 与计划固定版本不符")
 	}
@@ -706,6 +712,10 @@ func (r *connectorAgentRuntime) sessionTimeoutOf() time.Duration {
 	return agentCLISessionTimeout
 }
 
+// machineAuth uses only the authenticated SSH channel. The CLI receives
+// neither a model login nor credentials for the underlying machine.
+const machineAuth = "machine"
+
 func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflow.NodeView, route modelRoute) (provider agentCLIProvider,
 	config connectorAuthConfig, private json.RawMessage, files map[string]string, err error) {
 	obj, err := r.repo.Get(ctx, schemelib.KindConnectorOps, "global", node.Connector)
@@ -713,7 +723,7 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 		return provider, config, nil, nil, fmt.Errorf("Agent ConnectorOps 声明不可读")
 	}
 	config, err = parseConnectorAuthConfig(obj)
-	if err != nil || config.cli == nil || config.settings.ChrootImage == "" {
+	if err != nil || config.cli == nil || config.settings.ChrootImage == "" && config.settings.AgentAuthScheme != machineAuth {
 		return provider, config, nil, nil, fmt.Errorf("Agent ConnectorOps 缺 CLI 或 chroot 镜像声明")
 	}
 	authScheme := config.settings.AgentAuthScheme
@@ -726,6 +736,17 @@ func (r *connectorAgentRuntime) prepareRuntime(ctx context.Context, node workflo
 	}
 	if !providerAllowed(ctx, provider.Spec.System) {
 		return provider, config, nil, nil, fmt.Errorf("Provider 不属于当前系统")
+	}
+	if authScheme == machineAuth {
+		c := provider.Spec.Config
+		config.machineRevision = node.SchemeVersions["Provider/global/"+globalProviderName(config.Spec.Remote.Provider)]
+		if config.machineRevision < 1 || route.resume != "" || route.probe != "" || node.AgentWorkRef == "" || config.Spec.Remote.Provider == "" ||
+			provider.Spec.System == "" || provider.Spec.System == "all" || provider.machine != "" || provider.proxy != "" ||
+			provider.Spec.Auth.Secret.Source != "" || c.DefaultModel != "" || c.BaseURL != "" || len(c.CredentialFiles) != 0 ||
+			config.settings.TerminalOp != "" || config.settings.ChrootImage != "" {
+			return provider, config, nil, nil, fmt.Errorf("机器执行器需要独立的系统 Provider 与固定远端，禁止模型或凭据注入")
+		}
+		return provider, config, nil, nil, nil
 	}
 	value, err := runtimeSecret(ctx, r.ops.secrets, provider.Spec.Auth.Secret.Source)
 	if err != nil || strings.TrimSpace(value) == "" {
@@ -851,7 +872,7 @@ func (r *connectorAgentRuntime) provider(ctx context.Context, node workflow.Node
 	}
 	connectorRef := strings.TrimPrefix(provider.Spec.Connector, schemelib.KindConnectorOps+"/global/")
 	if (provider.Spec.Enabled != nil && !*provider.Spec.Enabled) || connectorRef != node.Connector || provider.Spec.Auth.Scheme != authScheme ||
-		!strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
+		authScheme != machineAuth && !strings.HasPrefix(provider.Spec.Auth.Secret.Source, "secret:") {
 		return provider, fmt.Errorf("ConnectorOps Agent Provider 缺匹配的连接器及授权 Secret 引用")
 	}
 	if agent.Spec.ProxyProvider != "" {

@@ -46,7 +46,9 @@ spec:
 		t.Fatal(err)
 	}
 	src := &ctxFakeSrc{objs: []*repository.Object{{Kind: "Report", Scope: "global", Name: "check"}}}
-	h := New(sch, src, nil, nil, nil, workflow.NewRunLog(nil), nil, nil, nil, WithRunRecordStore(store), WithSessionLibrary(lib))
+	h := New(sch, src, nil, nil, nil, workflow.NewRunLog(nil), nil, nil, nil, WithRunRecordStore(store), WithSessionLibrary(lib), WithLessonReplay(func(_ context.Context, _ *workcontext.AttemptRecord) []LessonEvidence {
+		return []LessonEvidence{{Verifier: 2, Criterion: "check", Lesson: "approved-digest"}}
+	}))
 	read := func(attempt string, grant, system bool) (int, string) {
 		r := httptest.NewRequest("GET", "/v1/workflows/runs/1/context?node=test&attempt="+attempt, nil)
 		ctx := repository.WithDocumentAccess(r.Context(), "viewer", func(scope, action string) bool { return grant && scope == "global" && action == "read" })
@@ -63,6 +65,20 @@ spec:
 	}
 	if code, body := read("first", true, false); code != 404 {
 		t.Fatal(code, body)
+	}
+	if code, body := read("first&replay=true", true, true); code != 200 || strings.Contains(body, "approved-digest") {
+		t.Fatal("hidden manifest leaked", body)
+	}
+	a.Attempt = "public"
+	a.Manifest = a.Manifest[:1]
+	if err = lib.SaveAttempt(a); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := read("public&replay=true", true, true); code != 200 || !strings.Contains(body, "approved-digest") || strings.Contains(body, "private") {
+		t.Fatal(code, body)
+	}
+	if code, body := read("public", true, true); code != 200 || strings.Contains(body, "approved-digest") {
+		t.Fatal("replay was not requested", body)
 	}
 	if code, body := read("retry", true, true); code != 404 {
 		t.Fatal(code, body)
