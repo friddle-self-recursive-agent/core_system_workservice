@@ -42,15 +42,16 @@ type graphItem struct {
 	Path     []graphiti.Hop      `json:"path,omitempty"`
 }
 type graphResult struct {
-	Added      int         `json:"added"`
-	Superseded []string    `json:"superseded,omitempty"`
-	QueryID    string      `json:"queryID"`
-	Projection string      `json:"projectionVersion"`
-	ValidAt    time.Time   `json:"validAt"`
-	KnownAt    time.Time   `json:"knownAt"`
-	Degraded   bool        `json:"degraded"`
-	Items      []graphItem `json:"items"`
-	Remaining  int         `json:"remainingChars"`
+	Communities []contextidx.Community `json:"communities,omitempty"`
+	Added       int                    `json:"added"`
+	Superseded  []string               `json:"superseded,omitempty"`
+	QueryID     string                 `json:"queryID"`
+	Projection  string                 `json:"projectionVersion"`
+	ValidAt     time.Time              `json:"validAt"`
+	KnownAt     time.Time              `json:"knownAt"`
+	Degraded    bool                   `json:"degraded"`
+	Items       []graphItem            `json:"items"`
+	Remaining   int                    `json:"remainingChars"`
 }
 
 var errGraphInput = errors.New("需要有效的问题或起点、时间截面及方案允许的配额")
@@ -265,6 +266,22 @@ func (s *Service) graphSearchFor(r *http.Request, sess *Session, args graphSearc
 	if args.Query != "" {
 		for _, f := range s.privateFacts(ctx, sess, p, grants.Allowed, args.Query, now, out.ValidAt, out.KnownAt, args.Limit) {
 			add(graphItem{Ref: f.Ref, Hash: f.Hash, Relation: f.Predicate, Score: float64(f.Score), Why: "用户陈述，仅供核对", Evidence: fmt.Sprintf("event:%d@%d+%d", f.Seq, f.Offset, f.Length), Fact: &f})
+		}
+	}
+	if !historical {
+		delivered := map[string]string{}
+		for _, item := range out.Items {
+			if item.Fact == nil {
+				delivered[item.Ref] = item.Hash
+			}
+		}
+		for _, topic := range s.Index.GraphitiCommunities(ctx, grants.Allowed, delivered) {
+			raw, _ := json.Marshal(topic)
+			cost := len([]rune(string(raw))) + 1
+			if cost <= out.Remaining {
+				out.Remaining -= cost
+				out.Communities = append(out.Communities, topic)
+			}
 		}
 	}
 	if ctx.Err() != nil || version != s.Index.Version() {
