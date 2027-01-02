@@ -214,6 +214,25 @@ func (s *Service) graphSearchFor(r *http.Request, sess *Session, args graphSearc
 		out.Remaining -= n
 		out.Items = append(out.Items, it)
 	}
+	var facts []graphItem
+	if args.Query != "" {
+		for _, f := range s.privateFacts(ctx, sess, p, grants.Allowed, args.Query, now, out.ValidAt, out.KnownAt, args.Limit) {
+			facts = append(facts, graphItem{Ref: f.Ref, Hash: f.Hash, Relation: f.Predicate, Score: float64(f.Score), Why: "用户陈述，仅供核对", Evidence: fmt.Sprintf("event:%d@%d+%d", f.Seq, f.Offset, f.Length), Fact: &f})
+		}
+	}
+	// Broad tag hits can fill every slot on a populated index. Give one
+	// directly matching statement priority over inferred seeds. Explicit
+	// seeds always go first. add still enforces the shared budget and dedup.
+	if len(args.Seeds) == 0 && !historical {
+		for _, item := range facts {
+			if item.Score == 100 {
+				add(item)
+				if len(out.Items) != 0 {
+					break
+				}
+			}
+		}
+	}
 	version := s.Index.Version()
 	q := graphiti.Query{ValidAt: out.ValidAt, KnownAt: out.KnownAt, Limit: args.Limit, MaxDepth: args.MaxDepth, Minimum: float64(m.MinRelevance)}
 	scores := map[string]float64{}
@@ -263,10 +282,8 @@ func (s *Service) graphSearchFor(r *http.Request, sess *Session, args graphSearc
 			add(graphItem{Ref: path.Ref, Hash: hash, Path: path.Hops, Score: path.Score, Relation: last.Relation, Why: "授权范围内的版本关系", Evidence: "sha256:" + hash})
 		}
 	}
-	if args.Query != "" {
-		for _, f := range s.privateFacts(ctx, sess, p, grants.Allowed, args.Query, now, out.ValidAt, out.KnownAt, args.Limit) {
-			add(graphItem{Ref: f.Ref, Hash: f.Hash, Relation: f.Predicate, Score: float64(f.Score), Why: "用户陈述，仅供核对", Evidence: fmt.Sprintf("event:%d@%d+%d", f.Seq, f.Offset, f.Length), Fact: &f})
-		}
+	for _, item := range facts {
+		add(item)
 	}
 	if !historical {
 		delivered := map[string]string{}
